@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [0.100.0] - 2026-11-29
+
+A pull is enough; only the worker changes. Rebuild it on the main server and on every worker node. Videos that failed with `ffmpeg failed: 1` can then be reprocessed with `reprocess_cli` (see below), no re-upload needed.
+
 ### Fixed
 - **Videos with 10-bit colour (HEVC Main 10, e.g. iPhone and Pixel) failed with `ffmpeg failed: 1`** (#75). The streaming versions were encoded without converting to 8-bit first, which the H.264 encoder rejects. They are now converted (`yuv420p`, or `nv12` for Intel QSV). Thanks to rawdlite for the analysis and the patch.
 - **Clearer video errors.** A failed video now stores the last lines of ffmpeg's error output with the file and in the worker log, instead of only `ffmpeg failed: 1`.
