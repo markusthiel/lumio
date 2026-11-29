@@ -29,6 +29,13 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Fixed
+- **Videos with 10-bit colour (HEVC Main 10, e.g. iPhone and Pixel) failed with `ffmpeg failed: 1`** (#75). The streaming versions were encoded without converting to 8-bit first, which the H.264 encoder rejects. They are now converted (`yuv420p`, or `nv12` for Intel QSV). Thanks to rawdlite for the analysis and the patch.
+- **Clearer video errors.** A failed video now stores the last lines of ffmpeg's error output with the file and in the worker log, instead of only `ffmpeg failed: 1`.
+
+### Added
+- **Reprocess failed videos without re-uploading.** `docker compose exec worker python -m reprocess_cli failed-videos [<galleryId>]` puts every failed video (or those of one gallery) back into the queue. Add `--dry-run` to only list them. The originals are untouched.
+
 ## [0.99.0] - 2026-11-29
 
 A pull is enough. No database migration, no configuration change.

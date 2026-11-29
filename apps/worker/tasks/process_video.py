@@ -122,6 +122,12 @@ def transcode_video(self, file_id: str) -> dict:
         return {"file_id": file_id, "status": "ready"}
     except subprocess.CalledProcessError as err:
         msg = f"ffmpeg failed: {err.returncode}"
+        # Erste aussagekräftige Fehlerzeile anhängen, damit das Studio
+        # die Ursache sieht (#75). mark_file_failed kürzt auf 500 Zeichen.
+        detail = _stderr_tail(err.stderr, lines=2) if isinstance(
+            err.stderr, str) else ""
+        if detail:
+            msg = f"{msg} — {detail[:300]}"
         log.exception("process_video.ffmpeg_failed", file_id=file_id)
         try:
             mark_file_failed(file_id, msg)
@@ -410,18 +416,7 @@ def _make_hls(*, src_path: Path, out_dir: Path, source_height: int,
 
     # filter_complex: split → scale pro Variante.
     # VAAPI muss vor dem Scale ein hwupload + format=nv12 machen.
-    splits = "".join(f"[v{i}]" for i in range(len(chosen)))
-    filter_complex = f"[0:v]split={len(chosen)}{splits};"
-    for i, (h, _vbr, _abr, _name) in enumerate(chosen):
-        if prof.name == "vaapi":
-            # Auf der GPU skalieren — viel schneller als CPU-scale
-            filter_complex += (
-                f"[v{i}]format=nv12,hwupload,"
-                f"scale_vaapi=-2:{h}[v{i}out];"
-            )
-        else:
-            filter_complex += f"[v{i}]scale=-2:{h}[v{i}out];"
-    filter_complex = filter_complex.rstrip(";")
+    filter_complex = _hls_filter_complex([v[0] for v in chosen], prof.name)
     cmd += ["-filter_complex", filter_complex]
 
     # Per Variante: map + codec + bitrate
@@ -474,7 +469,57 @@ def _make_hls(*, src_path: Path, out_dir: Path, source_height: int,
 
     log.info("process_video.hls_start",
              variants=len(chosen), encoder=prof.name)
-    subprocess.run(cmd, check=True)
+    _run_ffmpeg(cmd)
+
+
+def _hls_filter_complex(heights: list[int], encoder: str) -> str:
+    """filter_complex für die HLS-Leiter: split → scale (+ Pixelformat)
+    pro Variante.
+
+    Das Pixelformat wird explizit gesetzt (#75): 10-bit-Quellen wie HEVC
+    Main 10 (iPhone/Pixel, yuv420p10le) würden sonst unverändert beim
+    Encoder ankommen. libx264 lehnt das mit Profil main/high ab
+    ("doesn't support a bit depth of 10"), QSV nimmt nur nv12.
+    """
+    splits = "".join(f"[v{i}]" for i in range(len(heights)))
+    parts = [f"[0:v]split={len(heights)}{splits}"]
+    for i, h in enumerate(heights):
+        if encoder == "vaapi":
+            # Auf der GPU skalieren — viel schneller als CPU-scale
+            parts.append(
+                f"[v{i}]format=nv12,hwupload,scale_vaapi=-2:{h}[v{i}out]"
+            )
+        elif encoder == "qsv":
+            parts.append(f"[v{i}]scale=-2:{h},format=nv12[v{i}out]")
+        else:
+            # libx264 / NVENC: 8-bit yuv420p
+            parts.append(f"[v{i}]scale=-2:{h},format=yuv420p[v{i}out]")
+    return ";".join(parts)
+
+
+def _run_ffmpeg(cmd: list[str]) -> None:
+    """ffmpeg ausführen und bei Fehler das Ende von stderr mitgeben.
+
+    Ohne das stand am File nur "ffmpeg failed: 1" — die eigentliche
+    Ursache (z.B. Encoder lehnt Pixelformat ab) sah man nur mit Shell-
+    Zugriff. stderr bleibt klein, weil die Aufrufe mit -loglevel error
+    laufen.
+    """
+    try:
+        subprocess.run(cmd, check=True, stderr=subprocess.PIPE, text=True)
+    except subprocess.CalledProcessError as err:
+        log.error("process_video.ffmpeg_stderr",
+                  returncode=err.returncode,
+                  stderr=_stderr_tail(err.stderr, lines=20))
+        raise
+
+
+def _stderr_tail(stderr: str | None, lines: int = 1) -> str:
+    """Letzte nicht-leere Zeilen von ffmpeg-stderr, für Log/errorMessage."""
+    if not stderr:
+        return ""
+    rows = [r.strip() for r in stderr.splitlines() if r.strip()]
+    return " | ".join(rows[-lines:])
 
 
 def _kbps_to_int(s: str) -> int:
@@ -670,7 +715,7 @@ def _make_web_mp4(
              encoder=profile.name, target_height=target_height,
              bitrate=v_bitrate)
 
-    subprocess.run(args, check=True)
+    _run_ffmpeg(args)
 
 
 def _double_bitrate(rate: str) -> str:

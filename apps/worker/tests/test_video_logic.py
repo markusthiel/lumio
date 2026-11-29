@@ -87,3 +87,36 @@ def test_rendition_key_hls_master():
     # gleicher Präfix wie hier ohne Extension-Suffix.
     base = rendition_key("t1", "g1", "f1", "hls", "m3u8")
     assert base.startswith("t/t1/g/g1/r/f1/")
+
+
+# -----------------------------------------------------------------------------
+# HLS-Filter: Pixelformat pro Encoder (#75, 10-bit-HEVC-Quellen)
+# -----------------------------------------------------------------------------
+@pytest.mark.parametrize("encoder", ["software", "nvenc"])
+def test_hls_filter_forces_8bit_yuv420p(encoder):
+    from tasks.process_video import _hls_filter_complex
+    fc = _hls_filter_complex([480, 720, 1080], encoder)
+    assert fc.startswith("[0:v]split=3[v0][v1][v2];")
+    for i, h in enumerate([480, 720, 1080]):
+        assert f"[v{i}]scale=-2:{h},format=yuv420p[v{i}out]" in fc
+    assert not fc.endswith(";")
+
+
+def test_hls_filter_qsv_uses_nv12():
+    from tasks.process_video import _hls_filter_complex
+    fc = _hls_filter_complex([720], "qsv")
+    assert fc == "[0:v]split=1[v0];[v0]scale=-2:720,format=nv12[v0out]"
+
+
+def test_hls_filter_vaapi_uploads_nv12():
+    from tasks.process_video import _hls_filter_complex
+    fc = _hls_filter_complex([1080], "vaapi")
+    assert "[v0]format=nv12,hwupload,scale_vaapi=-2:1080[v0out]" in fc
+
+
+def test_stderr_tail_picks_last_non_empty_lines():
+    from tasks.process_video import _stderr_tail
+    err = "x264 [error]: main profile doesn't support a bit depth of 10\n\nError initializing output stream 0:0\n"
+    assert _stderr_tail(err) == "Error initializing output stream 0:0"
+    assert _stderr_tail(err, lines=2).startswith("x264 [error]")
+    assert _stderr_tail(None) == ""
