@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import {
   api,
+  ApiError,
   type PublicGalleryMeta,
   type PublicFile,
   type MySelection,
@@ -46,6 +47,7 @@ function PublicGalleryInner() {
   );
   const [finalizedAt, setFinalizedAt] = useState<string | null>(null);
   const [canSelect, setCanSelect] = useState(false);
+  const [canComment, setCanComment] = useState(false);
   const [myCommentFileIds, setMyCommentFileIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -72,6 +74,7 @@ function PublicGalleryInner() {
       setMySelections(res.mySelections ?? {});
       setFinalizedAt(res.finalizedAt);
       setCanSelect(res.canSelect);
+      setCanComment(res.canComment ?? false);
       setMyCommentFileIds(res.myCommentFileIds ?? []);
     } catch (err) {
       console.error(err);
@@ -118,7 +121,12 @@ function PublicGalleryInner() {
             // gültigen Link → eigene Hinweis-Seite. Link mit eigenem
             // Passwort → Passwortformular. Sonst (ungültiges/fehlendes
             // Token bei öffentlicher Galerie) anonym weiter.
-            const msg = errText(e, "");
+            // Auf den stabilen API-Code prüfen, NICHT auf den Text:
+            // errText() übersetzt bekannte Codes (z. B. password_required
+            // → "Passwort erforderlich."), danach findet includes() den
+            // Code nicht mehr. Genau so ging das Passwortfeld bei
+            // passwortgeschützten persönlichen Links verloren (#80).
+            const msg = errorCode(e);
             if (msg.includes("link_expired")) {
               if (!cancelled) setAccessState("expired");
             } else if (msg.includes("access_required")) {
@@ -141,7 +149,7 @@ function PublicGalleryInner() {
           // offline (gesperrt, archiviert oder Loeschung beantragt).
           // Bewusst die gleiche neutrale Meldung wie bei not_found —
           // Besucher muessen nicht erfahren, warum das Studio weg ist.
-          const msg = errText(err, "");
+          const msg = errorCode(err);
           const neutral =
             msg.includes("not_found") ||
             msg.includes("tenant_unavailable") ||
@@ -280,6 +288,7 @@ function PublicGalleryInner() {
         myCommentFileIds={myCommentFileIds}
         finalizedAt={finalizedAt}
         canSelect={canSelect}
+        canComment={canComment}
         printShopAvailable={printShopAvailable}
         onSelectionChange={(fileId, sel) =>
           setMySelections((prev) => ({ ...prev, [fileId]: sel }))
@@ -295,4 +304,12 @@ function PublicGalleryInner() {
       />
     </GalleryShell>
   );
+}
+
+/** Stabiler Fehler-Code eines API-Fehlers (fällt auf die Message zurück),
+ *  zum Verzweigen — nie den übersetzten Anzeigetext dafür nehmen. */
+function errorCode(err: unknown): string {
+  if (err instanceof ApiError && err.code) return err.code;
+  if (err instanceof Error) return err.message;
+  return "";
 }

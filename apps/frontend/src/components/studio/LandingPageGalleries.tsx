@@ -11,6 +11,7 @@
  * silently.
  */
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   DndContext,
   KeyboardSensor,
@@ -249,16 +250,30 @@ function GalleryRow({
         </svg>
       </button>
 
-      <div className="w-16 h-16 shrink-0 rounded-sm overflow-hidden bg-surface-sunken border border-line-subtle">
+      {/* Cover and title jump straight into the gallery (#77): while
+          putting a page together you often want to add or remove photos
+          there. Title and preview opt-in are already saved (on blur /
+          immediately), so leaving the page loses nothing. */}
+      <Link
+        href={`/studio/${item.galleryId}`}
+        title={t("pages.openGallery")}
+        className="w-16 h-16 shrink-0 rounded-sm overflow-hidden bg-surface-sunken border border-line-subtle hover:border-line-strong transition-colors duration-motion"
+      >
         {g.coverThumbUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={g.coverThumbUrl} alt="" className="w-full h-full object-cover" />
         ) : null}
-      </div>
+      </Link>
 
       <div className="min-w-0 flex-1 space-y-2">
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-sm font-medium truncate">{g.title}</span>
+          <Link
+            href={`/studio/${item.galleryId}`}
+            title={t("pages.openGallery")}
+            className="text-sm font-medium truncate hover:underline"
+          >
+            {g.title}
+          </Link>
           {g.protected && (
             <span className={`${BADGE} bg-surface-sunken text-ink-secondary`}>
               {t("pages.badgeProtected")}
@@ -316,15 +331,17 @@ function GalleryRow({
         )}
       </div>
 
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={remove}
-        disabled={busy}
-        className="self-start"
-      >
-        {t("pages.remove")}
-      </Button>
+      <div className="self-start flex flex-col items-end gap-1">
+        <Link
+          href={`/studio/${item.galleryId}`}
+          className="text-xs text-ink-secondary hover:text-ink-primary hover:underline px-2 py-1"
+        >
+          {t("pages.openGallery")}
+        </Link>
+        <Button variant="ghost" size="sm" onClick={remove} disabled={busy}>
+          {t("pages.remove")}
+        </Button>
+      </div>
     </li>
   );
 }

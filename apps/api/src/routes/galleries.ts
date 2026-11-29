@@ -2495,6 +2495,11 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
       // wüsste nicht warum nichts gespeichert wird — siehe Bugreport
       // "Markierungen verschwinden nach Reload".
       let canSelect = false;
+      // canComment analog: Kommentar-/Markieren-Editor nur zeigen, wenn
+      // POST /comments auch durchgeht (braucht accessId + canComment).
+      // Anonyme Besucher (nackte URL, nur Galerie-Passwort) dürfen
+      // Kommentare lesen, aber nicht schreiben — sonst 403 (#78).
+      let canComment = false;
       // Datei-IDs, auf denen DIESER Visitor eigenes Feedback (Kommentar
       // oder Markierung) hinterlassen hat — fürs dezente Grid-Icon. Nur
       // eigene (accessId-gebunden); Studio-Kommentare bleiben außen vor.
@@ -2518,13 +2523,21 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
         myCommentFileIds = myComments.map((c) => c.fileId);
         const access = await prisma.galleryAccess.findUnique({
           where: { id: visitor.accessId },
-          select: { finalizedAt: true, canSelect: true },
+          select: { finalizedAt: true, canSelect: true, canComment: true },
         });
         finalizedAt = access?.finalizedAt ?? null;
         canSelect = access?.canSelect ?? false;
+        canComment = access?.canComment ?? false;
       }
 
-      return { files: items, mySelections, myCommentFileIds, finalizedAt, canSelect };
+      return {
+        files: items,
+        mySelections,
+        myCommentFileIds,
+        finalizedAt,
+        canSelect,
+        canComment,
+      };
     }
   );
 

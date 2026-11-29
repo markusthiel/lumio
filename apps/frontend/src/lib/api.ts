@@ -2107,6 +2107,8 @@ export const api = {
       myCommentFileIds: string[];
       finalizedAt: string | null;
       canSelect: boolean;
+      /** Fehlt bei älteren APIs → als false behandeln. */
+      canComment?: boolean;
     }>(`/g/${slug}/files`),
 
   finalizeSelection: (slug: string) =>

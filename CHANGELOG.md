@@ -29,6 +29,14 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Added
+- **Jump from a page to its galleries** (#77). In the page editor, the cover, the title and a new *Open gallery* link of each gallery lead straight to that gallery in the studio, to add or remove photos without searching for it.
+- **Range selection and select all in the studio grid** (#79). In selection mode, Shift-click selects every image between the last clicked one and the current one (or deselects them, if the last click deselected). Ctrl+A / Cmd+A selects all visible images. Before, Shift-click only highlighted the area in the browser without selecting anything.
+
+### Fixed
+- **Password field missing on password-protected personal links** (#80). Opening a personal link with its own password showed the gallery without a way to enter the password. The gallery page now shows the password form again.
+- **Anonymous visitors no longer see a comment editor they cannot use** (#78). In collaboration galleries with comments enabled, visitors without a personal link (plain gallery URL or gallery password only) were offered the comment field and the marking tools, and every comment failed with `access_token_required`. Writing comments and marking now requires a personal link with comment permission; everyone can still read comments. Thanks to rawdlite for the precise report.
+
 ## [0.98.1] - 2026-11-24
 
 A pull is enough. Only the worker image changes, rebuild it as usual.

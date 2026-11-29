@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { api, type PublicGalleryMeta } from "@/lib/api";
+import { api, ApiError, type PublicGalleryMeta } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import { useErrorText } from "@/lib/error-i18n";
 
@@ -39,13 +39,14 @@ export function UnlockForm({
       });
       await onUnlocked();
     } catch (err) {
-      const msg = errText(err, t("gallery.requestFailed"));
+      // Verzweigen über den API-Code, nicht über den übersetzten Text.
+      const code = err instanceof ApiError ? err.code ?? "" : "";
       setError(
-        msg.includes("invalid_password")
+        code === "invalid_password"
           ? t("gallery.passwordIncorrect")
-          : msg.includes("password_required")
+          : code === "password_required"
           ? t("gallery.passwordRequired")
-          : msg
+          : errText(err, t("gallery.requestFailed"))
       );
     } finally {
       setPending(false);

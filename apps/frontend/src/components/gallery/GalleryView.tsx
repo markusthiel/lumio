@@ -50,6 +50,9 @@ interface Props {
   myCommentFileIds: string[];
   finalizedAt: string | null;
   canSelect: boolean;
+  /** Darf dieser Visitor Kommentare/Markierungen schreiben? Nur mit
+   *  persönlichem Link + canComment. Lesen geht auch ohne (#78). */
+  canComment?: boolean;
   /** Wenn true: zeigt einen Print-Shop-Button in der Toolbar, der zur
    *  /g/:slug/print-shop-Page verlinkt. Default false. */
   printShopAvailable?: boolean;
@@ -147,6 +150,7 @@ export function GalleryView({
   myCommentFileIds,
   finalizedAt,
   canSelect,
+  canComment = false,
   printShopAvailable = false,
   onSelectionChange,
   onFinalize,
@@ -821,6 +825,7 @@ export function GalleryView({
           slug={slug}
           meta={meta}
           interactive={interactive}
+          canComment={canComment}
           mySelections={mySelections}
           onClose={() => setLightboxIdx(null)}
           onNavigate={(i) => setLightboxIdx(i)}
@@ -1674,6 +1679,7 @@ function Lightbox({
   slug,
   meta,
   interactive,
+  canComment,
   mySelections,
   onClose,
   onNavigate,
@@ -1685,6 +1691,8 @@ function Lightbox({
   slug: string;
   meta: PublicGalleryMeta;
   interactive: boolean;
+  /** Schreibrecht für Kommentare/Markierungen (persönlicher Link). */
+  canComment: boolean;
   mySelections: Record<string, MySelection>;
   onClose: () => void;
   onNavigate: (idx: number) => void;
@@ -1716,6 +1724,10 @@ function Lightbox({
   // Annotation-Overlay daher zusaetzlich mit dem Mode-Check.
   const commentsActive =
     meta.commentsEnabled && meta.mode === "collaboration";
+  // Schreiben (Textkommentar + Markieren) nur mit persönlichem Link und
+  // canComment — sonst lehnt die API mit 403 access_token_required ab.
+  // Lesen bleibt für alle Besucher möglich (#78).
+  const canWriteComments = commentsActive && canComment;
   const [comments, setComments] = useState<Comment[] | null>(null);
   const [showComments, setShowComments] = useState(false);
   const [showHints, setShowHints] = useState(true);
@@ -1891,7 +1903,7 @@ function Lightbox({
       // Wir wechseln gerade vom previous-File. Strokes für das alte
       // committen falls vorhanden.
       const strokes = myStrokesRef.current;
-      if (strokes.length > 0 && interactive && meta.commentsEnabled) {
+      if (strokes.length > 0 && canWriteComments) {
         const annotation: AnnotationData = { version: 1, strokes };
         void api
           .postComment(slug, previousFileId, { body: "", annotation })
@@ -1910,8 +1922,7 @@ function Lightbox({
       const strokes = myStrokesRef.current;
       if (
         strokes.length > 0 &&
-        interactive &&
-        meta.commentsEnabled &&
+        canWriteComments &&
         savedFileIdRef.current === file.id
       ) {
         const annotation: AnnotationData = { version: 1, strokes };
@@ -2179,7 +2190,7 @@ function Lightbox({
               sprite={file.sprite}
               className="w-full max-w-5xl"
               comments={comments}
-              canAnnotate={interactive && commentsActive}
+              canAnnotate={canWriteComments}
               author="customer"
               onCreate={async ({ strokes, t: markT, body }) => {
                 await api.postComment(slug, file.id, {
@@ -2259,17 +2270,17 @@ function Lightbox({
                       existing={existingAnnotations}
                       value={myStrokes}
                       onChange={
-                        interactive && bottomMode === "mark"
+                        canWriteComments && bottomMode === "mark"
                           ? setMyStrokes
                           : undefined
                       }
                       author={
-                        interactive && bottomMode === "mark"
+                        canWriteComments && bottomMode === "mark"
                           ? "customer"
                           : null
                       }
                       tool={
-                        interactive && bottomMode === "mark"
+                        canWriteComments && bottomMode === "mark"
                           ? annotationTool
                           : null
                       }
@@ -2410,8 +2421,7 @@ function Lightbox({
               ihren eigenen Markieren-Button im Player). Nicht-markieren:
               ein „Markieren"-Button. Markieren aktiv: Werkzeugleiste +
               „Fertig". Einheitlich mit dem Video-Markup. */}
-          {interactive &&
-            commentsActive &&
+          {canWriteComments &&
             file.kind !== "video" &&
             (file.previewUrl || file.webUrl) && (
               <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2">
@@ -2502,6 +2512,7 @@ function Lightbox({
                 ))
               )}
             </div>
+            {canWriteComments ? (
             <form
               onSubmit={postComment}
               className="border-t border-white/5 p-3 space-y-2"
@@ -2521,6 +2532,11 @@ function Lightbox({
                 {commentPending ? t("gallery.commentSending") : t("gallery.commentSend")}
               </button>
             </form>
+            ) : (
+              <div className="border-t border-white/5 p-3 text-ui-xs text-white/50">
+                {t("gallery.commentReadOnlyHint")}
+              </div>
+            )}
           </aside>
         )}
       </div>

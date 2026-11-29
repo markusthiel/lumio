@@ -263,21 +263,68 @@ export default function GalleryDetailPage() {
 
   const openLightbox = useCallback((id: string) => setLightboxId(id), []);
 
-  const toggleSelected = useCallback((fileId: string) => {
+  // Reihenfolge der aktuell sichtbaren Kacheln (nach Filtern) — für
+  // Shift-Klick-Bereiche und Strg/Cmd+A. Als Ref, damit toggleSelected
+  // stabil bleibt (sonst bricht das memo der FileTiles).
+  const visibleIdsRef = useRef<string[]>([]);
+  // Anker für Shift-Klick: die zuletzt per normalem Klick umgeschaltete
+  // Kachel, plus ob sie dabei aus- oder abgewählt wurde.
+  const selectAnchorRef = useRef<{ id: string; select: boolean } | null>(
+    null
+  );
+
+  const toggleSelected = useCallback((fileId: string, shiftKey = false) => {
     setSelected((prev) => {
       const next = new Set(prev);
-      if (next.has(fileId)) {
-        next.delete(fileId);
-      } else {
-        next.add(fileId);
+      const anchor = selectAnchorRef.current;
+      const ids = visibleIdsRef.current;
+      const from = anchor ? ids.indexOf(anchor.id) : -1;
+      const to = ids.indexOf(fileId);
+      if (shiftKey && anchor && from !== -1 && to !== -1) {
+        // Bereich zwischen Anker und Ziel übernimmt den Zustand des
+        // Ankers (wie im Dateimanager). Anker bleibt stehen, damit
+        // mehrere Shift-Klicks den Bereich verschieben können.
+        const [a, b] = from < to ? [from, to] : [to, from];
+        for (let i = a; i <= b; i++) {
+          if (anchor.select) next.add(ids[i]);
+          else next.delete(ids[i]);
+        }
+        return next;
       }
+      const select = !next.has(fileId);
+      if (select) next.add(fileId);
+      else next.delete(fileId);
+      selectAnchorRef.current = { id: fileId, select };
       return next;
     });
   }, []);
 
+  // Strg/Cmd+A im Auswahl-Modus: alle sichtbaren Dateien auswählen statt
+  // den Seitentext zu markieren (#79). In Eingabefeldern bleibt das
+  // normale Verhalten.
+  useEffect(() => {
+    if (!selectionMode || tab !== "images") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "a") return;
+      const el = e.target as HTMLElement | null;
+      if (
+        el &&
+        (el.isContentEditable ||
+          ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))
+      ) {
+        return;
+      }
+      e.preventDefault();
+      setSelected(new Set(visibleIdsRef.current));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectionMode, tab]);
+
   const exitSelectionMode = useCallback(() => {
     setGridMode("view");
     setSelected(new Set());
+    selectAnchorRef.current = null;
   }, []);
 
   const handleDragEnd = useCallback(
@@ -1048,6 +1095,7 @@ export default function GalleryDetailPage() {
           }
           return true;
         });
+  visibleIdsRef.current = visibleFiles.map((f) => f.id);
   const selectedPendingCount = pendingFiles.filter((f) =>
     selected.has(f.id)
   ).length;
@@ -2799,7 +2847,7 @@ function _FileTile({
   /** Bekommt die file.id als Argument, damit der Caller keinen
    *  Arrow-Wrapper () => onToggle(file.id) bauen muss — der wuerde
    *  bei jedem Render eine neue Funktion erzeugen und memo brechen. */
-  onToggle: (fileId: string) => void;
+  onToggle: (fileId: string, shiftKey?: boolean) => void;
   /** Öffnet die Großansicht (Lightbox) im Ansehen-Modus. */
   onOpen: (fileId: string) => void;
 }) {
@@ -2863,10 +2911,19 @@ function _FileTile({
         sortMode
           ? "cursor-grab active:cursor-grabbing touch-none"
           : "cursor-pointer"
-      } transition-colors duration-motion`}
+      } ${selectionMode ? "select-none" : ""} transition-colors duration-motion`}
+      // Shift+Mousedown würde sonst eine native Text-/Bildmarkierung
+      // aufziehen (die orange Fläche aus #79) statt Kacheln auszuwählen.
+      onMouseDown={
+        selectionMode
+          ? (e) => {
+              if (e.shiftKey) e.preventDefault();
+            }
+          : undefined
+      }
       onClick={
         selectionMode
-          ? () => onToggle(file.id)
+          ? (e) => onToggle(file.id, e.shiftKey)
           : mode === "view"
           ? () => onOpen(file.id)
           : undefined
