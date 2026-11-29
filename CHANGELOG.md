@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [0.99.0] - 2026-11-29
+
+A pull is enough. No database migration, no configuration change.
+
 ### Added
 - **Jump from a page to its galleries** (#77). In the page editor, the cover, the title and a new *Open gallery* link of each gallery lead straight to that gallery in the studio, to add or remove photos without searching for it.
 - **Range selection and select all in the studio grid** (#79). In selection mode, Shift-click selects every image between the last clicked one and the current one (or deselects them, if the last click deselected). Ctrl+A / Cmd+A selects all visible images. Before, Shift-click only highlighted the area in the browser without selecting anything.
