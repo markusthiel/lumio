@@ -10,7 +10,10 @@
  *                                    Link an neu)
  *   GET    /auth/confirm-email     — Confirm-Link einloesen (public,
  *                                    siehe auth.ts; hier nur dokumentiert
- *                                    weil das Flow-zusammengehoert)
+ *                                    weil das Flow-zusammengehoert).
+ *                                    The mailed link points straight at
+ *                                    the API (/api/v1/auth/confirm-email),
+ *                                    there is no frontend page for it.
  *
  * Sicherheit:
  *  - Passwort-Aenderung erfordert das alte Passwort als Re-Auth.
@@ -237,7 +240,7 @@ export async function registerAccountRoutes(app: FastifyInstance) {
   //   4) schicken Bestaetigungsmail an die NEUE Adresse
   //   5) schicken Info-Mail an die ALTE Adresse
   //   6) Wechsel passiert erst beim Klick auf den Confirm-Link
-  //      (separater Endpoint /auth/confirm-email).
+  //      (separater Endpoint /auth/confirm-email, see buildEmailChangeUrl).
   app.post(
     "/account/email-change",
     {
