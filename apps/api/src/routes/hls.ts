@@ -30,14 +30,27 @@ type HlsRootParams = {
 };
 type HlsVariantParams = HlsRootParams & { variant: string };
 
+/**
+ * HLS gets its own rate limit instead of the global 300 requests/minute.
+ * A player fetches a 6-second segment plus playlists continuously, so one
+ * viewer alone needs 10-60 requests a minute, and everyone behind the same
+ * NAT (a venue, an office, a hotel) shares one client IP. With the global
+ * limit, a group watching videos together ran into 429s mid-playback.
+ * Every request is still gated by the visitor check; this only keeps the
+ * proxy bounded. A route-level limit counts separately from the global one.
+ */
+export const HLS_RATE_LIMIT = { max: 1800, timeWindow: "1 minute" } as const;
+
 export async function registerHlsRoutes(app: FastifyInstance) {
   app.get<{ Params: HlsRootParams }>(
     "/g/:slug/files/:fileId/hls/:filename",
+    { config: { rateLimit: HLS_RATE_LIMIT } },
     async (req, reply) => streamHls(req, reply, undefined)
   );
 
   app.get<{ Params: HlsVariantParams }>(
     "/g/:slug/files/:fileId/hls/:variant/:filename",
+    { config: { rateLimit: HLS_RATE_LIMIT } },
     async (req, reply) => {
       if (!VARIANT_RE.test(req.params.variant)) {
         return reply.status(400).send({ error: "bad_variant" });
