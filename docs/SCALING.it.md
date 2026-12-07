@@ -218,6 +218,8 @@ Non appena arriva un job, vedrai `Task … received` / `… succeeded`.
 
 Più nodi: ripeti il passaggio 5 su altri server (10.0.0.4, .5, …). Nulla da cambiare sul server principale — i nuovi worker si registrano automaticamente via `mingle`.
 
+**Limiti di tempo:** `WORKER_TASK_TIME_LIMIT_S` (default 14400 = 4 h) limita un singolo task, `WORKER_FFMPEG_TIMEOUT_S` (default 10800 = 3 h) una singola codifica ffmpeg. Un video che raggiunge uno dei due limiti finisce in `failed` invece di bloccare uno slot. Per video molto lunghi su CPU lente aumenta entrambi, tieni il timeout di ffmpeg sotto il limite del task e usa gli stessi valori su tutti i nodi: il limite del task determina anche quanto Redis attende prima di passare un task non confermato a un altro worker.
+
 **Code:** Celery usa `default`, `heavy` (video/job grandi), `io` e `ml` (auto-tagging/CLIP). Quali code serve un worker è controllato dalla variabile d'ambiente `WORKER_QUEUES` (default `default,heavy,io,ml`). Se vuoi riservare un nodo solo al video, puoi limitarlo a `WORKER_QUEUES=heavy` — estendi secondo necessità.
 
 **Importante — CLIP/auto-tagging:** il tagger CLIP gira solo nei worker con l'immagine ML (`docker-compose.ml.yml`, di solito il server principale). I nodi Celery puri senza CLIP **non** devono quindi estrarre dalla coda `ml` — altrimenti le immagini elaborate lì riceverebbero solo i tag rule-based (formato/luminosità), ma nessun tag CLIP di contenuto. `docker-compose.worker.yml` imposta perciò `WORKER_QUEUES=default,heavy,io` (senza `ml`); i task di auto-tagging finiscono così esclusivamente sul server principale abilitato a CLIP. Se il tuo server principale non ha l'immagine ML, l'auto-tagging gira comunque (il default estrae `ml`), ma allora fornisce solo tag rule-based.

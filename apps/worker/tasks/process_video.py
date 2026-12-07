@@ -38,8 +38,9 @@ import tempfile
 from pathlib import Path
 
 import structlog
+from celery.exceptions import SoftTimeLimitExceeded
 
-from app import app
+from app import TASK_SOFT_TIME_LIMIT_S, app
 from db import fetch_file, mark_file_ready, mark_file_failed, upsert_rendition, reconcile_original_size
 from hashing import sha256_file
 from encoder_profile import profile_for
@@ -102,6 +103,18 @@ SPRITE_TILE_ROWS = 10  # max 100 Tiles
 SPRITE_MIN_INTERVAL_S = 0.5  # höchstens 1 Frame alle 0.5s
 SPRITE_MIN_DURATION_S = 2  # darunter lohnt sich kein Sprite
 
+# Timeouts for ffmpeg/ffprobe, so a hung process cannot hold a worker slot.
+# The task time limit (WORKER_TASK_TIME_LIMIT_S, see app.py) bounds the whole
+# task on top of these.
+#   - probe:  ffprobe reads only the container headers
+#   - frame:  the poster is a single frame after a fast seek
+#   - encode: HLS, web MP4 and the sprite decode the entire video, so this
+#             one scales with length x resolution. Keep it below the task
+#             time limit.
+FFPROBE_TIMEOUT_S = 120
+FFMPEG_FRAME_TIMEOUT_S = 300
+FFMPEG_ENCODE_TIMEOUT_S = int(os.environ.get("WORKER_FFMPEG_TIMEOUT_S", "10800"))
+
 
 @app.task(
     name="tasks.process_video.transcode",
@@ -135,6 +148,18 @@ def transcode_video(self, file_id: str) -> dict:
         except Exception:
             pass
         raise self.retry(exc=err)
+    except (subprocess.TimeoutExpired, SoftTimeLimitExceeded) as err:
+        # Not retried: the same file would run into the same limit again,
+        # holding a worker slot for just as long.
+        msg = _timeout_message(err)
+        log.error("process_video.timed_out", file_id=file_id, reason=msg)
+        try:
+            mark_file_failed(file_id, msg)
+            _publish_status(file_row["gallery_id"], file_id, "failed")
+        except Exception:
+            # Must not mask the timeout itself.
+            log.exception("process_video.mark_failed_failed", file_id=file_id)
+        raise
     except Exception as err:
         log.exception("process_video.failed", file_id=file_id)
         try:
@@ -143,6 +168,14 @@ def transcode_video(self, file_id: str) -> dict:
         except Exception:
             pass
         raise self.retry(exc=err)
+
+
+def _timeout_message(err: BaseException) -> str:
+    """Short, user-facing reason for a file that ran out of time."""
+    if isinstance(err, subprocess.TimeoutExpired):
+        cmd = err.cmd[0] if isinstance(err.cmd, (list, tuple)) else err.cmd
+        return f"{os.path.basename(str(cmd))} timed out after {int(err.timeout)} s"
+    return f"processing time limit exceeded ({TASK_SOFT_TIME_LIMIT_S} s)"
 
 
 def _process(file_row: dict) -> None:
@@ -274,6 +307,10 @@ def _process(file_row: dict) -> None:
                     width=0, height=target_h,
                     size_bytes=mp4_size,
                 )
+        except SoftTimeLimitExceeded:
+            # The task is out of time: stop here instead of carrying on
+            # until the hard limit kills it with the file still "processing".
+            raise
         except Exception as err:
             # Web-MP4-Fehler ist nicht fatal — HLS + Original
             # funktionieren weiter. Wir loggen und gehen weiter.
@@ -303,6 +340,7 @@ def _probe(path: Path) -> dict:
             "-of", "json", str(path),
         ],
         capture_output=True, text=True, check=True,
+        timeout=FFPROBE_TIMEOUT_S,
     )
     data = json.loads(result.stdout)
     streams = data.get("streams", [])
@@ -339,6 +377,7 @@ def _make_poster(src: Path, dest: Path, timestamp_s: float) -> None:
             str(dest),
         ],
         check=True,
+        timeout=FFMPEG_FRAME_TIMEOUT_S,
     )
 
 
@@ -497,20 +536,33 @@ def _hls_filter_complex(heights: list[int], encoder: str) -> str:
     return ";".join(parts)
 
 
-def _run_ffmpeg(cmd: list[str]) -> None:
+def _run_ffmpeg(cmd: list[str], *,
+                timeout: float = FFMPEG_ENCODE_TIMEOUT_S) -> None:
     """ffmpeg ausführen und bei Fehler das Ende von stderr mitgeben.
 
     Ohne das stand am File nur "ffmpeg failed: 1" — die eigentliche
     Ursache (z.B. Encoder lehnt Pixelformat ab) sah man nur mit Shell-
     Zugriff. stderr bleibt klein, weil die Aufrufe mit -loglevel error
     laufen.
+
+    On timeout subprocess.run kills ffmpeg and raises TimeoutExpired.
     """
     try:
-        subprocess.run(cmd, check=True, stderr=subprocess.PIPE, text=True)
+        subprocess.run(cmd, check=True, stderr=subprocess.PIPE, text=True,
+                       timeout=timeout)
     except subprocess.CalledProcessError as err:
         log.error("process_video.ffmpeg_stderr",
                   returncode=err.returncode,
                   stderr=_stderr_tail(err.stderr, lines=20))
+        raise
+    except subprocess.TimeoutExpired as err:
+        # TimeoutExpired carries the captured output as bytes, even with
+        # text=True.
+        stderr = err.stderr
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode("utf-8", errors="replace")
+        log.error("process_video.ffmpeg_timeout",
+                  timeout_s=timeout, stderr=_stderr_tail(stderr, lines=20))
         raise
 
 
@@ -593,9 +645,13 @@ def _make_sprite(src: Path, dest: Path, duration_s: float) -> dict | None:
                 str(dest),
             ],
             check=True,
+            # Decodes the whole video (fps filter), so it gets the same
+            # budget as an encode, not the short probe timeout.
+            timeout=FFMPEG_ENCODE_TIMEOUT_S,
         )
-    except subprocess.CalledProcessError:
-        log.warning("process_video.sprite_failed")
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as err:
+        log.warning("process_video.sprite_failed",
+                    timed_out=isinstance(err, subprocess.TimeoutExpired))
         return None  # Sprite ist optional — nicht den ganzen Job killen
 
     if not dest.exists():
@@ -609,9 +665,12 @@ def _make_sprite(src: Path, dest: Path, duration_s: float) -> dict | None:
              "-show_entries", "stream=width,height",
              "-of", "csv=p=0:s=x", str(dest)],
             text=True,
+            timeout=FFPROBE_TIMEOUT_S,
         ).strip()
         sheet_w, sheet_h = (int(x) for x in out.split("x"))
         tile_h = sheet_h // SPRITE_TILE_ROWS
+    except SoftTimeLimitExceeded:
+        raise  # task out of time, see the web MP4 step in _process
     except Exception as err:
         log.warning("process_video.sprite_probe_failed", err=str(err))
         return None

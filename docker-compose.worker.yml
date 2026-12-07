@@ -37,6 +37,11 @@ services:
       - S3_FORCE_PATH_STYLE=${S3_FORCE_PATH_STYLE:-true}
       # Auf einer 12-vCPU-Maschine ruhig hoch. Faustregel: ~ Anzahl Kerne.
       - WORKER_CONCURRENCY=${WORKER_CONCURRENCY:-10}
+      # Use the same values as on the main server: every worker on the same
+      # Redis must agree on the task time limit (it sets the visibility
+      # timeout after which unacknowledged tasks are redelivered).
+      - WORKER_TASK_TIME_LIMIT_S=${WORKER_TASK_TIME_LIMIT_S:-14400}
+      - WORKER_FFMPEG_TIMEOUT_S=${WORKER_FFMPEG_TIMEOUT_S:-10800}
       - LOG_LEVEL=${LOG_LEVEL:-info}
       # Diese Node ist ein reiner Celery-Worker OHNE CLIP — daher KEINE
       # 'ml'-Queue. Auto-Tagging-Tasks landen so ausschliesslich auf dem
