@@ -25,6 +25,33 @@ REDIS_URL = os.environ.get("REDIS_URL", "redis://redis:6379")
 CONCURRENCY = int(os.environ.get("WORKER_CONCURRENCY", "4"))
 LOG_LEVEL = os.environ.get("LOG_LEVEL", "info").upper()
 
+
+def task_time_limits(soft_s: int) -> tuple[int, int, int]:
+    """Derive (soft limit, hard limit, broker visibility timeout) in seconds
+    from the soft limit, so the three always keep their required order.
+
+    - Soft limit: raises SoftTimeLimitExceeded inside the task, which then
+      marks its file as failed.
+    - Hard limit: five minutes later the pool kills the process, in case the
+      task did not stop by itself.
+    - Visibility timeout: with the Redis broker and task_acks_late, a task
+      that is still unacknowledged after this long is handed to a second
+      worker while the first one is still running (Redis default: 1 hour).
+      It must therefore be longer than any task can run. Trade-off: a task
+      lost together with its worker (container killed mid-task) is only
+      redelivered after this long.
+    """
+    soft = max(60, soft_s)
+    hard = soft + 300
+    return soft, hard, hard + 3600
+
+
+# Upper bound for a single task. Pick it from the longest video you expect
+# (length x resolution on your CPU) and the largest ZIP download. Default 4 h.
+TASK_SOFT_TIME_LIMIT_S, TASK_TIME_LIMIT_S, VISIBILITY_TIMEOUT_S = (
+    task_time_limits(int(os.environ.get("WORKER_TASK_TIME_LIMIT_S", "14400")))
+)
+
 structlog.configure(
     processors=[
         structlog.processors.add_log_level,
@@ -42,7 +69,8 @@ structlog.configure(
 )
 log = structlog.get_logger("lumio.worker")
 
-log.info("lumio.worker.boot", version=__version__, concurrency=CONCURRENCY)
+log.info("lumio.worker.boot", version=__version__, concurrency=CONCURRENCY,
+         task_time_limit_s=TASK_SOFT_TIME_LIMIT_S)
 
 app = Celery(
     "lumio",
@@ -78,6 +106,12 @@ app.conf.update(
     enable_utc=True,
     task_acks_late=True,
     task_reject_on_worker_lost=True,
+    # See task_time_limits(). Without these, a hung ffmpeg held a worker slot
+    # forever, and a task running longer than an hour was started a second
+    # time by another worker while the first was still writing its output.
+    broker_transport_options={"visibility_timeout": VISIBILITY_TIMEOUT_S},
+    task_soft_time_limit=TASK_SOFT_TIME_LIMIT_S,
+    task_time_limit=TASK_TIME_LIMIT_S,
     worker_prefetch_multiplier=1,   # CPU-intensive Jobs nicht prefetchen
     worker_max_tasks_per_child=100, # gegen Memory-Leaks von rawpy/ffmpeg
     task_routes={

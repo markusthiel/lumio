@@ -29,6 +29,9 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Fixed
+- **Long videos were transcoded twice, and a hung ffmpeg blocked a worker slot forever.** With the Redis broker, Celery hands a task that is still unacknowledged after one hour to a second worker, so a transcode running longer than that ran twice in parallel, both writing the same HLS files. Tasks now have a time limit (`WORKER_TASK_TIME_LIMIT_S`, default 4 h) and Redis waits longer than that before redelivering. Every ffmpeg/ffprobe call has a timeout (encodes: `WORKER_FFMPEG_TIMEOUT_S`, default 3 h). A video that runs out of time is marked as failed with the reason instead of staying in "processing", and is not retried automatically. Trade-off: a task lost together with its worker (container killed mid-task) is now redelivered after about five hours instead of one. Multi-node setups: use the same values on every worker node.
+
 ## [0.100.0] - 2026-11-29
 
 A pull is enough; only the worker changes. Rebuild it on the main server and on every worker node. Videos that failed with `ffmpeg failed: 1` can then be reprocessed with `reprocess_cli` (see below), no re-upload needed.

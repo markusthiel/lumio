@@ -45,6 +45,7 @@ def _detect_available() -> set[str]:
         out = subprocess.check_output(
             ["ffmpeg", "-hide_banner", "-encoders"],
             text=True, stderr=subprocess.DEVNULL,
+            timeout=30,  # only lists the build's encoders
         )
     except Exception as err:
         log.warn("encoder.probe_failed", err=str(err))

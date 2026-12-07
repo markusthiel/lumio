@@ -229,6 +229,10 @@ services:
       # ohne explizites WORKER_QUEUES laufen zwei Lanes, damit Videos/ML
       # die Bildverarbeitung nicht blockieren.
       - WORKER_FAST_CONCURRENCY=${WORKER_FAST_CONCURRENCY:-2}
+      # Upper bound per task and per ffmpeg encode run, in seconds (see
+      # .env.example). Raise both for very long videos.
+      - WORKER_TASK_TIME_LIMIT_S=${WORKER_TASK_TIME_LIMIT_S:-14400}
+      - WORKER_FFMPEG_TIMEOUT_S=${WORKER_FFMPEG_TIMEOUT_S:-10800}
       - LOG_LEVEL=${LOG_LEVEL:-info}
       # Billing-Lifecycle (Trial-Expiry, Read-only-Eskalation, Suspend).
       # consumer.py triggert enforce_limits nur wenn das hier "true" ist —

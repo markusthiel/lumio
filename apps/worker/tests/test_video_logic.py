@@ -120,3 +120,96 @@ def test_stderr_tail_picks_last_non_empty_lines():
     assert _stderr_tail(err) == "Error initializing output stream 0:0"
     assert _stderr_tail(err, lines=2).startswith("x264 [error]")
     assert _stderr_tail(None) == ""
+
+
+# -----------------------------------------------------------------------------
+# Time limits and timeouts: a hung ffmpeg must not hold a worker slot forever,
+# and a long task must not be redelivered to a second worker while it runs.
+# -----------------------------------------------------------------------------
+def test_task_time_limits_keep_their_order():
+    from app import task_time_limits
+    soft, hard, visibility = task_time_limits(14400)
+    assert soft == 14400
+    # Hard limit after the soft one, so the task can still mark its file as
+    # failed; visibility timeout after both, or Redis redelivers the task
+    # while it is still running.
+    assert soft < hard < visibility
+
+
+def test_task_time_limits_clamp_nonsense_values():
+    from app import task_time_limits
+    soft, hard, visibility = task_time_limits(0)
+    assert soft == 60
+    assert soft < hard < visibility
+
+
+def test_celery_config_applies_the_limits():
+    from app import (
+        TASK_SOFT_TIME_LIMIT_S,
+        TASK_TIME_LIMIT_S,
+        VISIBILITY_TIMEOUT_S,
+        app,
+    )
+    assert app.conf.task_soft_time_limit == TASK_SOFT_TIME_LIMIT_S
+    assert app.conf.task_time_limit == TASK_TIME_LIMIT_S
+    visibility = app.conf.broker_transport_options["visibility_timeout"]
+    assert visibility == VISIBILITY_TIMEOUT_S
+    assert visibility > app.conf.task_time_limit
+
+
+def test_run_ffmpeg_stops_a_hung_process():
+    import subprocess
+    import time
+
+    from tasks.process_video import _run_ffmpeg
+    start = time.monotonic()
+    with pytest.raises(subprocess.TimeoutExpired):
+        _run_ffmpeg(["sleep", "30"], timeout=0.5)
+    assert time.monotonic() - start < 10
+
+
+def test_timeout_message_names_the_program():
+    import subprocess
+
+    from celery.exceptions import SoftTimeLimitExceeded
+
+    from tasks.process_video import _timeout_message
+    err = subprocess.TimeoutExpired(["/usr/bin/ffmpeg", "-i", "x"], 10800)
+    assert _timeout_message(err) == "ffmpeg timed out after 10800 s"
+    assert "time limit" in _timeout_message(SoftTimeLimitExceeded())
+
+
+@pytest.mark.parametrize("kind", ["ffmpeg_timeout", "soft_time_limit"])
+def test_transcode_timeout_marks_failed_without_retry(monkeypatch, kind):
+    import subprocess
+
+    from celery.exceptions import SoftTimeLimitExceeded
+
+    from tasks import process_video as pv
+
+    failed: list[tuple[str, str]] = []
+    published: list[tuple] = []
+    monkeypatch.setattr(pv, "fetch_file",
+                        lambda fid: {"id": fid, "gallery_id": "g1"})
+    if kind == "ffmpeg_timeout":
+        exc: Exception = subprocess.TimeoutExpired(["ffmpeg"], 5)
+    else:
+        exc = SoftTimeLimitExceeded()
+
+    def _boom(_row):
+        raise exc
+    monkeypatch.setattr(pv, "_process", _boom)
+    monkeypatch.setattr(pv, "mark_file_failed",
+                        lambda fid, msg: failed.append((fid, msg)))
+    monkeypatch.setattr(pv, "_publish_status",
+                        lambda *a, **k: published.append(a))
+
+    def _no_retry(*_a, **_k):
+        raise AssertionError("a timed-out transcode must not be retried")
+    monkeypatch.setattr(pv.transcode_video, "retry", _no_retry)
+
+    with pytest.raises(type(exc)):
+        pv.transcode_video("f1")
+    assert len(failed) == 1 and failed[0][0] == "f1"
+    assert "time" in failed[0][1]
+    assert published == [("g1", "f1", "failed")]
