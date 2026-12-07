@@ -123,6 +123,10 @@ services:
       dockerfile: Dockerfile
     container_name: lumio_api
     restart: unless-stopped
+    # On SIGTERM the API stops accepting requests and finishes the ones in
+    # flight, for up to 25 s (server.ts). Docker's default of 10 s before
+    # SIGKILL would cut that short.
+    stop_grace_period: 30s
     environment:
       - NODE_ENV=production
       - PORT=3001
