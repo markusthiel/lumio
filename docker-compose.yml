@@ -294,9 +294,12 @@ services:
     # Netz). Multi-Node-Setups MÜSSEN es setzen, da Redis dann übers private
     # Netz erreichbar ist. Die sh-Expansion fügt das Flag konditional hinzu
     # ($$ = an die Shell durchgereichtes $, nicht von Compose expandiert).
+    # noeviction: Redis holds the job queues. With allkeys-lru, setting a
+    # maxmemory would let Redis silently drop queued jobs to make room;
+    # failing the write is the better outcome.
     command: >
       sh -c 'exec redis-server --save 60 1 --loglevel warning
-      --maxmemory-policy allkeys-lru
+      --maxmemory-policy noeviction
       $${REDIS_PASSWORD:+--requirepass "$$REDIS_PASSWORD"}'
     environment:
       - REDIS_PASSWORD=${REDIS_PASSWORD:-}

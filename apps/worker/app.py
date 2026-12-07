@@ -112,6 +112,9 @@ app.conf.update(
     broker_transport_options={"visibility_timeout": VISIBILITY_TIMEOUT_S},
     task_soft_time_limit=TASK_SOFT_TIME_LIMIT_S,
     task_time_limit=TASK_TIME_LIMIT_S,
+    # Nothing reads task results (the API learns about outcomes from the
+    # database and Redis pub/sub), so do not keep one per task in Redis.
+    task_ignore_result=True,
     worker_prefetch_multiplier=1,   # CPU-intensive Jobs nicht prefetchen
     worker_max_tasks_per_child=100, # gegen Memory-Leaks von rawpy/ffmpeg
     task_routes={
