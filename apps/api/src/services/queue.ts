@@ -13,6 +13,8 @@
  *
  * Payload: JSON. Konsumenten ack-en mit XACK; nicht-ack-ed Messages
  * werden via XPENDING/XCLAIM nach 60s an einen anderen Consumer übergeben.
+ * Handled messages are deleted right after the XACK (worker consumer.py),
+ * so XLEN is the backlog, not the history.
  */
 import Redis from "ioredis";
 import { config } from "../config.js";

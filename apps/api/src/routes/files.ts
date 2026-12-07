@@ -44,6 +44,7 @@ import { enqueue, Queues } from "../services/queue.js";
 import { publish } from "../services/events.js";
 import { logEvent } from "../services/audit.js";
 import { checkStorageLimit } from "../services/usage.js";
+import { checkUploadedSize, rejectUpload } from "../services/upload-verify.js";
 import { galleryAccessWhere, canAccessGallery } from "../lib/gallery-access.js";
 import {
   FILE_ORDER_BY,
@@ -315,6 +316,24 @@ export async function registerFileRoutes(app: FastifyInstance) {
           .status(500)
           .send({ error: "multipart_failed", fileId: file.id });
       }
+    }
+
+    // Limits and quota were checked against the size the client declared;
+    // make sure that is what was stored (see services/upload-verify.ts).
+    const sizeCheck = await checkUploadedSize(file.storageKey, file.sizeBytes);
+    if (!sizeCheck.ok) {
+      await rejectUpload(
+        {
+          id: file.id,
+          galleryId: file.gallery.id,
+          storageKey: file.storageKey,
+          sizeBytes: file.sizeBytes,
+        },
+        sizeCheck
+      );
+      return reply
+        .status(400)
+        .send({ error: sizeCheck.error, fileId: file.id });
     }
 
     // Status auf processing setzen

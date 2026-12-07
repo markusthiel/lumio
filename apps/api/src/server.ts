@@ -3,7 +3,7 @@
  *
  * Startet den Fastify-Server mit allen Plugins und Routen.
  */
-import Fastify from "fastify";
+import Fastify, { type FastifyInstance } from "fastify";
 import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
 import sensible from "@fastify/sensible";
@@ -64,10 +64,22 @@ import { registerAutoTagRoutes } from "./routes/auto-tags.js";
 import { registerWsRoutes } from "./routes/ws.js";
 import { registerCspRoutes } from "./routes/csp.js";
 import superAdminPlugin from "./plugins/super-admin.js";
-import { startPeriodicSweeper } from "./services/sweeper.js";
+import { startPeriodicSweeper, stopPeriodicSweeper } from "./services/sweeper.js";
 import { registerRequestContext } from "./lib/request-context.js";
-import { startPrintOrderMailSweeper } from "./services/print-mail-sweeper.js";
+import { gracefulShutdown } from "./lib/graceful-shutdown.js";
+import {
+  startPrintOrderMailSweeper,
+  stopPrintOrderMailSweeper,
+} from "./services/print-mail-sweeper.js";
 import { refreshInstanceSettings } from "./services/instance-settings.js";
+import { closeQueue } from "./services/queue.js";
+
+// The running server, set in start(). The shutdown handler closes it.
+let runningServer: FastifyInstance | null = null;
+
+// How long in-flight requests get on SIGTERM. Below the api service's
+// stop_grace_period (30 s in docker-compose.yml), after which Docker kills.
+const SHUTDOWN_TIMEOUT_MS = 25_000;
 
 async function buildServer() {
   const app = Fastify({
@@ -303,6 +315,7 @@ async function start() {
 
   // 3. Server hochfahren
   const app = await buildServer();
+  runningServer = app;
   try {
     // Fusszeilen-Einstellung einmal in den Cache holen. renderMailLayout()
     // liest sie synchron, siehe services/instance-settings.ts.
@@ -327,12 +340,22 @@ async function start() {
   }
 }
 
-// Graceful Shutdown — wichtig für Docker SIGTERM
+// Graceful shutdown on Docker's SIGTERM, see lib/graceful-shutdown.ts.
+// `once`: a second Ctrl+C falls back to Node's default and exits at once.
 for (const sig of ["SIGTERM", "SIGINT"] as const) {
-  process.on(sig, async () => {
-    logger.info({ signal: sig }, "shutting down");
-    await prisma.$disconnect().catch(() => {});
-    process.exit(0);
+  process.once(sig, () => {
+    void gracefulShutdown({
+      signal: sig,
+      server: runningServer,
+      stopTimers: () => {
+        stopPeriodicSweeper();
+        stopPrintOrderMailSweeper();
+      },
+      closeConnections: [closeQueue, () => prisma.$disconnect()],
+      timeoutMs: SHUTDOWN_TIMEOUT_MS,
+      log: logger,
+      exit: (code) => process.exit(code),
+    });
   });
 }
 

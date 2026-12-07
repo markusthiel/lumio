@@ -123,6 +123,10 @@ services:
       dockerfile: Dockerfile
     container_name: lumio_api
     restart: unless-stopped
+    # On SIGTERM the API stops accepting requests and finishes the ones in
+    # flight, for up to 25 s (server.ts). Docker's default of 10 s before
+    # SIGKILL would cut that short.
+    stop_grace_period: 30s
     environment:
       - NODE_ENV=production
       - PORT=3001
@@ -229,6 +233,10 @@ services:
       # ohne explizites WORKER_QUEUES laufen zwei Lanes, damit Videos/ML
       # die Bildverarbeitung nicht blockieren.
       - WORKER_FAST_CONCURRENCY=${WORKER_FAST_CONCURRENCY:-2}
+      # Upper bound per task and per ffmpeg encode run, in seconds (see
+      # .env.example). Raise both for very long videos.
+      - WORKER_TASK_TIME_LIMIT_S=${WORKER_TASK_TIME_LIMIT_S:-14400}
+      - WORKER_FFMPEG_TIMEOUT_S=${WORKER_FFMPEG_TIMEOUT_S:-10800}
       - LOG_LEVEL=${LOG_LEVEL:-info}
       # Billing-Lifecycle (Trial-Expiry, Read-only-Eskalation, Suspend).
       # consumer.py triggert enforce_limits nur wenn das hier "true" ist —
@@ -290,9 +298,12 @@ services:
     # Netz). Multi-Node-Setups MÜSSEN es setzen, da Redis dann übers private
     # Netz erreichbar ist. Die sh-Expansion fügt das Flag konditional hinzu
     # ($$ = an die Shell durchgereichtes $, nicht von Compose expandiert).
+    # noeviction: Redis holds the job queues. With allkeys-lru, setting a
+    # maxmemory would let Redis silently drop queued jobs to make room;
+    # failing the write is the better outcome.
     command: >
       sh -c 'exec redis-server --save 60 1 --loglevel warning
-      --maxmemory-policy allkeys-lru
+      --maxmemory-policy noeviction
       $${REDIS_PASSWORD:+--requirepass "$$REDIS_PASSWORD"}'
     environment:
       - REDIS_PASSWORD=${REDIS_PASSWORD:-}
