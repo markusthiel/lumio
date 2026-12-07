@@ -124,6 +124,8 @@ Im Worker-Container die Env-Variable `LUMIO_HW_ENCODER` setzen:
 - `qsv` — Intel QuickSync (nicht relevant ohne Intel-GPU)
 - `vaapi` — VA-API (AMD oder Intel)
 - `software` — explizit libx264, auch wenn GPU da ist
+
+`qsv` und `vaapi` brauchen das Render-Device (`/dev/dri/renderD128`) im Worker-Container. Der Worker läuft nicht als root, daher zusätzlich die `render`-Gruppe des Hosts per `group_add` hinzufügen; siehe [Hardware-Video-Encoding](DEVELOPMENT.de.md#hardware-video-encoding-optional). Ohne Zugriff fällt `auto` auf Software zurück und loggt `encoder.render_device_inaccessible`.
   (z.B. um die GPU für andere Container freizuhalten)
 
 Das Overlay setzt `nvenc` standardmäßig — wenn du deinen Worker

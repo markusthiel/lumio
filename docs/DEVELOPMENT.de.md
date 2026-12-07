@@ -5,7 +5,7 @@
 ## Voraussetzungen
 
 - **Docker** + **Docker Compose v2** (Compose v1 funktioniert auch, aber ohne `docker compose`-CLI)
-- **Node.js 20+** (für API + Frontend ohne Docker)
+- **Node.js 24+** (für API + Frontend ohne Docker)
 - **Python 3.12+** (für Worker ohne Docker)
 - **pnpm** oder **npm** (wir verwenden npm im Standard-Setup)
 - **git** und ein Forgejo/Git-Client
@@ -245,7 +245,8 @@ Ergebnis cachen.
     devices:
       - /dev/dri/renderD128:/dev/dri/renderD128
     group_add:
-      - "render"   # GID der render-Gruppe auf dem Host (cat /etc/group | grep render)
+      - "993"   # numerische GID der render-Gruppe auf dem Host: getent group render
+                # (ein Name geht nicht, das Image hat keine "render"-Gruppe)
     environment:
       LUMIO_HW_ENCODER: "vaapi"
   ```

@@ -23,7 +23,7 @@ jobs:
     if: ${{ github.server_url != 'https://github.com' }}
     runs-on: docker
     container:
-      image: node:20-alpine
+      image: node:24-alpine
     steps:
       - name: Checkout
         uses: https://code.forgejo.org/actions/checkout@v4

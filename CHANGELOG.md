@@ -40,6 +40,13 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 ### Security
 - **Uploads are checked against their declared size.** The per-file limit, the storage quota and upload-link limits were checked against the size the client declared when starting an upload. Multipart part URLs are not size-bound, so a client could declare a small file and upload far more; the worker only corrected the size after downloading all of it. When an upload is completed (studio uploads and public upload links), the API now compares the stored object with the declared size. On a mismatch the file is marked as failed (`size_mismatch`), the stored object is deleted and nothing is queued. Regular uploads from the browser and the Lightroom plug-in are not affected: they always declare the exact size.
 
+### Changed
+- **Node.js 24 and unprivileged containers.** The API and frontend images move from Node.js 20, which no longer receives security fixes, to Node.js 24 (LTS until April 2028). The API now runs as the image's `node` user and the worker as `lumio` (UID 10001) instead of root; the frontend already ran unprivileged. Neither writes to its own filesystem except temporary files, so nothing else changes for a standard setup. Rebuild the images (`docker compose up -d --build`).
+
+### ⚠️ Upgrade notes
+- **Hardware video encoding with Intel or AMD (VA-API, QuickSync): add the render group.** The worker no longer runs as root, so it can only open `/dev/dri/renderD128` if the host's `render` group is added to the worker service, by number: `group_add: ["<GID>"]`, with the GID from `getent group render` on the host (see `docs/DEVELOPMENT.md`, "Hardware video encoding"). Without it, the worker falls back to software encoding and logs `encoder.render_device_inaccessible`. NVIDIA (NVENC) is not affected.
+- **Own temp directory for the worker:** if you point the worker's `TMPDIR` at a directory mounted from the host, make it writable for UID 10001 (`chown 10001 <dir>`).
+
 ## [0.109.0] - 2026-12-13
 
 A pull is enough. No database migration, no configuration change. Only the main server is affected (API and frontend). SaaS: the data processing agreement moves to version 1.3, so studios are asked to confirm it again in the studio.

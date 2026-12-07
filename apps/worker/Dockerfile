@@ -60,6 +60,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY . .
 RUN chmod +x entrypoint.sh
 
+# Run unprivileged. Everything the worker writes goes through Python's
+# tempfile (TMPDIR, /tmp by default), so the code under /app stays
+# root-owned and read-only. A real home directory keeps tools that cache
+# there (fontconfig, for example) quiet. A TMPDIR mounted from the host must
+# be writable for UID 10001; hardware encoding through /dev/dri needs the
+# host's render group (group_add, see docs/DEVELOPMENT.md, "Hardware video
+# encoding"). NVIDIA device nodes are usable without it.
+RUN useradd --system --uid 10001 --user-group --create-home \
+        --home-dir /home/lumio --shell /usr/sbin/nologin lumio
+USER lumio
+
 # Default-Queue + Heavy + IO bedient + Stream-Consumer
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["./entrypoint.sh"]

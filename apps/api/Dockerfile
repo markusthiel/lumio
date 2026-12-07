@@ -2,14 +2,14 @@
 # Lumio API — Dockerfile (Multi-stage)
 # =============================================================================
 # Notiz zu OpenSSL: Prisma's Engine ist ein natives Binary, das gegen
-# libssl/libcrypto linkt. node:20-alpine bringt das nicht von Haus aus mit,
+# libssl/libcrypto linkt. node:*-alpine bringt das nicht von Haus aus mit,
 # weshalb `apk add openssl3` in jeder Stage steht, in der Prisma läuft
 # (Builder generiert den Client, Runner führt Migrations + Server aus).
 # Plus binaryTargets in schema.prisma — sonst lädt prisma generate die
 # falsche Engine-Variante runter.
 
 # Stage 1: Dependencies installieren
-FROM node:20-alpine AS deps
+FROM node:24-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm ci --omit=dev --no-audit --no-fund && \
@@ -17,7 +17,7 @@ RUN npm ci --omit=dev --no-audit --no-fund && \
     npm ci --no-audit --no-fund
 
 # Stage 2: Build (TypeScript → JS, Prisma Client generieren)
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 WORKDIR /app
 RUN apk add --no-cache openssl3
 COPY --from=deps /app/node_modules ./node_modules
@@ -29,7 +29,7 @@ COPY . .
 RUN ./node_modules/.bin/prisma generate && npm run build
 
 # Stage 3: Runtime
-FROM node:20-alpine AS runner
+FROM node:24-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 RUN apk add --no-cache tini openssl3
@@ -41,6 +41,11 @@ COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/prisma ./prisma
 COPY package.json ./
+
+# Run unprivileged. The app only writes to Postgres, Redis and S3; the files
+# above stay root-owned and read-only for it. "node" (UID 1000) comes with
+# the base image.
+USER node
 
 EXPOSE 3001
 ENTRYPOINT ["/sbin/tini", "--"]

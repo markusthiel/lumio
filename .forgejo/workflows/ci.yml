@@ -27,7 +27,7 @@ jobs:
   api:
     runs-on: docker
     container:
-      image: node:20-alpine
+      image: node:24-alpine
     defaults:
       run:
         working-directory: apps/api
@@ -59,7 +59,7 @@ jobs:
   frontend:
     runs-on: docker
     container:
-      image: node:20-alpine
+      image: node:24-alpine
     defaults:
       run:
         working-directory: apps/frontend
@@ -190,7 +190,7 @@ jobs:
   shared:
     runs-on: docker
     container:
-      image: node:20-alpine
+      image: node:24-alpine
     defaults:
       run:
         working-directory: packages/shared
