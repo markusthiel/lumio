@@ -115,7 +115,7 @@ jobs:
         run: python -m compileall -q .
 
       - name: Test (unit/logic)
-        run: pytest tests/test_video_logic.py
+        run: pytest tests/test_video_logic.py tests/test_consumer.py
 
   # ---------------------------------------------------------------------------
   # Worker-Integration — process_file End-to-End gegen echtes Postgres + MinIO

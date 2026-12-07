@@ -297,24 +297,35 @@ def _trigger_billing_enforce() -> None:
         log.exception("consumer.billing_enforce_send_failed")
 
 
+def _ack(r: redis.Redis, stream: str, msg_id: str) -> None:
+    """Acknowledge a handled message and delete it from the stream.
+
+    XACK only takes it off the group's pending list; the entry itself stays
+    in the stream for good (the API's XADD sets no MAXLEN). Nothing reads a
+    handled entry again, so without XDEL every stream grows with each upload.
+    """
+    r.xack(stream, CONSUMER_GROUP, msg_id)
+    r.xdel(stream, msg_id)
+
+
 def _handle(r: redis.Redis, stream: str, msg_id: str, fields: dict) -> None:
     payload_raw = fields.get("payload")
     if not payload_raw:
         log.warning("consumer.empty_payload", stream=stream, id=msg_id)
-        r.xack(stream, CONSUMER_GROUP, msg_id)
+        _ack(r, stream, msg_id)
         return
     try:
         payload = json.loads(payload_raw)
     except json.JSONDecodeError:
         log.warning("consumer.bad_json", stream=stream, id=msg_id)
-        r.xack(stream, CONSUMER_GROUP, msg_id)
+        _ack(r, stream, msg_id)
         return
 
     log.info("consumer.dispatch",
              stream=stream, id=msg_id, type=payload.get("type"))
     try:
         _dispatch(stream, payload)
-        r.xack(stream, CONSUMER_GROUP, msg_id)
+        _ack(r, stream, msg_id)
     except Exception:
         # Nicht acknowledgen, damit ein anderer Consumer es übernehmen kann
         log.exception("consumer.dispatch_failed",
