@@ -41,12 +41,16 @@ export function buildResetUrl(token: string): string {
   return `${base}/auth/reset-password?token=${encodeURIComponent(token)}`;
 }
 
-/** Voll-qualifizierte URL zur Email-Change-Bestaetigung. Der Link
- *  wird an die NEUE Adresse geschickt — sobald der User klickt, ist
- *  der Wechsel vollzogen. */
+/** Fully qualified URL for confirming an email change. The link goes to
+ *  the NEW address; the change takes effect as soon as the user clicks it.
+ *
+ *  Unlike setup and reset, there is no frontend page for this: the API
+ *  route GET /auth/confirm-email (auth.ts) answers with its own HTML page.
+ *  The link must therefore carry the /api/v1 prefix, otherwise the reverse
+ *  proxy hands it to the frontend, which answers 404. */
 export function buildEmailChangeUrl(token: string): string {
   const base = config.PUBLIC_URL.replace(/\/+$/, "");
-  return `${base}/auth/confirm-email?token=${encodeURIComponent(token)}`;
+  return `${base}/api/v1/auth/confirm-email?token=${encodeURIComponent(token)}`;
 }
 
 /** Token-Kinds. 'setup' = Erstanmeldung nach Invite (72h TTL),

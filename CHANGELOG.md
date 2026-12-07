@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+
+### Fixed
+- **Email changes could not be confirmed.** The confirmation link mailed to the new address (Studio → Account) pointed at `/auth/confirm-email`, a page the frontend does not have, so it showed "404 – This page could not be found". The link now goes to `/api/v1/auth/confirm-email`, where the API confirms the change. Links mailed before the update still use the old path: request the change again, or put `/api/v1` in front of `/auth/` while the link is valid (24 hours). Opening the broken link did not use up the token.
+
 ## [0.109.0] - 2026-12-13
 
 A pull is enough. No database migration, no configuration change. Only the main server is affected (API and frontend). SaaS: the data processing agreement moves to version 1.3, so studios are asked to confirm it again in the studio.
