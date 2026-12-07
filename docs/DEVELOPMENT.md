@@ -527,8 +527,10 @@ Browser
    ▼
 API
    │ 3a) Multipart complete at S3 (if multipart)
-   │ 3b) files.status = "processing"
-   │ 3c) Push a job into the Redis stream "lumio:jobs:file_processing"
+   │ 3b) HEAD the object: stored size must equal the declared one,
+   │     otherwise status = "failed" and the object is deleted
+   │ 3c) files.status = "processing"
+   │ 3d) Push a job into the Redis stream "lumio:jobs:file_processing"
    ▼
 Worker (stream consumer)
    │ 4) xreadgroup → receives the job
