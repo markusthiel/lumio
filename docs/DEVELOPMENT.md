@@ -5,7 +5,7 @@
 ## Requirements
 
 - **Docker** + **Docker Compose v2** (Compose v1 works too, but without the `docker compose` CLI)
-- **Node.js 20+** (for API + frontend without Docker)
+- **Node.js 24+** (for API + frontend without Docker)
 - **Python 3.12+** (for the worker without Docker)
 - **pnpm** or **npm** (we use npm in the standard setup)
 - **git** and a Forgejo/Git client
@@ -241,7 +241,8 @@ With `auto` the worker will probe on the first video which encoders the ffmpeg b
     devices:
       - /dev/dri/renderD128:/dev/dri/renderD128
     group_add:
-      - "render"   # GID of the render group on the host (cat /etc/group | grep render)
+      - "993"   # numeric GID of the host's render group: getent group render
+                # (a name does not work, the image has no "render" group)
     environment:
       LUMIO_HW_ENCODER: "vaapi"
   ```

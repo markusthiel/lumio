@@ -66,11 +66,32 @@ def _detect_available() -> set[str]:
     return found
 
 
+RENDER_DEVICE = Path("/dev/dri/renderD128")
+_render_access_warned = False
+
+
 def _render_device_present() -> bool:
     """VAAPI und QSV brauchen ein /dev/dri/renderD128-Device. Nur wenn das
     durchgereicht ist, ist HW-Encoding sinnvoll — auch wenn libavcodec den
-    Encoder im Build hat."""
-    return Path("/dev/dri/renderD128").exists()
+    Encoder im Build hat.
+
+    Present is not enough: the worker runs unprivileged, and without the
+    host's render group (group_add) ffmpeg cannot open the device, so every
+    hardware encode would fail. In that case fall back to software and say
+    why, once per process."""
+    global _render_access_warned
+    if not RENDER_DEVICE.exists():
+        return False
+    if os.access(RENDER_DEVICE, os.R_OK | os.W_OK):
+        return True
+    if not _render_access_warned:
+        _render_access_warned = True
+        log.warning("encoder.render_device_inaccessible",
+                    device=str(RENDER_DEVICE), uid=os.getuid(),
+                    groups=os.getgroups(),
+                    hint="add the host's render group to the worker "
+                         "(group_add)")
+    return False
 
 
 # Rückwärtskompatibler Alias (wird ggf. anderswo importiert).

@@ -114,6 +114,46 @@ def test_hls_filter_vaapi_uploads_nv12():
     assert "[v0]format=nv12,hwupload,scale_vaapi=-2:1080[v0out]" in fc
 
 
+# -----------------------------------------------------------------------------
+# Render device: the worker runs unprivileged. A /dev/dri device it cannot
+# open (host render group not added) must mean software, not a failed video.
+# -----------------------------------------------------------------------------
+@pytest.fixture()
+def render_device(monkeypatch, tmp_path):
+    import encoder_profile
+    dev = tmp_path / "renderD128"
+    dev.touch()
+    monkeypatch.setattr(encoder_profile, "RENDER_DEVICE", dev)
+    monkeypatch.setattr(encoder_profile, "_render_access_warned", False)
+    monkeypatch.setattr(encoder_profile, "_available_encoders",
+                        {"vaapi", "qsv", "software"})
+    monkeypatch.setattr(encoder_profile, "_nvidia_device_present", lambda: False)
+    return dev
+
+
+def test_render_device_usable(render_device, monkeypatch):
+    import encoder_profile
+    monkeypatch.setattr(encoder_profile.os, "access", lambda p, m: True)
+    monkeypatch.setenv("LUMIO_HW_ENCODER", "vaapi")
+    assert encoder_profile.select_encoder() == "vaapi"
+
+
+@pytest.mark.parametrize("requested", ["vaapi", "qsv", "auto"])
+def test_inaccessible_render_device_falls_back_to_software(
+        render_device, monkeypatch, requested):
+    import encoder_profile
+    monkeypatch.setattr(encoder_profile.os, "access", lambda p, m: False)
+    monkeypatch.setenv("LUMIO_HW_ENCODER", requested)
+    assert encoder_profile.select_encoder() == "software"
+
+
+def test_missing_render_device(render_device, monkeypatch):
+    import encoder_profile
+    render_device.unlink()
+    monkeypatch.setenv("LUMIO_HW_ENCODER", "auto")
+    assert encoder_profile.select_encoder() == "software"
+
+
 def test_stderr_tail_picks_last_non_empty_lines():
     from tasks.process_video import _stderr_tail
     err = "x264 [error]: main profile doesn't support a bit depth of 10\n\nError initializing output stream 0:0\n"

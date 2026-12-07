@@ -101,4 +101,6 @@ Set the env variable `LUMIO_HW_ENCODER` in the worker container:
 - `vaapi` — VA-API (AMD or Intel)
 - `software` — explicitly libx264, even if a GPU is present (e.g. to keep the GPU free for other containers)
 
+`qsv` and `vaapi` need the render device (`/dev/dri/renderD128`) in the worker container. The worker does not run as root, so also add the host's `render` group with `group_add`; see [Hardware video encoding](DEVELOPMENT.md#hardware-video-encoding-optional). Without access, `auto` falls back to software and logs `encoder.render_device_inaccessible`.
+
 The overlay sets `nvenc` by default — if you sometimes want to run your worker CPU-only (e.g. because other containers need the GPU), you can override this in your `.env`.
