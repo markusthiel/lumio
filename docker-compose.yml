@@ -246,6 +246,10 @@ services:
     # GPU-Beschleunigung optional (Intel QSV / AMD VAAPI):
     # devices:
     #   - /dev/dri:/dev/dri
+    # The worker runs as an unprivileged user, so it also needs the host's
+    # render group (GID from `getent group render` on the host):
+    # group_add:
+    #   - "<render GID>"
     networks:
       - lumio_net
 

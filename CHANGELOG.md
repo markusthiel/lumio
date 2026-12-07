@@ -29,6 +29,13 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Changed
+- **Node.js 24 and unprivileged containers.** The API and frontend images move from Node.js 20, which no longer receives security fixes, to Node.js 24 (LTS until April 2028). The API now runs as the image's `node` user and the worker as `lumio` (UID 10001) instead of root; the frontend already ran unprivileged. Neither writes to its own filesystem except temporary files, so nothing else changes for a standard setup. Rebuild the images (`docker compose up -d --build`).
+
+### ⚠️ Upgrade notes
+- **Hardware video encoding with Intel or AMD (VA-API, QuickSync): add the render group.** The worker no longer runs as root, so it can only open `/dev/dri/renderD128` if the host's `render` group is added to the worker service, by number: `group_add: ["<GID>"]`, with the GID from `getent group render` on the host (see `docs/DEVELOPMENT.md`, "Hardware video encoding"). Without it, the worker falls back to software encoding and logs `encoder.render_device_inaccessible`. NVIDIA (NVENC) is not affected.
+- **Own temp directory for the worker:** if you point the worker's `TMPDIR` at a directory mounted from the host, make it writable for UID 10001 (`chown 10001 <dir>`).
+
 ## [0.100.0] - 2026-11-29
 
 A pull is enough; only the worker changes. Rebuild it on the main server and on every worker node. Videos that failed with `ffmpeg failed: 1` can then be reprocessed with `reprocess_cli` (see below), no re-upload needed.
