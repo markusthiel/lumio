@@ -14,6 +14,7 @@
 import {
   S3Client,
   DeleteObjectCommand,
+  HeadObjectCommand,
   ListObjectVersionsCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
@@ -363,11 +364,43 @@ export async function abortMultipartUpload(opts: {
 }
 
 // ---------------------------------------------------------------------------
+// HEAD (what is actually stored under a key)
+// ---------------------------------------------------------------------------
+export interface StoredObjectInfo {
+  sizeBytes: bigint;
+  /** Set on versioned buckets; lets a delete remove exactly this version. */
+  versionId?: string;
+}
+
+/** Size and version of a stored object, or null if there is none. Other
+ *  S3 errors are thrown. */
+export async function headObject(key: string): Promise<StoredObjectInfo | null> {
+  try {
+    const res = await getS3Client().send(
+      new HeadObjectCommand({ Bucket: getBucket(), Key: key })
+    );
+    return {
+      sizeBytes: BigInt(res.ContentLength ?? 0),
+      versionId: res.VersionId,
+    };
+  } catch (err) {
+    const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
+    if (e.name === "NotFound" || e.$metadata?.httpStatusCode === 404) {
+      return null;
+    }
+    throw err;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Delete (für Gallery-/File-Löschung)
 // ---------------------------------------------------------------------------
-export async function deleteObject(key: string): Promise<void> {
+/** With versionId, that exact version is removed for good; without it, a
+ *  versioned bucket only hides the object behind a delete marker (which is
+ *  what makes deleted galleries recoverable). */
+export async function deleteObject(key: string, versionId?: string): Promise<void> {
   await getS3Client().send(
-    new DeleteObjectCommand({ Bucket: getBucket(), Key: key })
+    new DeleteObjectCommand({ Bucket: getBucket(), Key: key, VersionId: versionId })
   );
 }
 

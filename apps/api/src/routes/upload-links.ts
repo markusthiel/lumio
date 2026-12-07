@@ -48,6 +48,7 @@ import { notifyUploadReceived } from "../services/notifier.js";
 import { publish } from "../services/events.js";
 import { checkStorageLimit } from "../services/usage.js";
 import { logEvent } from "../services/audit.js";
+import { checkUploadedSize, rejectUpload } from "../services/upload-verify.js";
 import { galleryAccessWhere } from "../lib/gallery-access.js";
 import { nextFileSortIndex } from "../services/file-order.js";
 
@@ -1079,6 +1080,24 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
             .status(500)
             .send({ error: "multipart_failed", fileId: file.id });
         }
+      }
+
+      // The link's limits and counters use the declared size; make sure
+      // that is what was stored (see services/upload-verify.ts).
+      const sizeCheck = await checkUploadedSize(file.storageKey, file.sizeBytes);
+      if (!sizeCheck.ok) {
+        await rejectUpload(
+          {
+            id: file.id,
+            galleryId: link.galleryId,
+            storageKey: file.storageKey,
+            sizeBytes: file.sizeBytes,
+          },
+          sizeCheck
+        );
+        return reply
+          .status(400)
+          .send({ error: sizeCheck.error, fileId: file.id });
       }
 
       // Status auf processing setzen
