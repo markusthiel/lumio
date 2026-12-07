@@ -29,6 +29,9 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Fixed
+- **Email changes could not be confirmed.** The confirmation link mailed to the new address (Studio → Account) pointed at `/auth/confirm-email`, a page the frontend does not have, so it showed "404 – This page could not be found". The link now goes to `/api/v1/auth/confirm-email`, where the API confirms the change. Links mailed before the update still use the old path: request the change again, or put `/api/v1` in front of `/auth/` while the link is valid (24 hours). Opening the broken link did not use up the token.
+
 ## [0.100.0] - 2026-11-29
 
 A pull is enough; only the worker changes. Rebuild it on the main server and on every worker node. Videos that failed with `ffmpeg failed: 1` can then be reprocessed with `reprocess_cli` (see below), no re-upload needed.
