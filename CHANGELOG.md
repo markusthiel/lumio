@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [0.101.0] - 2026-12-09
+
+A pull is enough. The database migration only adds three columns to `super_admins` and runs automatically on start. The new setting `SUPER_ADMIN_REQUIRE_2FA` is optional and off by default. Only the main server is affected (API and frontend).
+
 ### Security
 - **Two-factor login for super admins** (#85). Super admins can now turn on TOTP with backup codes under *My account* (`/super/account`). With it on, the super-admin login asks for a code from the authenticator app (or a backup code) after the password. Existing super admins keep logging in as before until they turn it on. New optional setting `SUPER_ADMIN_REQUIRE_2FA` (default `false`): with `true`, a super admin without a second factor is sent straight to the setup page and can't use the rest of the super-admin area until it's done. Lost the authenticator and the backup codes? `docker compose exec api npm run create-super-admin -- --email=… --disable-2fa` turns it off for that account. Failed codes show up in the security overview. Thanks to leosareyka for the report.
 
