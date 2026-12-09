@@ -81,4 +81,26 @@ describe("login challenge", () => {
     expect(verifyLoginChallenge("not-a-token", ctx)).toBeNull();
     expect(verifyLoginChallenge("a.b.c", ctx)).toBeNull();
   });
+
+  it("keeps user and super-admin challenges apart", () => {
+    const superChallenge = createLoginChallenge({
+      userId: "s1",
+      ipAddress: ctx.ipAddress,
+      userAgent: ctx.userAgent,
+      scope: "super",
+    });
+    expect(verifyLoginChallenge(superChallenge, ctx)).toBeNull();
+    expect(
+      verifyLoginChallenge(superChallenge, { ...ctx, scope: "super" })?.uid
+    ).toBe("s1");
+
+    const userChallenge = createLoginChallenge({
+      userId: "u1",
+      ipAddress: ctx.ipAddress,
+      userAgent: ctx.userAgent,
+    });
+    expect(
+      verifyLoginChallenge(userChallenge, { ...ctx, scope: "super" })
+    ).toBeNull();
+  });
 });

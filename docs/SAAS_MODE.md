@@ -133,6 +133,13 @@ docker compose exec api npm run create-super-admin -- \
 
 Password: at least 12 characters.
 
+**Two-factor login (recommended).** Log in at `/super/login`, open *My account* and turn on two-factor login (TOTP, with backup codes). To make it mandatory for every super admin, set `SUPER_ADMIN_REQUIRE_2FA=true` in `.env` and restart the API. A super admin without a second factor then only reaches the setup page until it's done. If an authenticator and its backup codes are lost:
+
+```bash
+docker compose exec api npm run create-super-admin -- \
+  --email=ops@your-saas-domain.com --disable-2fa
+```
+
 ### 7. Test sign-up
 
 On the marketing site (if deployed) go through the sign-up flow. Or directly:

@@ -133,6 +133,8 @@ services:
       # Feature-Flags global aktivieren (Self-Hosting ohne Super-Admin),
       # z.B. FEATURES_ENABLED=print_shop,advanced_analytics
       - FEATURES_ENABLED=${FEATURES_ENABLED:-}
+      # Zwei-Faktor fuer Super-Admins erzwingen (true/false). Default false.
+      - SUPER_ADMIN_REQUIRE_2FA=${SUPER_ADMIN_REQUIRE_2FA:-false}
       # Print-Provider global aktivieren (Self-Hosting), z.B.
       # PRINT_PROVIDERS_ENABLED=prodigi,gelato — Self-Print ist immer an.
       - PRINT_PROVIDERS_ENABLED=${PRINT_PROVIDERS_ENABLED:-}

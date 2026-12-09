@@ -2018,6 +2018,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       "auth.login.totp.failed",
       "auth.webauthn.login.failed",
       "super.login.failed",
+      "super.login.totp.failed",
     ];
     const FAILED_UNLOCK = "share.unlock.failed";
     const now = Date.now();

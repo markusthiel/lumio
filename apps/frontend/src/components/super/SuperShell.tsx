@@ -40,6 +40,15 @@ export function SuperShell({ children }: { children: React.ReactNode }) {
       try {
         const r = await api.superMe();
         setAdmin(r.admin);
+        // Pflicht-2FA, aber noch nicht eingerichtet → alle anderen
+        // /super-Endpoints antworten 403, also direkt zur Einrichtung.
+        if (
+          r.totpRequired &&
+          !r.admin.totpEnabled &&
+          !window.location.pathname.startsWith("/super/account")
+        ) {
+          router.replace("/super/account");
+        }
       } catch {
         router.replace("/super/login");
       } finally {
@@ -214,6 +223,11 @@ export function SuperShell({ children }: { children: React.ReactNode }) {
             href="/super/compliance"
             active={pathname?.startsWith("/super/compliance") ?? false}
             label={t("super.navCompliance")}
+          />
+          <SidebarLink
+            href="/super/account"
+            active={pathname?.startsWith("/super/account") ?? false}
+            label={t("super.navAccount")}
           />
         </nav>
 

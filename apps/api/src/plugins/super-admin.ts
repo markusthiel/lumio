@@ -12,6 +12,7 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import fp from "fastify-plugin";
 
+import { config } from "../config.js";
 import {
   lookupSuperAdminSession,
   SUPER_ADMIN_COOKIE,
@@ -24,6 +25,10 @@ declare module "fastify" {
     requireSuperAdmin(): SuperAdminContext;
   }
 }
+
+/** Was ein Super-Admin bei Pflicht-2FA vor der Einrichtung noch darf. */
+const TOTP_SETUP_ALLOWED =
+  /^\/super\/auth\/(me|logout|login(\/totp)?|totp\/(setup|activate))$/;
 
 async function plugin(app: FastifyInstance) {
   app.decorateRequest("superAdmin", null);
@@ -41,6 +46,24 @@ async function plugin(app: FastifyInstance) {
       const token = req.cookies?.[SUPER_ADMIN_COOKIE];
       if (token) {
         req.superAdmin = await lookupSuperAdminSession(token);
+      }
+
+      // Pflicht-2FA (#85): Ein Super-Admin ohne aktiven zweiten Faktor
+      // darf nur noch sich selbst abfragen, sich abmelden und 2FA
+      // einrichten. Alle anderen /super-Endpoints → 403.
+      if (
+        config.SUPER_ADMIN_REQUIRE_2FA &&
+        req.superAdmin &&
+        !req.superAdmin.admin.totpEnabled
+      ) {
+        // Gematchtes Routen-Muster statt roher URL — so kann keine
+        // Schreibweise der URL (Encoding, doppelte Slashes) die Sperre
+        // umgehen. Das Muster trägt das /api/v1-Präfix des Scopes mit.
+        const route = req.routeOptions?.url ?? req.url.split("?")[0];
+        const path = route.replace(/^\/api\/v1(?=\/)/, "");
+        if (path.startsWith("/super/") && !TOTP_SETUP_ALLOWED.test(path)) {
+          return _reply.status(403).send({ error: "super_totp_setup_required" });
+        }
       }
     }
   );

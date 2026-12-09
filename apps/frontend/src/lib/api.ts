@@ -2624,13 +2624,24 @@ export const api = {
   // Super-Admin (Plattform-Operatoren). Eigene Auth, eigener Cookie.
   // ---------------------------------------------------------------------
   superLogin: (email: string, password: string) =>
-    request<{ admin: { id: string; email: string; displayName: string } }>(
-      "/super/auth/login",
-      {
-        method: "POST",
-        body: JSON.stringify({ email, password }),
-      }
-    ),
+    request<
+      | {
+          admin: { id: string; email: string; displayName: string };
+          totpSetupRequired: boolean;
+        }
+      | { requiresTotp: true; challenge: string }
+    >("/super/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    }),
+  superLoginTotp: (challenge: string, token: string) =>
+    request<{
+      admin: { id: string; email: string; displayName: string };
+      totpSetupRequired: boolean;
+    }>("/super/auth/login/totp", {
+      method: "POST",
+      body: JSON.stringify({ challenge, token }),
+    }),
   superLogout: () =>
     request<{ ok: true }>("/super/auth/logout", { method: "POST" }),
   superMe: () =>
@@ -2640,8 +2651,26 @@ export const api = {
         email: string;
         displayName: string;
         lastLoginAt: string | null;
+        totpEnabled: boolean;
+        backupCodesRemaining: number;
       };
+      totpRequired: boolean;
     }>("/super/auth/me"),
+  superSetupTotp: () =>
+    request<{ qrDataUrl: string; otpauthUri: string }>(
+      "/super/auth/totp/setup",
+      { method: "POST" }
+    ),
+  superActivateTotp: (token: string) =>
+    request<{ backupCodes: string[] }>("/super/auth/totp/activate", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
+  superDisableTotp: (token: string) =>
+    request<{ ok: true }>("/super/auth/totp/disable", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
 
   superStats: () =>
     request<{

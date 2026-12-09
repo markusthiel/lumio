@@ -2895,6 +2895,18 @@ export const de: LocaleDict = {
     navJobs: "Job-Fehler",
     navSecurity: "Security",
     navCompliance: "Compliance",
+    navAccount:
+      "Mein Konto",
+    accountTitle:
+      "Mein Konto",
+    accountSubtitle:
+      "Zwei-Faktor-Anmeldung für deinen Super-Admin-Zugang. Nach dem Passwort fragt der Login dann zusätzlich einen Code aus deiner Authenticator-App ab.",
+    accountTotpRequired:
+      "Auf dieser Instanz ist die Zwei-Faktor-Anmeldung für Super-Admins Pflicht. Richte sie jetzt ein, vorher sind die anderen Bereiche gesperrt.",
+    accountTotpRecommended:
+      "Dein Super-Admin-Zugang hat Zugriff auf alle Studios. Wir empfehlen dringend, die Zwei-Faktor-Anmeldung einzuschalten.",
+    accountDisableLocked:
+      "Auf dieser Instanz ist die Zwei-Faktor-Anmeldung Pflicht und lässt sich hier nicht ausschalten. Im Notfall: npm run create-super-admin -- --email=… --disable-2fa",
     navMarketingMails: "Marketing-Mails",
     loggedInAs: "angemeldet als",
     copyLink: "Link kopieren",

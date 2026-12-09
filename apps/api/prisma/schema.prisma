@@ -1546,7 +1546,15 @@ model SuperAdmin {
   
   // Wann zuletzt eingeloggt? Reine Anzeige im Self-Service-Bereich.
   lastLoginAt  DateTime?
-  
+
+  // Zwei-Faktor (TOTP) — gleiche Semantik wie bei User (#85).
+  // totpSecret steht während der Einrichtung schon drin, totpEnabled
+  // wird erst nach dem ersten gültigen Code true. Backup-Codes:
+  // sha256-Hashes, kommagetrennt, one-time-use.
+  totpSecret      String?
+  totpEnabled     Boolean  @default(false)
+  totpBackupCodes String?
+
   sessions     SuperAdminSession[]
   
   createdAt    DateTime @default(now())

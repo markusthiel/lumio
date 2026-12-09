@@ -2891,6 +2891,18 @@ export const it: LocaleDict = {
     navJobs: "Job falliti",
     navSecurity: "Sicurezza",
     navCompliance: "Conformità",
+    navAccount:
+      "Il mio account",
+    accountTitle:
+      "Il mio account",
+    accountSubtitle:
+      "Accesso a due fattori per il tuo account super-admin. Dopo la password, il login chiede anche un codice dalla tua app di autenticazione.",
+    accountTotpRequired:
+      "Su questa istanza l'accesso a due fattori è obbligatorio per i super-admin. Configuralo ora: fino ad allora le altre aree restano bloccate.",
+    accountTotpRecommended:
+      "Il tuo account super-admin ha accesso a tutti gli studi. Ti consigliamo vivamente di attivare l'accesso a due fattori.",
+    accountDisableLocked:
+      "Su questa istanza l'accesso a due fattori è obbligatorio e non si può disattivare qui. In caso di emergenza: npm run create-super-admin -- --email=… --disable-2fa",
     navMarketingMails: "Email di marketing",
     loggedInAs: "connesso come",
     copyLink: "Copia link",

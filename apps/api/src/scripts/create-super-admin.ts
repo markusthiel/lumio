@@ -11,6 +11,10 @@
  *
  * Idempotent: falls die E-Mail schon existiert, wird nur das Passwort
  * aktualisiert (mit Warnung). Verhindert versehentliche Lockouts.
+ *
+ * Notfall: Authenticator verloren und keine Backup-Codes mehr →
+ *   npm run create-super-admin -- --email=ops@example.com --disable-2fa
+ * schaltet die Zwei-Faktor-Anmeldung dieses Super-Admins aus (#85).
  */
 import { argv, exit } from "node:process";
 
@@ -33,10 +37,28 @@ function fail(msg: string): never {
 
 async function main() {
   const args = parseArgs();
+  const disable2fa = argv.includes("--disable-2fa");
+
+  if (disable2fa) {
+    if (!args.email) fail("Usage: create-super-admin --email=<email> --disable-2fa");
+    const email = args.email.trim().toLowerCase();
+    const res = await prisma.superAdmin.updateMany({
+      where: { email },
+      data: { totpEnabled: false, totpSecret: null, totpBackupCodes: null },
+    });
+    if (res.count === 0) fail(`No super-admin with email '${email}'`);
+    // Bestehende Sessions bleiben gültig; der nächste Login läuft wieder
+    // nur mit Passwort (oder, bei SUPER_ADMIN_REQUIRE_2FA=true, direkt
+    // in die Neueinrichtung).
+    console.log(`[create-super-admin] ✓ Two-factor login disabled for '${email}'`);
+    await prisma.$disconnect();
+    return;
+  }
 
   if (!args.email || !args.password) {
     fail(
-      "Usage: create-super-admin --email=<email> --password=<password> [--name=<displayName>]"
+      "Usage: create-super-admin --email=<email> --password=<password> [--name=<displayName>]\n" +
+        "       create-super-admin --email=<email> --disable-2fa"
     );
   }
   if (args.password.length < 12) {

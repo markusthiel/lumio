@@ -5,12 +5,31 @@
  * Cookie: SUPER_ADMIN_COOKIE (siehe super-auth.ts).
  *
  * Routes:
- *   POST /super/auth/login    — E-Mail + Passwort → Session-Cookie
- *   POST /super/auth/logout   — Session löschen + Cookie clearen
- *   GET  /super/auth/me       — aktuell eingeloggten Super-Admin liefern
+ *   POST /super/auth/login        — E-Mail + Passwort → Session-Cookie
+ *                                   ODER {requiresTotp, challenge} bei 2FA
+ *   POST /super/auth/login/totp   — Challenge + TOTP-/Backup-Code → Session
+ *   POST /super/auth/logout       — Session löschen + Cookie clearen
+ *   GET  /super/auth/me           — aktuell eingeloggten Super-Admin liefern
+ *   POST /super/auth/totp/setup   — 2FA-Einrichtung starten (QR-Code)
+ *   POST /super/auth/totp/activate— ersten Code prüfen, Backup-Codes liefern
+ *   POST /super/auth/totp/disable — 2FA aus (mit aktuellem Code bestätigen)
  */
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { SuperAdmin } from "@prisma/client";
 import { z } from "zod";
+
+import { config } from "../config.js";
+import {
+  createLoginChallenge,
+  verifyLoginChallenge,
+} from "../services/loginChallenge.js";
+import {
+  activateSuperTotp,
+  disableSuperTotp,
+  setupSuperTotp,
+  superBackupCodeCount,
+  verifySuperTotp,
+} from "../services/super-totp.js";
 
 import { prisma } from "../db.js";
 import {
@@ -25,6 +44,63 @@ const loginSchema = z.object({
   email: z.string().email().max(200),
   password: z.string().min(1).max(500),
 });
+
+const loginTotpSchema = z.object({
+  challenge: z.string().min(1).max(2000),
+  token: z.string().min(6).max(20),
+});
+
+const totpTokenSchema = z.object({
+  token: z.string().min(6).max(20),
+});
+
+/** Session anlegen, Cookie setzen, lastLoginAt + Audit. Gemeinsamer
+ *  Abschluss für den Login mit und ohne zweiten Faktor. */
+async function issueSuperSession(
+  admin: SuperAdmin,
+  req: FastifyRequest,
+  reply: FastifyReply,
+  method: "password" | "totp" | "backup_code"
+) {
+  const { token } = await createSuperAdminSession({
+    superAdminId: admin.id,
+    ipAddress: req.ip,
+    userAgent: req.headers["user-agent"] ?? null,
+  });
+
+  await prisma.superAdmin.update({
+    where: { id: admin.id },
+    data: { lastLoginAt: new Date() },
+  });
+
+  await logEvent({
+    tenantId: null,
+    actorType: "super_admin",
+    actorId: admin.id,
+    action: "super.login.success",
+    ipAddress: req.ip,
+    payload: { method },
+  });
+
+  reply.setCookie(SUPER_ADMIN_COOKIE, token, {
+    httpOnly: true,
+    secure: req.protocol === "https",
+    sameSite: "lax",
+    path: "/",
+    maxAge: 30 * 24 * 60 * 60, // 30 Tage in Sekunden
+  });
+
+  return {
+    admin: {
+      id: admin.id,
+      email: admin.email,
+      displayName: admin.displayName,
+    },
+    // Pflicht-2FA aktiv, aber noch nicht eingerichtet → Frontend
+    // schickt direkt zur Einrichtung (/super/account).
+    totpSetupRequired: config.SUPER_ADMIN_REQUIRE_2FA && !admin.totpEnabled,
+  };
+}
 
 // Dummy-Hash, damit Login-Anfragen mit unbekannter E-Mail dieselbe
 // CPU-Last erzeugen wie mit echter — verhindert Timing-Enumeration.
@@ -70,40 +146,60 @@ export async function registerSuperAuthRoutes(app: FastifyInstance) {
         });
       }
 
-      const { token } = await createSuperAdminSession({
-        superAdminId: admin.id,
+      // Zweiter Faktor aktiv → erst Challenge, Session gibt's in Schritt 2.
+      if (admin.totpEnabled) {
+        return {
+          requiresTotp: true,
+          challenge: createLoginChallenge({
+            userId: admin.id,
+            ipAddress: req.ip,
+            userAgent: req.headers["user-agent"] ?? null,
+            scope: "super",
+          }),
+        };
+      }
+
+      return issueSuperSession(admin, req, reply, "password");
+    }
+  );
+
+  app.post(
+    "/super/auth/login/totp",
+    {
+      config: {
+        rateLimit: { max: 10, timeWindow: "5 minutes" },
+      },
+    },
+    async (req, reply) => {
+      const body = loginTotpSchema.parse(req.body);
+      const claims = verifyLoginChallenge(body.challenge, {
         ipAddress: req.ip,
         userAgent: req.headers["user-agent"] ?? null,
+        scope: "super",
       });
+      if (!claims) {
+        return reply.status(401).send({ error: "invalid_challenge" });
+      }
 
-      await prisma.superAdmin.update({
-        where: { id: admin.id },
-        data: { lastLoginAt: new Date() },
+      const method = await verifySuperTotp(claims.uid, body.token);
+      if (!method) {
+        await logEvent({
+          tenantId: null,
+          actorType: "super_admin",
+          actorId: claims.uid,
+          action: "super.login.totp.failed",
+          ipAddress: req.ip,
+        });
+        return reply.status(401).send({ error: "invalid_token" });
+      }
+
+      const admin = await prisma.superAdmin.findUnique({
+        where: { id: claims.uid },
       });
-
-      await logEvent({
-        tenantId: null,
-        actorType: "super_admin",
-        actorId: admin.id,
-        action: "super.login.success",
-        ipAddress: req.ip,
-      });
-
-      reply.setCookie(SUPER_ADMIN_COOKIE, token, {
-        httpOnly: true,
-        secure: req.protocol === "https",
-        sameSite: "lax",
-        path: "/",
-        maxAge: 30 * 24 * 60 * 60, // 30 Tage in Sekunden
-      });
-
-      return {
-        admin: {
-          id: admin.id,
-          email: admin.email,
-          displayName: admin.displayName,
-        },
-      };
+      if (!admin) {
+        return reply.status(401).send({ error: "invalid_credentials" });
+      }
+      return issueSuperSession(admin, req, reply, method);
     }
   );
 
@@ -132,7 +228,76 @@ export async function registerSuperAuthRoutes(app: FastifyInstance) {
         email: req.superAdmin.admin.email,
         displayName: req.superAdmin.admin.displayName,
         lastLoginAt: req.superAdmin.admin.lastLoginAt,
+        totpEnabled: req.superAdmin.admin.totpEnabled,
+        backupCodesRemaining: req.superAdmin.admin.totpEnabled
+          ? await superBackupCodeCount(req.superAdmin.admin.id)
+          : 0,
       },
+      totpRequired: config.SUPER_ADMIN_REQUIRE_2FA,
     };
   });
+
+  // -------------------------------------------------------------------------
+  // 2FA-Verwaltung für den eingeloggten Super-Admin
+  // -------------------------------------------------------------------------
+  app.post("/super/auth/totp/setup", async (req, reply) => {
+    const s = req.requireSuperAdmin();
+    try {
+      return await setupSuperTotp(s.admin.id);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "error";
+      return reply.status(400).send({ error: msg });
+    }
+  });
+
+  app.post(
+    "/super/auth/totp/activate",
+    { config: { rateLimit: { max: 10, timeWindow: "5 minutes" } } },
+    async (req, reply) => {
+      const s = req.requireSuperAdmin();
+      const body = totpTokenSchema.parse(req.body);
+      try {
+        const { backupCodes } = await activateSuperTotp(s.admin.id, body.token);
+        await logEvent({
+          tenantId: null,
+          actorType: "super_admin",
+          actorId: s.admin.id,
+          action: "super.totp.enabled",
+          ipAddress: req.ip,
+        });
+        return { backupCodes };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "error";
+        return reply
+          .status(msg === "invalid_token" ? 401 : 400)
+          .send({ error: msg });
+      }
+    }
+  );
+
+  app.post(
+    "/super/auth/totp/disable",
+    { config: { rateLimit: { max: 10, timeWindow: "5 minutes" } } },
+    async (req, reply) => {
+      const s = req.requireSuperAdmin();
+      // Pflicht-2FA: Ausschalten nur über die CLI (create-super-admin
+      // --disable-2fa), nicht per Klick.
+      if (config.SUPER_ADMIN_REQUIRE_2FA) {
+        return reply.status(403).send({ error: "totp_required" });
+      }
+      const body = totpTokenSchema.parse(req.body);
+      const ok = await disableSuperTotp(s.admin.id, body.token);
+      if (!ok) {
+        return reply.status(401).send({ error: "invalid_token" });
+      }
+      await logEvent({
+        tenantId: null,
+        actorType: "super_admin",
+        actorId: s.admin.id,
+        action: "super.totp.disabled",
+        ipAddress: req.ip,
+      });
+      return { ok: true };
+    }
+  );
 }

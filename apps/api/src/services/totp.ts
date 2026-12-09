@@ -223,8 +223,62 @@ export async function disableTotp(
 }
 
 // ---------------------------------------------------------------------------
-// Helpers
+// Helpers (auch von super-totp.ts genutzt)
 // ---------------------------------------------------------------------------
+/** Neuer Satz Backup-Codes: Klartext (formatiert) für die einmalige
+ *  Anzeige + Hashes (kommagetrennt) für die DB. */
+export function generateBackupCodeSet(): { codes: string[]; hashesCsv: string } {
+  const codes: string[] = [];
+  const hashes: string[] = [];
+  for (let i = 0; i < BACKUP_CODE_COUNT; i++) {
+    const code = randomBytes(BACKUP_CODE_BYTES).toString("hex");
+    codes.push(formatBackupCode(code));
+    hashes.push(hashCode(code));
+  }
+  return { codes, hashesCsv: hashes.join(",") };
+}
+
+/** Sucht einen Backup-Code in der Hash-Liste. Treffer → die Liste ohne
+ *  diesen Code (zum Zurückschreiben), sonst null. */
+export function takeBackupCode(hashesCsv: string, code: string): string | null {
+  const normalized = code.replace(/[-\s]/g, "").toLowerCase();
+  if (!/^[0-9a-f]{10}$/.test(normalized)) return null;
+  const targetHash = hashCode(normalized);
+  const codes = hashesCsv.split(",").filter(Boolean);
+  const idx = codes.findIndex((h) => timingSafeEqualStr(h, targetHash));
+  if (idx === -1) return null;
+  codes.splice(idx, 1);
+  return codes.join(",");
+}
+
+/** Sieht die Eingabe wie ein Backup-Code aus (XXXX-YYYYYY)? */
+export function looksLikeBackupCode(token: string): boolean {
+  return /^[0-9a-f]{4}-[0-9a-f]{6}$/i.test(token.trim());
+}
+
+/** Prüft einen 6-stelligen TOTP-Code gegen ein Secret. */
+export async function verifyTotpCode(secret: string, token: string): Promise<boolean> {
+  const cleaned = token.replace(/\s+/g, "");
+  if (!/^\d{6}$/.test(cleaned)) return false;
+  const result = await otplibVerify({ secret, token: cleaned });
+  return result.valid;
+}
+
+/** Neues Secret + otpauth-URI + QR-Code für ein Label. */
+export async function createTotpEnrollment(label: string): Promise<{
+  secret: string;
+  otpauthUri: string;
+  qrDataUrl: string;
+}> {
+  const secret = otplibGenerateSecret();
+  const otpauthUri = otplibGenerateURI({ issuer: ISSUER, label, secret });
+  const qrDataUrl = await QRCode.toDataURL(otpauthUri, {
+    errorCorrectionLevel: "M",
+    width: 280,
+  });
+  return { secret, otpauthUri, qrDataUrl };
+}
+
 function hashCode(code: string): string {
   return createHash("sha256").update(code).digest("hex");
 }

@@ -29,6 +29,9 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Security
+- **Two-factor login for super admins** (#85). Super admins can now turn on TOTP with backup codes under *My account* (`/super/account`). With it on, the super-admin login asks for a code from the authenticator app (or a backup code) after the password. Existing super admins keep logging in as before until they turn it on. New optional setting `SUPER_ADMIN_REQUIRE_2FA` (default `false`): with `true`, a super admin without a second factor is sent straight to the setup page and can't use the rest of the super-admin area until it's done. Lost the authenticator and the backup codes? `docker compose exec api npm run create-super-admin -- --email=… --disable-2fa` turns it off for that account. Failed codes show up in the security overview. Thanks to leosareyka for the report.
+
 ## [0.100.0] - 2026-11-29
 
 A pull is enough; only the worker changes. Rebuild it on the main server and on every worker node. Videos that failed with `ffmpeg failed: 1` can then be reprocessed with `reprocess_cli` (see below), no re-upload needed.

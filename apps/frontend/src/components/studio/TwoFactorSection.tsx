@@ -13,7 +13,44 @@ type State =
   | { kind: "backupCodes"; codes: string[] }
   | { kind: "disable" };
 
-export function TwoFactorSection() {
+/** Backend-Anbindung der Sektion. Default = Studio-User (/auth/totp/*);
+ *  der Super-Admin-Bereich reicht eigene Endpoints rein (#85). */
+export interface TwoFactorOps {
+  load: () => Promise<{ enabled: boolean; remaining: number }>;
+  setup: () => Promise<{ qrDataUrl: string; otpauthUri: string }>;
+  activate: (token: string) => Promise<{ backupCodes: string[] }>;
+  disable: (token: string) => Promise<unknown>;
+}
+
+const studioOps: TwoFactorOps = {
+  load: async () => {
+    const me = await api.me();
+    return toLoadResult(me.user);
+  },
+  setup: () => api.setupTotp(),
+  activate: (token) => api.activateTotp(token),
+  disable: (token) => api.disableTotp(token),
+};
+
+function toLoadResult(user: ApiUser) {
+  return {
+    enabled: !!user.totpEnabled,
+    remaining: user.backupCodesRemaining ?? 0,
+  };
+}
+
+export function TwoFactorSection({
+  ops = studioOps,
+  disableLockedHint,
+  onChange,
+}: {
+  ops?: TwoFactorOps;
+  /** Gesetzt → Ausschalten ist gesperrt, statt des Buttons steht dieser
+   *  Hinweis (Super-Admin mit Pflicht-2FA). */
+  disableLockedHint?: string;
+  /** Wird nach jedem Laden mit dem aktuellen Status aufgerufen. */
+  onChange?: (enabled: boolean) => void;
+} = {}) {
   const errText = useErrorText();
   const t = useT();
   const [state, setState] = useState<State>({ kind: "loading" });
@@ -23,33 +60,27 @@ export function TwoFactorSection() {
 
   async function refreshFromMe() {
     try {
-      const me = await api.me();
-      applyMe(me.user);
+      const r = await ops.load();
+      setState(
+        r.enabled ? { kind: "on", remaining: r.remaining } : { kind: "off" }
+      );
+      onChange?.(r.enabled);
     } catch {
-      setState({ kind: "off" });
-    }
-  }
-
-  function applyMe(user: ApiUser) {
-    if (user.totpEnabled) {
-      setState({
-        kind: "on",
-        remaining: user.backupCodesRemaining ?? 0,
-      });
-    } else {
       setState({ kind: "off" });
     }
   }
 
   useEffect(() => {
     void refreshFromMe();
+    // ops ist pro Aufrufer stabil; nur einmal beim Mount laden.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function beginSetup() {
     setError(null);
     setPending(true);
     try {
-      const res = await api.setupTotp();
+      const res = await ops.setup();
       setState({
         kind: "setup",
         qrDataUrl: res.qrDataUrl,
@@ -67,7 +98,7 @@ export function TwoFactorSection() {
     setError(null);
     setPending(true);
     try {
-      const res = await api.activateTotp(code.trim());
+      const res = await ops.activate(code.trim());
       setState({ kind: "backupCodes", codes: res.backupCodes });
       setCode("");
     } catch (err) {
@@ -86,7 +117,7 @@ export function TwoFactorSection() {
     setError(null);
     setPending(true);
     try {
-      await api.disableTotp(code.trim());
+      await ops.disable(code.trim());
       setCode("");
       await refreshFromMe();
     } catch (err) {
@@ -135,6 +166,9 @@ export function TwoFactorSection() {
           <p className="text-xs text-ink-tertiary">
             {t("settings.twoFactorOn", { count: state.remaining })}
           </p>
+          {disableLockedHint ? (
+            <p className="text-xs text-ink-tertiary">{disableLockedHint}</p>
+          ) : (
           <button
             onClick={() => {
               setState({ kind: "disable" });
@@ -145,6 +179,7 @@ export function TwoFactorSection() {
           >
             {t("settings.twoFactorDisable")}
           </button>
+          )}
         </>
       )}
 

@@ -169,6 +169,16 @@ const envSchema = z.object({
    * gegen Misskonfiguration/SaaS-Missbrauch. Default 50 GiB. */
   ZIP_PART_MAX_HARD_CAP_MIB: z.coerce.number().int().default(51200),
 
+  /** Zwei-Faktor für Super-Admins verpflichtend (#85). true → ein Super-
+   *  Admin ohne 2FA kann sich zwar anmelden, kommt aber nur noch an die
+   *  2FA-Einrichtung, bis ein zweiter Faktor aktiv ist. Default false,
+   *  damit bestehende Installationen nach einem Update nicht ausgesperrt
+   *  sind. */
+  SUPER_ADMIN_REQUIRE_2FA: z
+    .string()
+    .default("false")
+    .transform((v) => v === "true"),
+
   BILLING_ENABLED: z
     .string()
     .default("false")

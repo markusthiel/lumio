@@ -22,6 +22,9 @@ export default function SuperLoginPage() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Schritt 2 (#85): gesetzt, sobald das Passwort stimmt und 2FA aktiv ist.
+  const [challenge, setChallenge] = useState<string | null>(null);
+  const [code, setCode] = useState("");
 
   // Wenn bereits eingeloggt — direkt weiterleiten. Spart einen
   // unnötigen Klick bei Browser-Reload.
@@ -41,8 +44,13 @@ export default function SuperLoginPage() {
     setBusy(true);
     setError(null);
     try {
-      await api.superLogin(email, password);
-      router.replace("/super");
+      const res = await api.superLogin(email, password);
+      if ("requiresTotp" in res) {
+        setChallenge(res.challenge);
+        setCode("");
+        return;
+      }
+      router.replace(res.totpSetupRequired ? "/super/account" : "/super");
     } catch (err) {
       setError(
         errText(err, "Login fehlgeschlagen")
@@ -50,6 +58,89 @@ export default function SuperLoginPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function submitTotp(e: React.FormEvent) {
+    e.preventDefault();
+    if (!challenge) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.superLoginTotp(challenge, code.trim());
+      router.replace("/super");
+    } catch (err) {
+      const code_ = (err as { code?: string }).code;
+      if (code_ === "invalid_challenge") {
+        // Challenge abgelaufen (1 Min) → zurück zum Passwort
+        setChallenge(null);
+        setPassword("");
+        setError(t("login.verifyFailed"));
+      } else {
+        setError(t("login.error.invalidTotp"));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (challenge) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-surface-canvas">
+        <form
+          onSubmit={submitTotp}
+          className="w-full max-w-sm rounded-md border border-line-strong bg-surface-raised p-6 space-y-4"
+        >
+          <div>
+            <h1 className="text-ui-lg font-semibold text-ink-primary">
+              {t("login.totp.title")}
+            </h1>
+            <p className="text-ui-sm text-ink-tertiary mt-1">
+              {t("login.totp.description")}
+            </p>
+          </div>
+
+          <label className="block">
+            <span className="text-ui-sm text-ink-secondary">{t("login.totp.code")}</span>
+            <input
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              required
+              autoFocus
+              autoComplete="one-time-code"
+              inputMode="numeric"
+              placeholder="123456"
+              className="mt-1 w-full h-10 px-3 rounded bg-surface-sunken border border-line-subtle text-ui font-mono tracking-widest text-center text-ink-primary focus:border-accent focus:outline-none"
+            />
+          </label>
+          <p className="text-ui-xs text-ink-tertiary">{t("login.totp.backupHint")}</p>
+
+          {error && (
+            <div className="text-ui-sm text-semantic-danger">{error}</div>
+          )}
+
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setChallenge(null);
+                setPassword("");
+                setError(null);
+              }}
+              className="h-10 px-4 rounded border border-line-subtle text-ui-sm text-ink-secondary hover:bg-surface-sunken"
+            >
+              {t("login.back")}
+            </button>
+            <button
+              type="submit"
+              disabled={busy || code.trim().length < 6}
+              className="flex-1 h-10 rounded bg-accent text-accent-contrast font-medium hover:bg-accent-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-motion"
+            >
+              {busy ? t("common.verifying") : t("common.verify")}
+            </button>
+          </div>
+        </form>
+      </div>
+    );
   }
 
   return (

@@ -18,8 +18,14 @@ import { config } from "../config.js";
 
 const CHALLENGE_TTL_MS = 60 * 1000;
 
+/** Wofür die Challenge gilt. "user" = Studio-Login, "super" = Super-Admin-
+ *  Login (#85). Eine Challenge des einen Scopes wird vom anderen nie
+ *  akzeptiert. Alte Challenges ohne scp gelten als "user". */
+export type ChallengeScope = "user" | "super";
+
 export interface ChallengeClaims {
   uid: string;
+  scp?: ChallengeScope;
   ipHash: string;
   uaHash: string;
   exp: number;
@@ -39,9 +45,11 @@ export function createLoginChallenge(opts: {
   userId: string;
   ipAddress: string;
   userAgent: string | null;
+  scope?: ChallengeScope;
 }): string {
   const claims: ChallengeClaims = {
     uid: opts.userId,
+    ...(opts.scope === "super" ? { scp: "super" as const } : {}),
     ipHash: fingerprint(opts.ipAddress),
     uaHash: fingerprint(opts.userAgent ?? ""),
     exp: Date.now() + CHALLENGE_TTL_MS,
@@ -53,7 +61,7 @@ export function createLoginChallenge(opts: {
 
 export function verifyLoginChallenge(
   challenge: string,
-  ctx: { ipAddress: string; userAgent: string | null }
+  ctx: { ipAddress: string; userAgent: string | null; scope?: ChallengeScope }
 ): ChallengeClaims | null {
   if (!challenge || !challenge.includes(".")) return null;
   const [payload, sig] = challenge.split(".");
@@ -74,6 +82,7 @@ export function verifyLoginChallenge(
     return null;
   }
   if (typeof claims.exp !== "number" || claims.exp < Date.now()) return null;
+  if ((claims.scp ?? "user") !== (ctx.scope ?? "user")) return null;
 
   // Bindings prüfen — bewusst nicht zu hart (mobile IP wechselt ständig),
   // wir vergleichen nur die fingerprints. Wenn beide stimmen, ist's

@@ -2881,6 +2881,18 @@ export const fr = {
     navJobs: "Échecs de travail",
     navSecurity: "Sécurité",
     navCompliance: "Conformité",
+    navAccount:
+      "Mon compte",
+    accountTitle:
+      "Mon compte",
+    accountSubtitle:
+      "Connexion à deux facteurs pour ton accès super-admin. Après le mot de passe, la connexion demande aussi un code de ton application d'authentification.",
+    accountTotpRequired:
+      "Sur cette instance, la connexion à deux facteurs est obligatoire pour les super-admins. Configure-la maintenant ; les autres sections restent bloquées d'ici là.",
+    accountTotpRecommended:
+      "Ton compte super-admin a accès à tous les studios. Nous recommandons vivement d'activer la connexion à deux facteurs.",
+    accountDisableLocked:
+      "Sur cette instance, la connexion à deux facteurs est obligatoire et ne peut pas être désactivée ici. En cas d'urgence : npm run create-super-admin -- --email=… --disable-2fa",
     navMarketingMails: "E-mails marketing",
     loggedInAs: "connecté en tant que",
     copyLink: "Copier le lien",

@@ -18,6 +18,7 @@ const ACTION_LABEL: Record<string, string> = {
   "auth.login.totp.failed": "2FA",
   "auth.webauthn.login.failed": "WebAuthn",
   "super.login.failed": "Super-Login",
+  "super.login.totp.failed": "Super-2FA",
 };
 
 function SecurityView() {

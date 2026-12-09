@@ -2883,6 +2883,18 @@ export const fi = {
     navJobs: "Epäonnistuneet työt",
     navSecurity: "Tietoturva",
     navCompliance: "Vaatimustenmukaisuus",
+    navAccount:
+      "Oma tili",
+    accountTitle:
+      "Oma tili",
+    accountSubtitle:
+      "Kaksivaiheinen kirjautuminen super-admin-tunnuksellesi. Salasanan jälkeen kirjautuminen kysyy lisäksi koodin todennussovelluksestasi.",
+    accountTotpRequired:
+      "Tässä instanssissa kaksivaiheinen kirjautuminen on pakollinen super-admineille. Ota se käyttöön nyt; muut osiot ovat lukittuina siihen asti.",
+    accountTotpRecommended:
+      "Super-admin-tunnuksellasi on pääsy kaikkiin studioihin. Suosittelemme vahvasti ottamaan kaksivaiheisen kirjautumisen käyttöön.",
+    accountDisableLocked:
+      "Kaksivaiheinen kirjautuminen on tässä instanssissa pakollinen, eikä sitä voi poistaa käytöstä täällä. Hätätilanteessa: npm run create-super-admin -- --email=… --disable-2fa",
     navMarketingMails: "Markkinointisähköpostit",
     loggedInAs: "kirjautuneena",
     copyLink: "Kopioi linkki",

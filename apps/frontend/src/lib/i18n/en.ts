@@ -2881,6 +2881,18 @@ export const en = {
     navJobs: "Job failures",
     navSecurity: "Security",
     navCompliance: "Compliance",
+    navAccount:
+      "My account",
+    accountTitle:
+      "My account",
+    accountSubtitle:
+      "Two-factor login for your super-admin access. After your password, login also asks for a code from your authenticator app.",
+    accountTotpRequired:
+      "Two-factor login is required for super admins on this instance. Set it up now; the other areas stay locked until you do.",
+    accountTotpRecommended:
+      "Your super-admin account can access every studio. We strongly recommend turning on two-factor login.",
+    accountDisableLocked:
+      "Two-factor login is required on this instance and can't be turned off here. In an emergency: npm run create-super-admin -- --email=… --disable-2fa",
     navMarketingMails: "Marketing emails",
     loggedInAs: "signed in as",
     copyLink: "Copy link",
