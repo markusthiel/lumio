@@ -14,6 +14,7 @@ import { uploadFiles, type UploadProgress } from "@/lib/upload";
 import { useImageZoom } from "@/lib/useImageZoom";
 import { useShowFilenames } from "@/lib/useShowFilenames";
 import { VideoPlayer } from "@/components/gallery/VideoPlayer";
+import { ERROR_MIN_AGE_MS, usePresignRefresh } from "@/lib/presignRefresh";
 import { SharePanel } from "@/components/studio/SharePanel";
 import { GalleryHeaderEditor } from "@/components/studio/GalleryHeaderEditor";
 import { GallerySlugEditor } from "@/components/studio/GallerySlugEditor";
@@ -410,6 +411,13 @@ export default function GalleryDetailPage() {
       setLoading(false);
     }
   }, [id, router]);
+
+  // Presigned Bild-URLs leben 1 h — bei länger offener Seite die Galerie
+  // rechtzeitig neu laden, sonst bleibt die Großansicht schwarz (#95).
+  const reloadForUrls = useCallback(async () => {
+    if (!(await load())) throw new Error("reload failed");
+  }, [load]);
+  const refreshUrls = usePresignRefresh(reloadForUrls, gallery !== null);
 
   // Bulk-Approve: alle ausgewählten pending-Files in einem Call
   // freigeben. Backend filtert no-ops raus (Files die schon visible
@@ -2100,6 +2108,7 @@ export default function GalleryDetailPage() {
           currentId={lightboxId}
           showFilename={showFilenames}
           onClose={() => setLightboxId(null)}
+          onImageError={() => void refreshUrls(ERROR_MIN_AGE_MS)}
         />
       )}
 
@@ -2582,9 +2591,12 @@ function Lightbox({
   currentId,
   showFilename,
   onClose,
+  onImageError,
 }: {
   files: GalleryFile[];
   currentId: string;
+  /** Bild lädt nicht (z. B. abgelaufene presigned URL, #95). */
+  onImageError?: () => void;
   /** Dateiname unter dem Bild anzeigen? Geraete-Praeferenz des
    *  Studio-Users (Toolbar-Toggle im Grid). */
   showFilename: boolean;
@@ -2711,6 +2723,7 @@ function Lightbox({
               draggable={false}
               key={file.id}
               className="max-h-[84vh] max-w-[92vw] object-contain block select-none rounded-sm"
+              onError={onImageError}
             />
           </div>
         </div>

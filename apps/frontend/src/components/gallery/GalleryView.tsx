@@ -39,6 +39,7 @@ import {
   type AnnotationData,
 } from "@/components/annotation/AnnotationOverlay";
 import { shouldIgnoreShortcut } from "@/lib/keyboard";
+import { ERROR_MIN_AGE_MS, useRefreshUrls } from "@/lib/presignRefresh";
 
 interface Props {
   meta: PublicGalleryMeta;
@@ -1387,6 +1388,14 @@ function GalleryTile({
   const [imgFailed, setImgFailed] = useState(false);
   const [imgAttempt, setImgAttempt] = useState(0);
   const imgAttemptRef = useRef(0);
+  // Ist die URL abgelaufen (Seite > 1 h offen, #95), hilft der Retry mit
+  // derselben URL nicht — dann Galerie-Daten neu laden. Kommt eine neue
+  // URL herein, startet die Selbstheilung von vorn.
+  const refreshUrls = useRefreshUrls();
+  useEffect(() => {
+    imgAttemptRef.current = 0;
+    setImgFailed(false);
+  }, [file.thumbUrl]);
   // Aspect-Ratio aus den File-Dimensionen, mit sicherem Fallback.
   // Nur fürs justified-Layout relevant — masonry und equal sind
   // quadratisch und nutzen aspect-square.
@@ -1483,6 +1492,7 @@ function GalleryTile({
             loading="lazy"
             decoding="async"
             onError={() => {
+              void refreshUrls(ERROR_MIN_AGE_MS);
               if (imgAttemptRef.current < 2) {
                 imgAttemptRef.current += 1;
                 const next = imgAttemptRef.current;
@@ -1708,6 +1718,8 @@ function Lightbox({
   // Crash 'cannot read properties of undefined (id)'.
   const file = files[index];
   const { text: labelText, alt: labelAlt } = useFileLabel(file);
+  // Bild lädt nicht, weil die presigned URL abgelaufen ist (#95)?
+  const refreshUrls = useRefreshUrls();
   useEffect(() => {
     if (!file) onClose();
   }, [file, onClose]);
@@ -2241,6 +2253,7 @@ function Lightbox({
                   alt={labelAlt}
                   className="max-h-[calc(100vh-160px)] max-w-full object-contain animate-fade-in block"
                   draggable={false}
+                  onError={() => void refreshUrls(ERROR_MIN_AGE_MS)}
                   key={`${file.id}-${pdfPage}`}
                 />
                 {/* Annotation-Overlay deckt das Bild exakt ab (gleiche

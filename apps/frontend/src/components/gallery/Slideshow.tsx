@@ -27,6 +27,7 @@ import { useEffect, useRef, useState } from "react";
 import type { PublicFile } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import { shouldIgnoreShortcut } from "@/lib/keyboard";
+import { ERROR_MIN_AGE_MS, useRefreshUrls } from "@/lib/presignRefresh";
 
 interface Props {
   files: PublicFile[];
@@ -459,6 +460,9 @@ function SlideImage({
   isCurrent: boolean;
   transition: "fade" | "slide" | "kenburns";
 }) {
+  // Abgelaufene presigned URL (Seite > 1 h offen, #95): Galerie-Daten
+  // neu laden — die frische URL kommt dann über `file` wieder herein.
+  const refreshUrls = useRefreshUrls();
   // Wir bevorzugen webUrl (höhere Auflösung), fallen auf previewUrl
   const src = file.webUrl ?? file.previewUrl ?? file.thumbUrl;
   if (!src) return null;
@@ -482,8 +486,15 @@ function SlideImage({
   let className: string;
   let style: React.CSSProperties = {};
 
+  // Der prev-Layer bleibt unter dem aktuellen Bild liegen. Bei
+  // object-contain deckt ein Hochformat ein vorheriges Querformat aber
+  // nicht ab — das schaute links/rechts heraus (#96). Darum bekommt der
+  // aktuelle Layer einen schwarzen Hintergrund über die volle Fläche;
+  // beim Fade blendet er mitsamt Hintergrund ein.
+  const cover = isCurrent ? " bg-black" : "";
+
   if (transition === "slide") {
-    className = `absolute inset-0 w-full h-full object-contain`;
+    className = `absolute inset-0 w-full h-full object-contain${cover}`;
     if (isCurrent) {
       style.animation = "lumio-slide-in 350ms cubic-bezier(0.16,1,0.3,1) both";
     }
@@ -509,7 +520,7 @@ function SlideImage({
     // CSS-Transition, weil der current-Layer bei jedem Wechsel NEU gemountet
     // wird (key) — eine transition-opacity löst auf einem frisch gemounteten
     // Element nicht aus, das Bild erschien dadurch ohne Fade sofort.
-    className = `absolute inset-0 w-full h-full object-contain`;
+    className = `absolute inset-0 w-full h-full object-contain${cover}`;
     if (isCurrent) {
       style.animation = "lumio-fade-in 600ms ease-out both";
     }
@@ -526,6 +537,7 @@ function SlideImage({
       draggable={false}
       className={className}
       style={style}
+      onError={() => void refreshUrls(ERROR_MIN_AGE_MS)}
     />
   );
 }

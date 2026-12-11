@@ -12,6 +12,10 @@ import {
 import { GalleryView } from "@/components/gallery/GalleryView";
 import { UnlockForm } from "@/components/gallery/UnlockForm";
 import { GalleryShell } from "@/components/gallery/GalleryShell";
+import {
+  RefreshUrlsProvider,
+  usePresignRefresh,
+} from "@/lib/presignRefresh";
 import { useT } from "@/lib/i18n";
 import { useErrorText } from "@/lib/error-i18n";
 
@@ -80,6 +84,18 @@ function PublicGalleryInner() {
       console.error(err);
     }
   }, [slug]);
+
+  // Presigned Bild-URLs leben 1 h. Bleibt die Galerie länger offen,
+  // holen wir die Dateiliste neu (frisch signierte URLs), bevor
+  // Slideshow/Lightbox auf abgelaufene URLs laufen (#95). Nur `files`
+  // ersetzen — Auswahl/Finalisierung bleiben unangetastet, damit ein
+  // Refresh keine gerade gespeicherte Auswahl überschreibt. Wirft bei
+  // Fehlern, damit der Hook es beim nächsten Anlass erneut versucht.
+  const refreshFiles = useCallback(async () => {
+    const res = await api.listPublicFiles(slug);
+    setFiles(res.files);
+  }, [slug]);
+  const refreshUrls = usePresignRefresh(refreshFiles, files !== null);
 
   // Initial: Meta laden, ggf. automatisch mit URL-Token unlocken
   useEffect(() => {
@@ -280,6 +296,7 @@ function PublicGalleryInner() {
         hideHeaderLogo: !!meta.header.eventLogoUrl,
       }}
     >
+      <RefreshUrlsProvider value={refreshUrls}>
       <GalleryView
         meta={meta}
         slug={slug}
@@ -302,6 +319,7 @@ function PublicGalleryInner() {
           }
         }}
       />
+      </RefreshUrlsProvider>
     </GalleryShell>
   );
 }

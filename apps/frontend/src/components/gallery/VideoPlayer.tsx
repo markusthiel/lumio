@@ -144,9 +144,28 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
     );
 
     // ---- Quelle anhängen ---------------------------------------------------
+    const lastSrcRef = useRef<string | null>(null);
     useEffect(() => {
       const video = videoRef.current;
       if (!video) return;
+      // Neue Quelle für DASSELBE Video (nur frisch signiert, #95 — gleicher
+      // Pfad, andere Query): Position und Play-Zustand übernehmen, statt
+      // wieder bei 0 zu starten. Ein anderes Video startet normal.
+      const prevSrc = lastSrcRef.current;
+      lastSrcRef.current = fullSrc;
+      const sameObject = !!prevSrc && srcPath(prevSrc) === srcPath(fullSrc);
+      const resumeAt = sameObject ? video.currentTime : 0;
+      const wasPlaying = sameObject && !video.paused && !video.ended;
+      if (resumeAt > 0) {
+        video.addEventListener(
+          "loadedmetadata",
+          () => {
+            video.currentTime = resumeAt;
+            if (wasPlaying) void video.play().catch(() => {});
+          },
+          { once: true }
+        );
+      }
       if (kind === "mp4") {
         video.src = fullSrc;
         return;
@@ -497,4 +516,13 @@ function formatTime(seconds: number): string {
   const mm = Math.floor(s / 60);
   const ss = s % 60;
   return `${mm}:${ss.toString().padStart(2, "0")}`;
+}
+
+/** Pfad einer (presigned) URL ohne Query — identifiziert das Objekt. */
+function srcPath(url: string): string {
+  try {
+    return new URL(url, "http://x").pathname;
+  } catch {
+    return url.split("?")[0];
+  }
 }
