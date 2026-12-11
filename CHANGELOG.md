@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [0.101.1] - 2026-12-11
+
+A pull is enough. No database migration, no configuration change. Only the main server is affected (frontend).
+
 ### Fixed
 - **Slideshow and large view went black after about an hour** (#95). Image links from the storage are only valid for one hour, but were signed once when the gallery loaded and never renewed. Gallery pages (customer and studio) now fetch fresh links in time while they stay open, when you return to the tab, and as a fallback when an image fails to load. A playing video keeps its position when its link is renewed. Thanks to rawdlite for the detailed analysis.
 - **Slideshow: a landscape image stayed visible behind the next portrait image** (#96). The new image now covers the previous one completely, with a black background.
