@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [0.106.0] - 2026-12-13
+
+A pull is enough. The database migration (new customer tables, an off-by-default switch per studio) runs automatically on start; no configuration change. Only the main server is affected (API and frontend). Customer accounts stay off until a studio switches them on.
+
 ### Added
 - **Customer accounts, part 1: sign-in and pages** (#100). Studios can switch on customer accounts under *Studio → Customers* (off by default). A customer signs in at `/c` on the studio's public domain with a one-time link sent by email; there are no passwords. After sign-in, the portal lists every page assigned to the customer. A password-protected page opens without the password for a signed-in customer it is assigned to. Existing gallery links and page passwords keep working unchanged.
 - **Companies with several contacts** (#100). A company groups several customers. Pages assigned to the company are visible to all of its contacts; single contacts can additionally get their own pages.
