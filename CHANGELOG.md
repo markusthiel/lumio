@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [0.108.0] - 2026-12-13
+
+A pull is enough. The database migration (new columns on the customer grants table) runs automatically on start; no configuration change. Only the main server is affected (API and frontend).
+
 ### Added
 - **Customer accounts: folders** (#100, #73). A folder can now be assigned to a customer or a company. They see every gallery in it and in all of its subfolders, including galleries filed there later, and browse the tree in the portal: folder cards with the newest cover, a breadcrumb from the assigned folder down, subfolders, then the galleries with their selection state. Nothing above the assigned folder is visible, and folders without a published gallery are left out.
 - **Rights per folder grant.** When assigning a folder, choose whether the galleries in it allow download, selection and comments. The first time the customer opens a gallery from the folder, a share named after the customer or company is created with these rights; from then on it behaves like any share and shows up in the gallery's Share tab, marked with the folder it came from.
