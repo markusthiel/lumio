@@ -846,6 +846,7 @@ export const fr = {
     filesPl: "Fichiers",
     liked: "sélectionnées",
     filterAll: "Tous ({count})",
+    filterSelected: "Sélectionnées",
     sortLabel: "Trier",
     sortGallery: "Commande de galerie",
     sortName: "Nom",

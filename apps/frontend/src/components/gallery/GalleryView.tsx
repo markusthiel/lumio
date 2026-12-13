@@ -40,6 +40,7 @@ import {
 } from "@/components/annotation/AnnotationOverlay";
 import { shouldIgnoreShortcut } from "@/lib/keyboard";
 import { ERROR_MIN_AGE_MS, useRefreshUrls } from "@/lib/presignRefresh";
+import { CheckIcon } from "@/components/ui/CheckIcon";
 
 interface Props {
   meta: PublicGalleryMeta;
@@ -615,7 +616,9 @@ export function GalleryView({
                 <FilterChip
                   active={filter === "liked"}
                   onClick={() => setFilter("liked")}
-                  label={`✓ ${stats.liked}`}
+                  icon={<CheckIcon className="w-3.5 h-3.5" strokeWidth={2.5} />}
+                  label={String(stats.liked)}
+                  title={t("gallery.filterSelected")}
                 />
                 <FilterChip
                   active={filter === "green"}
@@ -1655,14 +1658,7 @@ function GalleryTile({
         onMouseDown={(e) => {
           if (pickMode && e.shiftKey) e.preventDefault();
         }}
-        className={`block w-full h-full overflow-hidden rounded bg-white/5 relative group focus:outline-none ${
-          highlighted ? "ring-2 ring-offset-2 ring-offset-transparent" : ""
-        }`}
-        style={
-          highlighted
-            ? { boxShadow: "0 0 0 3px var(--brand-accent, #FF4D2E)" }
-            : undefined
-        }
+        className="block w-full h-full overflow-hidden rounded bg-white/5 relative group focus:outline-none"
         aria-pressed={pickMode ? isPicked : undefined}
       >
         {file.thumbUrl && !imgFailed ? (
@@ -1714,7 +1710,7 @@ function GalleryTile({
 
         {/* Selection-Indikatoren */}
         {sel?.color && (
-          <div className="absolute top-2 left-2">
+          <div className="absolute top-2.5 left-2.5">
             <span
               className={`block w-3 h-3 rounded-full ring-2 ring-white/60 ${
                 sel.color === "red"
@@ -1761,7 +1757,7 @@ function GalleryTile({
             ein bisschen. */}
         {pickMode && (
           <div
-            className={`absolute ${sel?.color ? "top-2 left-9" : "top-2 left-2"}`}
+            className={`absolute ${sel?.color ? "top-2 left-9" : "top-2.5 left-2.5"}`}
             aria-hidden="true"
           >
             <span
@@ -1780,21 +1776,20 @@ function GalleryTile({
                     }
               }
             >
-              {isPicked && (
-                <svg
-                  viewBox="0 0 16 16"
-                  className="w-4 h-4"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <polyline points="3 8 7 12 13 4" />
-                </svg>
-              )}
+              {isPicked && <CheckIcon className="w-4 h-4" strokeWidth={2.5} />}
             </span>
           </div>
+        )}
+
+        {/* Rahmen in Akzentfarbe um gewählte Kacheln — als eigene Ebene
+            ÜBER dem Bild (ein box-shadow am Button läge darunter bzw.
+            würde vom overflow-hidden des Wrappers abgeschnitten). */}
+        {highlighted && (
+          <span
+            aria-hidden="true"
+            className="absolute inset-0 rounded pointer-events-none"
+            style={{ boxShadow: "inset 0 0 0 3px rgb(var(--brand-accent))" }}
+          />
         )}
 
         {/* Bild-Bezeichnung (Dateiname oder neutrale Nummer). Als
@@ -1856,18 +1851,7 @@ function CheckCircle({ checked }: { checked: boolean }) {
             }
       }
     >
-      <svg
-        viewBox="0 0 16 16"
-        className="w-4 h-4"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <polyline points="3 8 7 12 13 4" />
-      </svg>
+      <CheckIcon className="w-4 h-4" strokeWidth={2.5} />
     </span>
   );
 }
@@ -1877,15 +1861,23 @@ function FilterChip({
   onClick,
   label,
   dot,
+  icon,
+  title,
 }: {
   active: boolean;
   onClick: () => void;
   label: string;
   dot?: string;
+  /** Icon vor dem Label (z. B. Auswahl-Haken). */
+  icon?: React.ReactNode;
+  title?: string;
 }) {
   return (
     <button
       onClick={onClick}
+      title={title}
+      aria-label={title ? `${title}: ${label}` : undefined}
+      aria-pressed={active}
       style={{
         backgroundColor: active ? "var(--brand-fg)" : "transparent",
         color: active ? "var(--brand-bg, transparent)" : "var(--brand-fg)",
@@ -1895,6 +1887,7 @@ function FilterChip({
       className="text-ui-xs h-7 px-3 rounded-full border transition-colors duration-motion ease-out flex items-center gap-1.5 hover:opacity-100"
     >
       {dot && <span className={`w-2 h-2 rounded-full ${dot}`} />}
+      {icon}
       {label}
     </button>
   );
@@ -2716,7 +2709,7 @@ function Lightbox({
               style={{ transition: "opacity 600ms ease-out" }}
             >
               <span><Kbd>←</Kbd> <Kbd>→</Kbd> {t("gallery.hintNavigate")}</span>
-              <span><Kbd>Space</Kbd> ✓</span>
+              <span className="inline-flex items-center gap-1"><Kbd>Space</Kbd> <CheckIcon className="w-3.5 h-3.5" /></span>
               <span><Kbd>1</Kbd><Kbd>2</Kbd><Kbd>3</Kbd> ●</span>
               <span><Kbd>Esc</Kbd> ✕</span>
             </div>
@@ -2899,7 +2892,7 @@ function SelectionPill({
         aria-label={t("gallery.like")}
         title={t("gallery.likeTitle")}
       >
-        <CheckIcon />
+        <CheckIcon className="w-4 h-4" />
         <span className="text-ui-xs font-medium">
           {liked ? t("gallery.selected") : t("gallery.like")}
         </span>
@@ -2911,26 +2904,6 @@ function SelectionPill({
 /** Tab-Button für die Mode-Umschaltung am unteren Rand. Bewusst groß
  *  und mit Label+Icon — das ist die zentrale Bedien-Entscheidung des
  *  Kunden, soll nicht versteckt sein. */
-/** Auswahl-Haken für die Einzelansicht — derselbe Marker wie auf den
- *  Kacheln. Früher ein Stern; Kunden hielten Stern und Kachel-Haken für
- *  zwei verschiedene Dinge (#97). */
-function CheckIcon() {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.25"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <polyline points="3 8 7 12 13 4" />
-    </svg>
-  );
-}
 
 /** Stift-Icon für den Markieren-Mode-Tab. */
 function PencilIcon() {

@@ -847,6 +847,7 @@ export const de: LocaleDict = {
     filesPl: "Dateien",
     liked: "ausgewählt",
     filterAll: "Alle ({count})",
+    filterSelected: "Ausgewählte",
     sortLabel: "Sortieren",
     sortGallery: "Galerie-Reihenfolge",
     sortName: "Name",

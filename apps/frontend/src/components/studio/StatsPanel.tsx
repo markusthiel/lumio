@@ -15,6 +15,7 @@
  * Sparkline-Komponente ist ~30 Zeilen und tut für „Trend erkennen"
  * völlig.
  */
+import { CheckIcon } from "@/components/ui/CheckIcon";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api, type GalleryStats } from "@/lib/api";
@@ -227,7 +228,10 @@ export function StatsPanel({
                     </span>
                   )}
                   <span className="text-ui-sm font-mono text-ink-secondary tabular-nums">
-                    ✓ {f.likes}
+                    <span className="inline-flex items-center gap-1">
+                      <CheckIcon className="w-3.5 h-3.5" strokeWidth={2.5} />
+                      {f.likes}
+                    </span>
                   </span>
                 </li>
               ))}

@@ -36,7 +36,7 @@ import {
   type Gallery,
   type StudioPageGallery,
 } from "@/lib/api";
-import { Button } from "@/components/ui";
+import { Button, CheckIcon } from "@/components/ui";
 import { DialogActions, Modal } from "@/components/ui/Modal";
 import { useConfirm } from "@/components/ui/dialogs";
 import { useErrorText } from "@/lib/error-i18n";
@@ -482,8 +482,9 @@ function AddGalleryDialog({
                   </div>
                   {undoable ? (
                     <div className="flex items-center gap-2">
-                      <span className="text-xs text-ink-tertiary">
-                        ✓ {t("pages.alreadyAdded")}
+                      <span className="inline-flex items-center gap-1 text-xs text-semantic-success">
+                        <CheckIcon className="w-3.5 h-3.5" strokeWidth={2.5} />
+                        {t("pages.alreadyAdded")}
                       </span>
                       <Button
                         size="sm"

@@ -15,3 +15,5 @@ export {
 export type { CardProps } from "./Card";
 
 export { Logo } from "./Logo";
+
+export { CheckIcon } from "./CheckIcon";

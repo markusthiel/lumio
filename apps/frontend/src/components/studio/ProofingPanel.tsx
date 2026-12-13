@@ -1,5 +1,6 @@
 "use client";
 
+import { CheckIcon } from "@/components/ui/CheckIcon";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -432,7 +433,7 @@ export function ProofingPanel({
                   </td>
                   <td className="text-center px-4 py-2">
                     {f.liked ? (
-                      <span className="text-accent">✓</span>
+                      <CheckIcon className="w-4 h-4 text-accent inline-block" strokeWidth={2.5} title={t("studio.lbSelected")} />
                     ) : (
                       "—"
                     )}

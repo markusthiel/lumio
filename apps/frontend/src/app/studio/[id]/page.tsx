@@ -15,6 +15,7 @@ import { useImageZoom } from "@/lib/useImageZoom";
 import { useShowFilenames } from "@/lib/useShowFilenames";
 import { VideoPlayer } from "@/components/gallery/VideoPlayer";
 import { ERROR_MIN_AGE_MS, usePresignRefresh } from "@/lib/presignRefresh";
+import { CheckIcon } from "@/components/ui/CheckIcon";
 import { SharePanel } from "@/components/studio/SharePanel";
 import { GalleryHeaderEditor } from "@/components/studio/GalleryHeaderEditor";
 import { GallerySlugEditor } from "@/components/studio/GallerySlugEditor";
@@ -2706,18 +2707,7 @@ function Lightbox({
               : "border-white/30 text-white/85 hover:text-white hover:border-white/60"
           }`}
         >
-          <svg
-            viewBox="0 0 16 16"
-            className="w-4 h-4"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.25"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <polyline points="3 8 7 12 13 4" />
-          </svg>
+          <CheckIcon className="w-4 h-4" />
           {selected.has(file.id) ? t("studio.lbSelected") : t("studio.lbSelect")}
         </button>
       </div>

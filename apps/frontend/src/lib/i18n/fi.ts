@@ -846,6 +846,7 @@ export const fi = {
     filesPl: "Tiedostoa",
     liked: "valittu",
     filterAll: "Kaikki ({count})",
+    filterSelected: "Valitut",
     sortLabel: "Järjestys",
     sortGallery: "Gallerian järjestys",
     sortName: "Nimi",
