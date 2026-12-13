@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [0.105.0] - 2026-12-13
+
+A pull is enough. No database migration, no configuration change. **The worker changed: update the main server and every worker node** (nodes after the main server). Optional: run `tasks.backfill_photo_meta.run_global` once so older images get camera data and keyword tags too.
+
 ### Added
 - **Studio: filter by format, camera, lens and focal length** (#91). A "Filter" button above the grid lists the values that actually occur in the gallery, with counts: landscape / portrait / square, camera model, lens and focal length. Several values in one group mean "any of them", different groups are combined. The format comes from the stored image size, so it works for every image; camera, lens and focal length are read from the EXIF data while an image is processed.
 - **Keywords from Lightroom become tags** (#99). Keywords embedded in uploaded images (XMP `dc:subject`, and `lr:hierarchicalSubject` for keyword hierarchies) are now added as tags under a root tag "lightroom", e.g. "lightroom / Orte / Berlin". Existing tags are reused, so the same keyword never turns into several tags. The image gets the deepest tag of each keyword. Like all file tags, they can be used in the studio tag filter and, where enabled, in the customer tag filter. Separate `.xmp` sidecar files are not read; Lightroom has to embed the keywords in the exported image (the default for JPEG exports).
