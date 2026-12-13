@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [0.104.0] - 2026-12-13
+
+A pull is enough. No database migration, no configuration change. Only the main server is affected (API and frontend).
+
 ### Added
 - **Studio: manage tags in the large view** (#88). A tag bar under the image lets you assign and remove tags image by image, without going back to the grid.
 - **Create tags while assigning, with suggestions** (#88, #98). The tag picker now has a search field. While you type, Lumio suggests existing tags, even with different capitalisation, accents, hyphens or a typo ("luftbidl" finds "Luftbild"). "Create …" only appears when no existing tag matches, so typos don't turn into new tags. Arrow keys and Enter work in the list.
