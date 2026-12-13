@@ -60,6 +60,8 @@ export const en = {
 
 
   apiError: {
+    disposableEmail:
+      "We can't accept disposable email addresses for a studio. Please use your regular email address.",
     checkoutRequired:
       "You can send invitation emails once your subscription is set up with a payment method (Account → Plan & Storage). Until then, copy the link and share it yourself.",
     folderNotFound: "The folder was not found.",

@@ -59,6 +59,8 @@ export const de: LocaleDict = {
 
 
   apiError: {
+    disposableEmail:
+      "Wegwerf-Adressen können wir für ein Studio leider nicht annehmen. Bitte nutze deine normale E-Mail-Adresse.",
     checkoutRequired:
       "Einladungs-Mails kannst du verschicken, sobald dein Abo mit Zahlungsmethode eingerichtet ist (Konto → Plan & Speicher). Bis dahin kannst du den Link kopieren und selbst weitergeben.",
     folderNotFound: "Der Ordner wurde nicht gefunden.",

@@ -57,6 +57,8 @@ export const it: LocaleDict = {
 
 
   apiError: {
+    disposableEmail:
+      "Non possiamo accettare indirizzi e-mail usa e getta per uno studio. Usa il tuo indirizzo e-mail abituale.",
     checkoutRequired:
       "Potrai inviare e-mail di invito non appena il tuo abbonamento sarà attivato con un metodo di pagamento (Account → Piano e archiviazione). Fino ad allora copia il link e condividilo tu.",
     folderNotFound: "La cartella non è stata trovata.",

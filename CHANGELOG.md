@@ -29,6 +29,9 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Fixed
+- **`SIGNUP_BLOCKED_EMAIL_DOMAINS` now reaches the API container.** The setting introduced in 0.102.0 was missing from `docker-compose.yml`, so a value in `.env` had no effect. It is now passed through and documented in `.env.example`. The sign-up error for disposable addresses is translated in all studio languages.
+
 ## [0.102.0] - 2026-12-13
 
 A pull is enough. No database migration; the new setting `SIGNUP_BLOCKED_EMAIL_DOMAINS` is optional. Only the main server is affected (API and frontend). Installations without billing see no change.

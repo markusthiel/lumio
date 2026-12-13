@@ -60,6 +60,8 @@ export const fr = {
 
 
   apiError: {
+    disposableEmail:
+      "Nous ne pouvons pas accepter d'adresses e-mail jetables pour un studio. Merci d'utiliser votre adresse e-mail habituelle.",
     checkoutRequired:
       "Vous pourrez envoyer des e-mails d'invitation dès que votre abonnement sera configuré avec un moyen de paiement (Compte → Planification et stockage). D'ici là, copiez le lien et partagez-le vous-même.",
     folderNotFound: "Le dossier est introuvable.",
