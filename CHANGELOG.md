@@ -29,6 +29,14 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Added
+- **Customer accounts, part 1: sign-in and pages** (#100). Studios can switch on customer accounts under *Studio → Customers* (off by default). A customer signs in at `/c` on the studio's public domain with a one-time link sent by email; there are no passwords. After sign-in, the portal lists every page assigned to the customer. A password-protected page opens without the password for a signed-in customer it is assigned to. Existing gallery links and page passwords keep working unchanged.
+- **Companies with several contacts** (#100). A company groups several customers. Pages assigned to the company are visible to all of its contacts; single contacts can additionally get their own pages.
+- **Managing access from both sides.** On the customers page, pages are assigned per customer or company; in the page editor, the new section "Customers with access" does the same from the page's side.
+- **Without mail delivery** (SMTP not configured), inviting a customer shows the sign-in link to pass on yourself. Customers then cannot request a new link on their own.
+- Sign-in links are valid for 15 minutes (invitations 7 days) and work once; a session lasts 30 days. Requests are rate-limited, and the response never reveals whether an address has an account. Disabling a customer ends their sessions immediately. Sign-ins and changes are written to the audit log.
+- In the SaaS plans, customer accounts are part of Studio and Pro, companies part of Pro; self-hosted instances have both.
+
 ## [0.105.0] - 2026-12-13
 
 A pull is enough. No database migration, no configuration change. **The worker changed: update the main server and every worker node** (nodes after the main server). Optional: run `tasks.backfill_photo_meta.run_global` once so older images get camera data and keyword tags too.

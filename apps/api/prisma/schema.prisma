@@ -213,6 +213,11 @@ model Tenant {
   // archiveReminderMailedAt damit nicht mehrfach gemailed wird.
   selfDeletionReminderMailedAt DateTime?
 
+  // Kundenkonten (#100): pro Studio ein-/ausschaltbar, Standard aus.
+  customerAccountsEnabled Boolean @default(false)
+  customerOrgs    CustomerOrg[]
+  customers       Customer[]
+
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -865,6 +870,7 @@ model GalleryAccess {
   
   createdAt     DateTime @default(now())
   
+  customerGrants CustomerGrant[]
   @@index([galleryId])
   @@index([token])
   @@map("gallery_access")
@@ -1733,6 +1739,7 @@ model LandingPage {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
+  customerGrants  CustomerGrant[]
   @@unique([tenantId, slug])
   @@index([tenantId])
   // Not redundant: serves the slug-only fallback in resolvePageBySlug().
@@ -2840,4 +2847,117 @@ model MailLog {
   @@index([createdAt])
   @@index([status, createdAt])
   @@map("mail_log")
+}
+
+// -----------------------------------------------------------------------------
+// Kundenkonten (#100)
+//
+// Kunden eines Studios melden sich per Magic Link an (kein Passwort) und
+// sehen im Portal /c alles, was ihnen oder ihrer Firma zugeordnet ist.
+// Ein Konto gehoert zu genau einem Tenant. Konzept: Kundenkonten-Doc.
+// -----------------------------------------------------------------------------
+
+model CustomerOrg {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String   @db.Uuid
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  name      String
+  note      String?
+
+  customers Customer[]
+  grants    CustomerGrant[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId])
+  @@map("customer_orgs")
+}
+
+model Customer {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String   @db.Uuid
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  // Optional: Kontakt einer Kundenfirma. SetNull: Firma loeschen laesst
+  // die Kontakte als Einzelkunden stehen.
+  orgId       String?  @db.Uuid
+  org         CustomerOrg? @relation(fields: [orgId], references: [id], onDelete: SetNull)
+
+  email       String   @db.Citext
+  name        String?
+  status      String   @default("active") // active | disabled
+  locale      String?
+  lastLoginAt DateTime?
+
+  grants      CustomerGrant[]
+  sessions    CustomerSession[]
+  loginTokens CustomerLoginToken[]
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([tenantId, email])
+  @@index([orgId])
+  @@map("customers")
+}
+
+// Was ein Kontakt oder eine Firma sieht. Genau eins von customerId/orgId
+// und genau eins von landingPageId/galleryAccessId ist gesetzt (CHECK in
+// der Migration).
+model CustomerGrant {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String   @db.Uuid
+
+  customerId      String?  @db.Uuid
+  customer        Customer? @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  orgId           String?  @db.Uuid
+  org             CustomerOrg? @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  landingPageId   String?  @db.Uuid
+  landingPage     LandingPage? @relation(fields: [landingPageId], references: [id], onDelete: Cascade)
+  galleryAccessId String?  @db.Uuid
+  galleryAccess   GalleryAccess? @relation(fields: [galleryAccessId], references: [id], onDelete: Cascade)
+
+  createdAt       DateTime @default(now())
+
+  @@index([tenantId])
+  @@index([customerId])
+  @@index([orgId])
+  @@index([landingPageId])
+  @@index([galleryAccessId])
+  @@map("customer_grants")
+}
+
+model CustomerSession {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  customerId String   @db.Uuid
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  tokenHash  String   @unique
+  ipAddress  String?
+  userAgent  String?
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+
+  @@index([customerId])
+  @@map("customer_sessions")
+}
+
+model CustomerLoginToken {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  customerId  String   @db.Uuid
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  tokenHash   String   @unique
+  // "login" (15 min) | "invite" (7 Tage) — nur fuer Anzeige/Audit
+  kind        String   @default("login")
+  requestedIp String?
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdAt   DateTime @default(now())
+
+  @@index([customerId])
+  @@map("customer_login_tokens")
 }

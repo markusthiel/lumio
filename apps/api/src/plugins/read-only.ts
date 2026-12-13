@@ -28,6 +28,7 @@ const READ_ONLY_ALLOWLIST = [
   "/auth/", // Login/Logout/2FA
   "/signup", // Bestehende Tenants nutzen es nicht, aber harmlos
   "/super/", // Plattform-Admin kann immer
+  "/c/", // Kundenportal: Anmelden/Abmelden aendert keine Studio-Daten (#100)
 ];
 
 function isWritableMethod(method: string): boolean {

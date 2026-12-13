@@ -11,6 +11,7 @@ import {
 } from "@/components/studio/LandingPageSettings";
 import { LandingPageGalleries } from "@/components/studio/LandingPageGalleries";
 import { LandingPageDesign } from "@/components/studio/LandingPageDesign";
+import { LandingPageCustomers } from "@/components/studio/LandingPageCustomers";
 import { Button } from "@/components/ui";
 import { useConfirm } from "@/components/ui/dialogs";
 import { useErrorText } from "@/lib/error-i18n";
@@ -126,6 +127,7 @@ export default function PageEditorPage() {
         <LandingPageDetails page={page} onSaved={load} />
         <LandingPageDesign page={page} onSaved={load} />
         <LandingPageAccess page={page} onSaved={load} />
+        <LandingPageCustomers pageId={page.id} />
         <LandingPageAddress page={page} onSaved={load} />
       </div>
     </>

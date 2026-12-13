@@ -19,7 +19,12 @@
 import { prisma } from "../db.js";
 import { logger } from "../logger.js";
 
-export type AuditActorType = "user" | "access" | "system" | "super_admin";
+export type AuditActorType =
+  | "user"
+  | "access"
+  | "system"
+  | "super_admin"
+  | "customer";
 
 export interface AuditLogInput {
   /** tenantId ist null bei plattform-globalen Super-Admin-Aktionen

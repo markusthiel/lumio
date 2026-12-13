@@ -1068,6 +1068,119 @@ export function tmplGalleryInvite(opts: {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Kundenkonten (#100): Anmelde-Link / Einladung
+// ---------------------------------------------------------------------------
+const customerLoginPhrases = {
+  subjectLogin: {
+    de: "Dein Anmelde-Link für {studio}",
+    en: "Your sign-in link for {studio}",
+    it: "Il tuo link di accesso per {studio}",
+    fi: "Kirjautumislinkkisi: {studio}",
+    fr: "Votre lien de connexion pour {studio}" },
+  subjectInvite: {
+    de: "{studio} hat einen Kundenbereich für dich eingerichtet",
+    en: "{studio} has set up a customer area for you",
+    it: "{studio} ha creato un'area clienti per te",
+    fi: "{studio} on luonut sinulle asiakasalueen",
+    fr: "{studio} a créé un espace client pour vous" },
+  greetingNamed: { de: "Hallo {name},", en: "Hello {name},", it: "Ciao {name},", fi: "Hei {name},", fr: "Bonjour {name}," },
+  greetingPlain: { de: "Hallo,", en: "Hello,", it: "Ciao,", fi: "Hei,", fr: "Bonjour," },
+  introLogin: {
+    de: "hier ist dein Link, um dich im Kundenbereich von {studio} anzumelden.",
+    en: "here is your link to sign in to the customer area of {studio}.",
+    it: "ecco il tuo link per accedere all'area clienti di {studio}.",
+    fi: "tässä on linkkisi kirjautua palvelun {studio} asiakasalueelle.",
+    fr: "voici votre lien pour vous connecter à l'espace client de {studio}." },
+  introInvite: {
+    de: "{studio} hat dir einen Kundenbereich eingerichtet. Dort findest du alle Seiten und Galerien, die das Studio für dich freigibt, an einem Ort.",
+    en: "{studio} has set up a customer area for you. It brings together every page and gallery the studio shares with you.",
+    it: "{studio} ha creato per te un'area clienti. Lì trovi in un unico posto tutte le pagine e le gallerie che lo studio condivide con te.",
+    fi: "{studio} on luonut sinulle asiakasalueen. Sieltä löydät yhdestä paikasta kaikki sivut ja galleriat, jotka studio jakaa kanssasi.",
+    fr: "{studio} a créé pour vous un espace client. Vous y trouvez au même endroit toutes les pages et galeries que le studio partage avec vous." },
+  button: { de: "Anmelden", en: "Sign in", it: "Accedi", fi: "Kirjaudu", fr: "Se connecter" },
+  validMinutes: {
+    de: "Der Link gilt {n} Minuten und lässt sich einmal verwenden.",
+    en: "The link is valid for {n} minutes and can be used once.",
+    it: "Il link è valido per {n} minuti e può essere usato una sola volta.",
+    fi: "Linkki on voimassa {n} minuuttia ja sitä voi käyttää kerran.",
+    fr: "Le lien est valable {n} minutes et ne peut être utilisé qu'une fois." },
+  validDays: {
+    de: "Der Link gilt {n} Tage und lässt sich einmal verwenden. Später forderst du auf der Anmeldeseite jederzeit einen neuen an.",
+    en: "The link is valid for {n} days and can be used once. Later you can request a new one on the sign-in page at any time.",
+    it: "Il link è valido per {n} giorni e può essere usato una sola volta. In seguito puoi richiederne uno nuovo dalla pagina di accesso.",
+    fi: "Linkki on voimassa {n} päivää ja sitä voi käyttää kerran. Myöhemmin voit pyytää uuden kirjautumissivulta milloin tahansa.",
+    fr: "Le lien est valable {n} jours et ne peut être utilisé qu'une fois. Ensuite, vous pouvez en demander un nouveau sur la page de connexion." },
+  notYou: {
+    de: "Du hast keinen Link angefordert? Dann kannst du diese Mail ignorieren.",
+    en: "Didn't ask for a link? Then you can ignore this email.",
+    it: "Non hai richiesto un link? Puoi ignorare questa email.",
+    fi: "Etkö pyytänyt linkkiä? Voit jättää tämän viestin huomiotta.",
+    fr: "Vous n'avez pas demandé de lien ? Vous pouvez ignorer cet e-mail." },
+  footerNote: {
+    de: "Diese Mail kommt von {studio}.",
+    en: "This email was sent by {studio}.",
+    it: "Questa email è stata inviata da {studio}.",
+    fi: "Tämän viestin lähetti {studio}.",
+    fr: "Cet e-mail a été envoyé par {studio}." },
+} satisfies Record<string, Phrase>;
+
+export function tmplCustomerLogin(opts: {
+  kind: "login" | "invite";
+  studioName: string;
+  name?: string | null;
+  url: string;
+  /** Gültigkeit: Minuten (login) bzw. Tage (invite). */
+  valid: number;
+  branding?: MailBranding;
+  locale?: MailLocale;
+}): { subject: string; text: string; html: string } {
+  const l = opts.locale ?? instanceMailLocale();
+  const vars = { studio: opts.studioName, name: opts.name ?? "", n: String(opts.valid) };
+  const greeting = opts.name
+    ? phrase(customerLoginPhrases.greetingNamed, l, vars)
+    : phrase(customerLoginPhrases.greetingPlain, l, vars);
+  const intro = phrase(
+    opts.kind === "invite" ? customerLoginPhrases.introInvite : customerLoginPhrases.introLogin,
+    l,
+    vars
+  );
+  const validity = phrase(
+    opts.kind === "invite" ? customerLoginPhrases.validDays : customerLoginPhrases.validMinutes,
+    l,
+    vars
+  );
+  const notYou = opts.kind === "login" ? phrase(customerLoginPhrases.notYou, l, vars) : "";
+  const accent = opts.branding?.accentColor ?? null;
+  const subject = phrase(
+    opts.kind === "invite" ? customerLoginPhrases.subjectInvite : customerLoginPhrases.subjectLogin,
+    l,
+    vars
+  );
+  return {
+    subject,
+    text:
+      `${greeting}\n\n${intro}\n\n${opts.url}\n\n${validity}\n` +
+      (notYou ? `\n${notYou}\n` : "") +
+      `\n— ${opts.studioName}\n`,
+    html: renderMailLayout({
+      locale: l,
+      branding: {
+        ...(opts.branding ?? {}),
+        brandName: opts.studioName,
+        footerNote: phrase(customerLoginPhrases.footerNote, l, vars),
+      },
+      preheader: subject,
+      bodyHtml:
+        mailParagraph(greeting) +
+        mailParagraph(intro) +
+        mailButton(opts.url, phrase(customerLoginPhrases.button, l), accent) +
+        mailNoticeBox(validity) +
+        (notYou ? mailParagraph(notYou) : ""),
+    }),
+  };
+}
+
 const welcomePhrases = {
   subject: {
     de: "Willkommen bei Lumio — dein Studio „{studio}“ ist startklar",

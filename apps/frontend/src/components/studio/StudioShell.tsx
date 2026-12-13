@@ -44,6 +44,7 @@ import { useFolders } from "@/lib/folders";
 type NavIconName =
   | "galleries"
   | "pages"
+  | "customers"
   | "analytics"
   | "print"
   | "design"
@@ -78,6 +79,15 @@ function NavIcon({ name }: { name: NavIconName }) {
           <path d="M3 9h18" />
           <rect x="6.5" y="12" width="4.5" height="5" rx="0.75" />
           <rect x="13" y="12" width="4.5" height="5" rx="0.75" />
+        </svg>
+      );
+    case "customers":
+      return (
+        <svg {...common}>
+          <circle cx="9" cy="8" r="3.5" />
+          <path d="M2.5 20a6.5 6.5 0 0 1 13 0" />
+          <path d="M16 4.5a3.5 3.5 0 0 1 0 7" />
+          <path d="M18 14.2a6.5 6.5 0 0 1 3.5 5.8" />
         </svg>
       );
     case "analytics":
@@ -145,6 +155,7 @@ interface NavItem {
 const NAV: NavItem[] = [
   { href: "/studio",            labelKey: "nav.galleries",  fallback: "Galerien",      icon: "galleries",  prefix: "/studio" },
   { href: "/studio/pages",      labelKey: "nav.pages",      fallback: "Pages",         icon: "pages",      prefix: "/studio/pages",      rolesAllowed: ["owner", "admin"], requiresFeature: "landing_pages" },
+  { href: "/studio/customers",  labelKey: "nav.customers",  fallback: "Kunden",        icon: "customers",  prefix: "/studio/customers",  rolesAllowed: ["owner", "admin"] },
   { href: "/studio/analytics",  labelKey: "nav.analytics",  fallback: "Analytics",     icon: "analytics",  prefix: "/studio/analytics",  rolesAllowed: ["owner", "admin"], requiresFeature: "advanced_analytics" },
   { href: "/studio/print-shop", labelKey: "nav.printShop",  fallback: "Print-Shop",    icon: "print",      prefix: "/studio/print-shop", rolesAllowed: ["owner", "admin"], requiresFeature: "print_shop" },
   // Sammeleintrag „Gestaltung" → Tabs: Branding · Templates · Tags
@@ -161,7 +172,7 @@ const NAV: NavItem[] = [
 // Top-Level-Segmente, die KEINE Galerie sind — damit der „Galerien"-
 // Eintrag bei /studio/<bekanntes-segment> nicht fälschlich aktiv wird.
 const RESERVED_SEGMENTS = new Set([
-  "analytics", "pages", "print-shop", "brandings", "templates", "tags",
+  "analytics", "pages", "customers", "print-shop", "brandings", "templates", "tags",
   "settings", "team", "webhooks", "exports", "audit", "avv",
   "account", "billing",
 ]);

@@ -229,7 +229,13 @@ export async function checkActiveGalleriesLimit(
  *  Plan-Limit-Feld passen (z.B. 'customDomains', 'brandings'). */
 export async function checkFeatureAvailable(
   tenantId: string,
-  feature: "customDomain" | "branding" | "watermark" | "teamMember"
+  feature:
+    | "customDomain"
+    | "branding"
+    | "watermark"
+    | "teamMember"
+    | "customerAccounts"
+    | "customerOrgs"
 ): Promise<LimitCheck> {
   const usage = await getTenantUsage(tenantId);
 
@@ -277,6 +283,28 @@ export async function checkFeatureAvailable(
           error: "feature_requires_plan",
           message: "Watermarks sind ab Studio-Plan verfügbar.",
           minPlan: "studio",
+        };
+      }
+      return { ok: true };
+
+    case "customerAccounts":
+      if (!usage.plan.customerAccounts) {
+        return {
+          ok: false,
+          error: "feature_requires_plan",
+          message: "Kundenkonten sind ab Studio-Plan verfügbar.",
+          minPlan: "studio",
+        };
+      }
+      return { ok: true };
+
+    case "customerOrgs":
+      if (!usage.plan.customerOrgs) {
+        return {
+          ok: false,
+          error: "feature_requires_plan",
+          message: "Kundenfirmen sind im Pro-Plan verfügbar.",
+          minPlan: "pro",
         };
       }
       return { ok: true };

@@ -56,6 +56,11 @@ import {
   passwordFingerprint,
   verifyPageVisitorToken,
 } from "../services/visitor.js";
+import {
+  CUSTOMER_COOKIE,
+  customerCanSeePage,
+  loadCustomer,
+} from "../services/customer-auth.js";
 
 const PUBLIC_PAGE_SELECT = {
   id: true,
@@ -109,16 +114,24 @@ async function offlineReason(
  * can be locked. A password page without a stored hash (never created by the
  * API, and the database would not stop it) fails closed: nobody unlocks it.
  */
-function isUnlocked(req: FastifyRequest, page: PublicPage): boolean {
+async function isUnlocked(req: FastifyRequest, page: PublicPage): Promise<boolean> {
   if (page.access !== "password") return true;
   if (!page.passwordHash) return false;
   const cookie = req.cookies?.[pageVisitorCookieName(page.id)];
   const claims = cookie ? verifyPageVisitorToken(cookie) : null;
-  return (
-    !!claims &&
+  if (
+    claims &&
     claims.pid === page.id &&
     claims.pwfp === passwordFingerprint(page.passwordHash)
-  );
+  ) {
+    return true;
+  }
+  // Customer accounts (#100): a signed-in customer the page is assigned to
+  // needs no password. Only looked up when the customer cookie is there.
+  if (req.cookies?.[CUSTOMER_COOKIE]) {
+    return customerCanSeePage(await loadCustomer(req), page.id);
+  }
+  return false;
 }
 
 /** Short hash of a storage key, appended to the cover URL: a new cover means a
@@ -309,7 +322,7 @@ export async function registerLandingPagePublicRoutes(app: FastifyInstance) {
     // The database only lets a public page be the start page, so this is
     // always unlocked. Asking anyway keeps "/" from ever showing a locked
     // page's content if that ever stopped being true.
-    return pageResponse(page, isUnlocked(req, page));
+    return pageResponse(page, await isUnlocked(req, page));
   });
 
   // -------------------------------------------------------------------------
@@ -322,7 +335,7 @@ export async function registerLandingPagePublicRoutes(app: FastifyInstance) {
     if (!page) return reply.status(404).send({ error: "not_found" });
     const offline = await offlineReason(page);
     if (offline) return reply.status(offline.status).send({ error: offline.error });
-    return pageResponse(page, isUnlocked(req, page));
+    return pageResponse(page, await isUnlocked(req, page));
   });
 
   // -------------------------------------------------------------------------
@@ -408,7 +421,7 @@ export async function registerLandingPagePublicRoutes(app: FastifyInstance) {
       if (!page) return reply.status(404).send({ error: "not_found" });
       const offline = await offlineReason(page);
       if (offline) return reply.status(offline.status).send({ error: offline.error });
-      if (!isUnlocked(req, page)) {
+      if (!(await isUnlocked(req, page))) {
         return reply.status(401).send({ error: "unlock_required" });
       }
 
@@ -475,7 +488,7 @@ export async function registerLandingPagePublicRoutes(app: FastifyInstance) {
       if (!page) return reply.status(404).send({ error: "not_found" });
       const offline = await offlineReason(page);
       if (offline) return reply.status(offline.status).send({ error: offline.error });
-      if (!headerVisible(page, isUnlocked(req, page))) {
+      if (!headerVisible(page, await isUnlocked(req, page))) {
         return reply.status(401).send({ error: "unlock_required" });
       }
 

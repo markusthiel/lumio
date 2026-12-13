@@ -637,6 +637,65 @@ export interface PageHeroCandidates {
   }[];
 }
 
+// -----------------------------------------------------------------------------
+// Kundenkonten (#100)
+// -----------------------------------------------------------------------------
+export interface CustomerSettings {
+  enabled: boolean;
+  mailConfigured: boolean;
+  plan: { customerAccounts: boolean; customerOrgs: boolean };
+  portalUrl: string;
+}
+
+export interface CustomerOrg {
+  id: string;
+  name: string;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface CustomerAccount {
+  id: string;
+  email: string;
+  name: string | null;
+  orgId: string | null;
+  status: "active" | "disabled";
+  lastLoginAt: string | null;
+  createdAt: string;
+}
+
+export interface CustomerGrant {
+  id: string;
+  customerId: string | null;
+  orgId: string | null;
+  landingPage: { id: string; slug: string; title: string } | null;
+  createdAt: string;
+  customer?: { id: string; email: string; name: string | null } | null;
+  org?: { id: string; name: string } | null;
+}
+
+/** Ergebnis von Einladen: ohne Mailversand bekommt das Studio den Link. */
+export interface CustomerInviteResult {
+  sent: boolean;
+  url?: string;
+}
+
+export interface CustomerPortalInfo {
+  studioName: string | null;
+  branding: Branding | null;
+  faviconUrl: string | null;
+}
+
+export interface CustomerPortalMe extends CustomerPortalInfo {
+  customer: { email: string; name: string | null; org: { name: string } | null };
+  pages: Array<{
+    slug: string;
+    title: string;
+    isStudioDefault: boolean;
+    galleryCount: number;
+  }>;
+}
+
 export interface StudioLandingPageListItem extends StudioLandingPage {
   galleryCount: number;
   /** Wie viele davon ein Besucher gerade sieht. */
@@ -1084,6 +1143,83 @@ export const api = {
     request<void>(`/collections/${id}`, { method: "DELETE" }),
   runCollection: (id: string) =>
     request<{ galleries: Gallery[] }>(`/collections/${id}/galleries`),
+
+  // Kundenkonten (#100) — Studio
+  getCustomerSettings: () => request<CustomerSettings>("/customers/settings"),
+  updateCustomerSettings: (enabled: boolean) =>
+    request<{ enabled: boolean }>("/customers/settings", {
+      method: "PATCH",
+      body: JSON.stringify({ enabled }),
+    }),
+  listCustomers: () =>
+    request<{ orgs: CustomerOrg[]; customers: CustomerAccount[]; grants: CustomerGrant[] }>(
+      "/customers"
+    ),
+  createCustomerOrg: (input: { name: string; note?: string | null }) =>
+    request<{ org: CustomerOrg }>("/customer-orgs", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  updateCustomerOrg: (id: string, input: { name?: string; note?: string | null }) =>
+    request<{ ok: true }>(`/customer-orgs/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    }),
+  deleteCustomerOrg: (id: string) =>
+    request<void>(`/customer-orgs/${id}`, { method: "DELETE" }),
+  createCustomer: (input: {
+    email: string;
+    name?: string | null;
+    orgId?: string | null;
+    invite?: boolean;
+  }) =>
+    request<{ customer: CustomerAccount; invite: CustomerInviteResult | null }>(
+      "/customers",
+      { method: "POST", body: JSON.stringify(input) }
+    ),
+  updateCustomer: (
+    id: string,
+    input: { name?: string | null; orgId?: string | null; status?: "active" | "disabled" }
+  ) =>
+    request<{ ok: true }>(`/customers/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    }),
+  deleteCustomer: (id: string) =>
+    request<void>(`/customers/${id}`, { method: "DELETE" }),
+  inviteCustomer: (id: string) =>
+    request<CustomerInviteResult>(`/customers/${id}/invite`, { method: "POST" }),
+  listPageCustomerGrants: (landingPageId: string) =>
+    request<{ grants: CustomerGrant[] }>(
+      `/customer-grants?landingPageId=${encodeURIComponent(landingPageId)}`
+    ),
+  addCustomerGrant: (input: {
+    customerId?: string;
+    orgId?: string;
+    landingPageId: string;
+  }) =>
+    request<{ grant: CustomerGrant }>("/customer-grants", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  removeCustomerGrant: (id: string) =>
+    request<void>(`/customer-grants/${id}`, { method: "DELETE" }),
+
+  // Kundenportal (#100) — öffentlich, Login per Magic Link
+  customerPortalInfo: () => request<CustomerPortalInfo>("/c/info"),
+  customerPortalLogin: (email: string) =>
+    request<{ ok: true }>("/c/login", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+  customerPortalAuth: (token: string) =>
+    request<{ ok: true }>("/c/auth", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
+  customerPortalMe: () => request<CustomerPortalMe>("/c/me"),
+  customerPortalLogout: () =>
+    request<{ ok: true }>("/c/logout", { method: "POST" }),
 
   // Landing pages (Studio, Owner/Admin)
   listPages: () =>

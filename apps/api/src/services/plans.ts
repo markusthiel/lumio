@@ -34,6 +34,9 @@ export interface PlanLimits {
   teamMembers: number;
   // Watermarking generell verfügbar.
   watermarkAllowed: boolean;
+  // Kundenkonten mit Magic-Link-Login (#100) bzw. Kundenfirmen darin.
+  customerAccounts: boolean;
+  customerOrgs: boolean;
   // Stripe-Preis pro Monat in Cent (0 = Trial)
   priceMonthlyCents: number;
   /** Stripe-Preis pro Jahr in Cent. Idee: 10 Monatspreise = ~17%
@@ -51,6 +54,8 @@ export const PLANS: Record<PlanSlug, PlanLimits> = {
     customDomains: 1,
     teamMembers: 1,
     watermarkAllowed: true,
+    customerAccounts: true,
+    customerOrgs: true,
     priceMonthlyCents: 0,
     priceYearlyCents: 0,
   },
@@ -63,6 +68,8 @@ export const PLANS: Record<PlanSlug, PlanLimits> = {
     customDomains: 0,
     teamMembers: 1,
     watermarkAllowed: false,
+    customerAccounts: false,
+    customerOrgs: false,
     priceMonthlyCents: 900,
     priceYearlyCents: 9000, // 10 Monate * 900
   },
@@ -75,6 +82,8 @@ export const PLANS: Record<PlanSlug, PlanLimits> = {
     customDomains: 0,
     teamMembers: 1,
     watermarkAllowed: false,
+    customerAccounts: false,
+    customerOrgs: false,
     priceMonthlyCents: 1900,
     priceYearlyCents: 19000, // 10 Monate * 1900
   },
@@ -87,6 +96,8 @@ export const PLANS: Record<PlanSlug, PlanLimits> = {
     customDomains: 1,
     teamMembers: 1,
     watermarkAllowed: true,
+    customerAccounts: true,
+    customerOrgs: false,
     priceMonthlyCents: 3900,
     priceYearlyCents: 39000,
   },
@@ -99,6 +110,8 @@ export const PLANS: Record<PlanSlug, PlanLimits> = {
     customDomains: Number.POSITIVE_INFINITY,
     teamMembers: 3,
     watermarkAllowed: true,
+    customerAccounts: true,
+    customerOrgs: true,
     priceMonthlyCents: 8900,
     priceYearlyCents: 89000,
   },

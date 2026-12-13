@@ -47,6 +47,8 @@ import { registerCollectionRoutes } from "./routes/collections.js";
 import { registerFolderRoutes } from "./routes/folders.js";
 import { registerLandingPageRoutes } from "./routes/landing-pages.js";
 import { registerLandingPagePublicRoutes } from "./routes/landing-pages-public.js";
+import { registerCustomerRoutes } from "./routes/customers.js";
+import { registerCustomerPortalRoutes } from "./routes/customer-portal.js";
 import { registerUploadLinkRoutes } from "./routes/upload-links.js";
 import { registerDuplicateRoutes } from "./routes/duplicates.js";
 import { registerTenantExportRoutes } from "./routes/exports.js";
@@ -229,6 +231,10 @@ async function buildServer() {
       await registerLandingPageRoutes(api);
       // ... and public side (no login): /p, /p/:slug, unlock, covers.
       await registerLandingPagePublicRoutes(api);
+      // Customer accounts (#100): studio side (owner/admin) and the portal
+      // /c/* with magic-link login (no studio login, tenant from the host).
+      await registerCustomerRoutes(api);
+      await registerCustomerPortalRoutes(api);
       await registerUploadLinkRoutes(api);
       await registerDuplicateRoutes(api);
       await registerTenantExportRoutes(api);
