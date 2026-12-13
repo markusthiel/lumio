@@ -2089,6 +2089,16 @@ export const it: LocaleDict = {
     actBrandingDelete: "Branding eliminato",
     actBrandingDefault: "Branding impostato come predefinito",
     actFolderDelete: "Cartella eliminata",
+    actCustomersOn: "Account clienti attivati",
+    actCustomersOff: "Account clienti disattivati",
+    actCustomerCreate: "Cliente aggiunto",
+    actCustomerInvite: "Cliente invitato",
+    actCustomerDelete: "Cliente eliminato",
+    actCustomerLogin: "Accesso cliente",
+    actCustomerLoginFailed: "Link cliente non valido",
+    actCustomerGrantAdd: "Accesso cliente aggiunto",
+    actCustomerGrantRemove: "Accesso cliente rimosso",
+    actCustomerOrgCreate: "Azienda aggiunta",
   },
 
   avv: {

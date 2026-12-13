@@ -16,7 +16,7 @@
  */
 
 /** Aktuelle Vertragsversion. Bei materiellen Aenderungen erhoehen. */
-export const DPA_VERSION = "1.2";
+export const DPA_VERSION = "1.3";
 
 /** Angaben zum Auftragsverarbeiter (Lumio). Bei Bedarf hier pflegen. */
 export const PROCESSOR = {
@@ -246,6 +246,7 @@ export function renderDpaHtml(
     <tr><th>Datenart</th><th>Beispiele</th></tr>
     <tr><td>Inhaltsdaten</td><td>Foto-/Videodateien inkl. Abbildungen identifizierbarer Personen und zugehörige Metadaten.</td></tr>
     <tr><td>Stamm-/Kontaktdaten</td><td>Namen, E-Mail-Adressen (Galerie-Einladung und -Zugang).</td></tr>
+    <tr><td>Kundenkonten</td><td>Name, E-Mail-Adresse und Firma der Endkunden, die der Verantwortliche im Kundenportal anlegt; Zeitpunkt der letzten Anmeldung; Anmeldesitzungen (IP-Adresse, Browserangaben) bis zu ihrem Ablauf.</td></tr>
     <tr><td>Nutzungs-/Interaktionsdaten</td><td>Bildauswahl, Favoriten, Kommentare, Annotationen, Downloads.</td></tr>
     <tr><td>Zugriffs-/Protokolldaten</td><td>IP-Adressen, Zeitstempel, Geräte-/Browserangaben, Audit-Log.</td></tr>
   </table>
@@ -255,7 +256,7 @@ export function renderDpaHtml(
   <h3>Vertraulichkeit</h3>
   <ul>
     <li>Zutrittskontrolle: Betrieb in Rechenzentren mit kontrolliertem Zutritt (Hetzner Online GmbH, Deutschland; ISO\u00a027001-zertifiziert).</li>
-    <li>Zugangskontrolle: sicher gehashte Passwörter (Argon2); signierte URLs mit begrenzter Gültigkeit; optionaler Passwortschutz je Galerie.</li>
+    <li>Zugangskontrolle: sicher gehashte Passwörter (Argon2); signierte URLs mit begrenzter Gültigkeit; optionaler Passwortschutz je Galerie; Anmeldung von Endkunden im Kundenportal per einmal gültigem, zeitlich begrenztem E-Mail-Link, gespeichert werden nur Hashwerte der Links und Sitzungen.</li>
     <li>Zugriffskontrolle: rollenbasierte Berechtigungen; strikte mandantenbezogene Datentrennung (Multi-Tenant-Isolation).</li>
   </ul>
   <h3>Integrität</h3>

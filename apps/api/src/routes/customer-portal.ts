@@ -164,6 +164,20 @@ export async function registerCustomerPortalRoutes(app: FastifyInstance) {
             req.log.warn({ err }, "customer login link failed");
           }
         })();
+      } else {
+        // For the security overview: someone asks for links for addresses
+        // that are not (active) customers. The address itself is not kept,
+        // it may belong to anybody. Logged in the background like the mail,
+        // so the response time is the same either way.
+        const ip = req.ip;
+        const tenantId = req.tenantId;
+        void logEvent({
+          tenantId,
+          actorType: "system",
+          action: "customer.login_unknown",
+          ipAddress: ip,
+          payload: { reason: customer ? "disabled" : "unknown_email" },
+        }).catch(() => {});
       }
       return { ok: true };
     }
@@ -187,6 +201,7 @@ export async function registerCustomerPortalRoutes(app: FastifyInstance) {
           actorType: "system",
           action: "customer.login_failed",
           ipAddress: req.ip,
+          payload: { reason: "link_invalid" },
         });
         return reply.status(400).send({ error: "link_invalid" });
       }

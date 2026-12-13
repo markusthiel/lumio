@@ -29,6 +29,15 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Added
+- **Documentation for customer accounts** (#100) in English, German and Italian: [docs/CUSTOMERS.md](docs/CUSTOMERS.md) covers switching it on, customers and companies, assigning galleries, folders and pages, what customers see, sign-in and security, plans, and the API with a scripting example.
+- **Customer sign-ins in the audit log and the security overview.** The studio's audit log now labels customer actions (sign-in, invalid link, customer added, invited, deleted, access added or removed). In SaaS mode the super admin's security overview counts used or expired sign-in links, links asked for unknown or disabled addresses (the address itself is not stored) and throttled link requests.
+- The GitHub smoke test now runs the customer path end to end: invite, redeem the link, open the gallery from the portal, link works only once, signing out closes the gallery.
+
+### Changed
+- **Data processing agreement 1.3 (SaaS).** Annex 1 lists customer accounts as a data type, annex 2 the sign-in by one-time email link. Studios are asked to confirm the new version in the studio.
+- docs/FOLDERS.md no longer says customers never see folders; it points to customer accounts.
+
 ## [0.108.0] - 2026-12-13
 
 A pull is enough. The database migration (new columns on the customer grants table) runs automatically on start; no configuration change. Only the main server is affected (API and frontend).

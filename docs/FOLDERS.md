@@ -2,7 +2,7 @@
 
 # Folders
 
-Folders put a tree on top of your galleries, for example *customer › country › city*. They are purely for the studio: customers never see them, and gallery links stay the same.
+Folders put a tree on top of your galleries, for example *customer › country › city*. They are for the studio: customers don't see them, and gallery links stay the same. The exception is a folder you assign to a customer account, see [CUSTOMERS.md](CUSTOMERS.md).
 
 ## How folders work
 

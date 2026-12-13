@@ -2079,6 +2079,16 @@ export const fr = {
     actBrandingDelete: "Marque supprimée",
     actBrandingDefault: "Image de marque définie par défaut",
     actFolderDelete: "Dossier supprimé",
+    actCustomersOn: "Comptes clients activés",
+    actCustomersOff: "Comptes clients désactivés",
+    actCustomerCreate: "Client ajouté",
+    actCustomerInvite: "Client invité",
+    actCustomerDelete: "Client supprimé",
+    actCustomerLogin: "Connexion client",
+    actCustomerLoginFailed: "Lien client invalide",
+    actCustomerGrantAdd: "Accès client ajouté",
+    actCustomerGrantRemove: "Accès client retiré",
+    actCustomerOrgCreate: "Entreprise ajoutée",
   },
 
   avv: {

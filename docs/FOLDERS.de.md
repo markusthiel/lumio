@@ -2,7 +2,7 @@
 
 # Ordner
 
-Ordner legen einen Baum über deine Galerien, zum Beispiel *Kunde › Land › Stadt*. Sie sind rein für das Studio da: Kunden sehen sie nie, und Galerie-Links bleiben gleich.
+Ordner legen einen Baum über deine Galerien, zum Beispiel *Kunde › Land › Stadt*. Sie sind für das Studio da: Kunden sehen sie nicht, und Galerie-Links bleiben gleich. Ausnahme ist ein Ordner, den du einem Kundenkonto zuordnest, siehe [CUSTOMERS.de.md](CUSTOMERS.de.md).
 
 ## So funktionieren Ordner
 

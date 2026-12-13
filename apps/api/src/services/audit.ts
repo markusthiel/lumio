@@ -56,6 +56,11 @@ export interface AuditLogInput {
  *   share.unlock                — Kunde hat sich an einem Share-Token erfolgreich angemeldet
  *   selection.finalize
  *   branding.update
+ *   customer.login              — Kunde hat sich im Portal angemeldet (#100)
+ *   customer.login_failed       — Anmelde-Link benutzt/abgelaufen
+ *   customer.login_unknown      — Link für unbekannte/deaktivierte Adresse angefragt
+ *   customer.login_link_throttled — zu viele Links für einen Kunden
+ *   customer.* / customer_org.* — Kunden/Firmen angelegt, geändert, gelöscht, Freigaben
  *
  * Neue Aktionen einfach hinzufügen — das Schema verträgt freien Text.
  */

@@ -2,7 +2,7 @@
 
 # Cartelle
 
-Le cartelle mettono un albero sopra le tue gallerie, ad esempio *cliente › paese › città*. Servono solo allo studio: i clienti non le vedono mai e i link delle gallerie restano gli stessi.
+Le cartelle mettono un albero sopra le tue gallerie, ad esempio *cliente › paese › città*. Servono allo studio: i clienti non le vedono e i link delle gallerie restano gli stessi. Fa eccezione una cartella che assegni a un account cliente, vedi [CUSTOMERS.it.md](CUSTOMERS.it.md).
 
 ## Come funzionano le cartelle
 

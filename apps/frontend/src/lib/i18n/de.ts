@@ -2093,6 +2093,16 @@ export const de: LocaleDict = {
     actBrandingDelete: "Branding gelöscht",
     actBrandingDefault: "Branding als Standard",
     actFolderDelete: "Ordner gelöscht",
+    actCustomersOn: "Kundenkonten eingeschaltet",
+    actCustomersOff: "Kundenkonten ausgeschaltet",
+    actCustomerCreate: "Kunde angelegt",
+    actCustomerInvite: "Kunde eingeladen",
+    actCustomerDelete: "Kunde gelöscht",
+    actCustomerLogin: "Kunde angemeldet",
+    actCustomerLoginFailed: "Kunden-Link ungültig",
+    actCustomerGrantAdd: "Kunden-Freigabe hinzugefügt",
+    actCustomerGrantRemove: "Kunden-Freigabe entfernt",
+    actCustomerOrgCreate: "Firma angelegt",
   },
 
   avv: {

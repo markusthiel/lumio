@@ -34,6 +34,16 @@ const ACTION_LABELS: Record<string, string> = {
   "branding.delete": "audit.actBrandingDelete",
   "branding.set_default": "audit.actBrandingDefault",
   "folder.delete": "audit.actFolderDelete",
+  "customers.enabled": "audit.actCustomersOn",
+  "customers.disabled": "audit.actCustomersOff",
+  "customer.created": "audit.actCustomerCreate",
+  "customer.invited": "audit.actCustomerInvite",
+  "customer.deleted": "audit.actCustomerDelete",
+  "customer.login": "audit.actCustomerLogin",
+  "customer.login_failed": "audit.actCustomerLoginFailed",
+  "customer.grant_added": "audit.actCustomerGrantAdd",
+  "customer.grant_removed": "audit.actCustomerGrantRemove",
+  "customer_org.created": "audit.actCustomerOrgCreate",
 };
 
 const ACTION_OPTIONS = Object.keys(ACTION_LABELS);

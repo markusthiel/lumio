@@ -155,6 +155,69 @@ jobs:
           cat /tmp/put.out; echo
           [ "$code" = "200" ] || { echo "::error::PUT auf presigned URL: HTTP $code (Signatur/Checksum-Problem?)"; exit 1; }
 
+      - name: Kundenportal (#100) — Einladung, Magic Link, Galerie
+        run: |
+          set -e
+          A=http://localhost/api/v1
+          J='Content-Type: application/json'
+          GID="$(cat /tmp/gallery_id)"
+          fail() { echo "::error::Kundenportal: $1"; exit 1; }
+
+          # Kundenkonten einschalten, Galerie live und nur über Freigabe.
+          code=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/cookies.txt -X PATCH \
+            $A/customers/settings -H "$J" -d '{"enabled":true}')
+          [ "$code" = "200" ] || fail "Schalter: HTTP $code"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/cookies.txt -X PATCH \
+            $A/galleries/$GID -H "$J" -d '{"status":"live","publicAccess":false}')
+          [ "$code" = "200" ] || fail "Galerie live schalten: HTTP $code"
+          SLUG="$(python3 -c 'import json;print(json.load(open("/tmp/gallery.json"))["gallery"]["slug"])')"
+
+          # Kunde anlegen und einladen. Ohne SMTP (Quick Start) kommt der
+          # Link zum Weitergeben zurück.
+          curl -s -o /tmp/cust.json -b /tmp/cookies.txt -X POST $A/customers -H "$J" \
+            -d '{"email":"kunde@example.com","name":"Smoke Kunde","invite":true}'
+          cat /tmp/cust.json; echo
+          CID="$(python3 -c 'import json;print(json.load(open("/tmp/cust.json"))["customer"]["id"])')"
+          TOKEN="$(python3 -c 'import json;print(json.load(open("/tmp/cust.json"))["invite"]["url"].split("#",1)[1])')" \
+            || fail "kein Einladungslink in der Antwort"
+
+          # Galerie zuordnen (neuer Zugang für den Kunden).
+          code=$(curl -s -o /tmp/grant.json -w '%{http_code}' -b /tmp/cookies.txt -X POST \
+            $A/customer-grants -H "$J" -d "{\"customerId\":\"$CID\",\"galleryId\":\"$GID\"}")
+          [ "$code" = "201" ] || { cat /tmp/grant.json; fail "Zuordnung: HTTP $code"; }
+
+          # Ohne Anmeldung bleibt die Galerie zu.
+          code=$(curl -s -o /dev/null -w '%{http_code}' $A/g/$SLUG/files)
+          [ "$code" = "401" ] || fail "Galerie ohne Anmeldung offen (HTTP $code)"
+
+          # Link einlösen: Kunden-Cookie muss über plain HTTP ankommen.
+          code=$(curl -s -o /dev/null -w '%{http_code}' -c /tmp/cust.txt -X POST \
+            $A/c/auth -H "$J" -d "{\"token\":\"$TOKEN\"}")
+          [ "$code" = "200" ] || fail "Link einlösen: HTTP $code"
+          grep -q lumio_customer /tmp/cust.txt || fail "kein Kunden-Cookie"
+
+          # Portal listet die Galerie, und sie öffnet ohne Link/Passwort.
+          curl -s -b /tmp/cust.txt $A/c/me | python3 -c "
+          import json,sys; d=json.load(sys.stdin)
+          assert [g['slug'] for g in d['galleries']]==['$SLUG'], d['galleries']"
+          curl -s -b /tmp/cust.txt -c /tmp/cust.txt $A/g/$SLUG | python3 -c "
+          import json,sys; g=json.load(sys.stdin)['gallery']
+          assert g['unlocked'] and g['viaCustomer'], g"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/cust.txt $A/g/$SLUG/files)
+          [ "$code" = "200" ] || fail "Galerie nach Anmeldung: HTTP $code"
+
+          # Der Link gilt nur einmal.
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST $A/c/auth -H "$J" \
+            -d "{\"token\":\"$TOKEN\"}")
+          [ "$code" = "400" ] || fail "Link zweimal einlösbar (HTTP $code)"
+
+          # Abmelden schließt auch die Galerie.
+          curl -s -o /dev/null -b /tmp/cust.txt -X POST $A/c/logout
+          grep -v lumio_customer /tmp/cust.txt > /tmp/cust_out.txt
+          code=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/cust_out.txt $A/g/$SLUG/files)
+          [ "$code" = "401" ] || fail "Galerie nach Abmelden offen (HTTP $code)"
+          echo "Kundenportal OK"
+
       - name: Container-Logs bei Fehler
         if: failure()
         run: |

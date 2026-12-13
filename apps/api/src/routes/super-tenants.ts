@@ -2009,7 +2009,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
   // -------------------------------------------------------------------------
   // GET /super/security — Abuse-/Security-Signale aus dem Audit-Log
   // -------------------------------------------------------------------------
-  // Fehlgeschlagene Logins (Tenant + Super + TOTP + WebAuthn) und
+  // Fehlgeschlagene Logins (Tenant + Super + TOTP + WebAuthn + Kundenportal) und
   // fehlgeschlagene Galerie-Entsperrungen (Brute-Force-Indikator). Read-only.
   app.get("/super/security", async (req) => {
     req.requireSuperAdmin();
@@ -2019,6 +2019,11 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       "auth.webauthn.login.failed",
       "super.login.failed",
       "super.login.totp.failed",
+      // Customer portal (#100): used or expired sign-in links, links asked
+      // for unknown or disabled addresses, too many links for one customer.
+      "customer.login_failed",
+      "customer.login_unknown",
+      "customer.login_link_throttled",
     ];
     const FAILED_UNLOCK = "share.unlock.failed";
     const now = Date.now();

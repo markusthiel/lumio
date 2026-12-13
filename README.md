@@ -219,6 +219,7 @@ All optional. The Quick Start above is enough for a single studio.
 | Multiple studios on one instance | [docs/MULTI_TENANT.md](docs/MULTI_TENANT.md) |
 | Public portfolio or one page per client | [docs/LANDING_PAGES.md](docs/LANDING_PAGES.md) |
 | Folders for many galleries, scripting via API | [docs/FOLDERS.md](docs/FOLDERS.md) |
+| Customer accounts: sign-in for customers, companies, assigned folders | [docs/CUSTOMERS.md](docs/CUSTOMERS.md) |
 | SaaS mode with Stripe billing | [docs/SAAS_MODE.md](docs/SAAS_MODE.md) |
 | GPU acceleration (NVENC + AI tags) | [docs/GPU.md](docs/GPU.md) |
 | AI auto-tagging (CLIP) | [docs/ML.md](docs/ML.md) |

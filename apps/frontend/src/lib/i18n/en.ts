@@ -2079,6 +2079,16 @@ export const en = {
     actBrandingDelete: "Branding deleted",
     actBrandingDefault: "Branding set as default",
     actFolderDelete: "Folder deleted",
+    actCustomersOn: "Customer accounts switched on",
+    actCustomersOff: "Customer accounts switched off",
+    actCustomerCreate: "Customer added",
+    actCustomerInvite: "Customer invited",
+    actCustomerDelete: "Customer deleted",
+    actCustomerLogin: "Customer signed in",
+    actCustomerLoginFailed: "Customer link invalid",
+    actCustomerGrantAdd: "Customer access added",
+    actCustomerGrantRemove: "Customer access removed",
+    actCustomerOrgCreate: "Company added",
   },
 
   avv: {

@@ -2081,6 +2081,16 @@ export const fi = {
     actBrandingDelete: "Ilme poistettu",
     actBrandingDefault: "Ilme asetettu oletukseksi",
     actFolderDelete: "Kansio poistettu",
+    actCustomersOn: "Asiakastilit otettu käyttöön",
+    actCustomersOff: "Asiakastilit poistettu käytöstä",
+    actCustomerCreate: "Asiakas lisätty",
+    actCustomerInvite: "Asiakas kutsuttu",
+    actCustomerDelete: "Asiakas poistettu",
+    actCustomerLogin: "Asiakas kirjautui",
+    actCustomerLoginFailed: "Asiakaslinkki virheellinen",
+    actCustomerGrantAdd: "Asiakkaan pääsy lisätty",
+    actCustomerGrantRemove: "Asiakkaan pääsy poistettu",
+    actCustomerOrgCreate: "Yritys lisätty",
   },
 
   avv: {
