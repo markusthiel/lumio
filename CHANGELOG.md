@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [0.107.0] - 2026-12-13
+
+A pull is enough. No database migration, no configuration change. Only the main server is affected (API and frontend).
+
 ### Added
 - **Customer accounts, part 2: galleries** (#100). A gallery share (personal access) can now be assigned to a customer or a company. In the portal the customer sees a card per gallery with cover, date, photo count and the state of the selection ("Selection open", "12 of 48 selected", "Finished"). Opening it needs no link and no password: the gallery opens with the selection of the assigned share. A share assigned to a company gives all its contacts one common selection; a contact with a share of their own uses that one instead.
 - **Assigning from both sides.** On the customers page, "Assign" now has a Galleries tab: pick a gallery, then an existing share or "New share for …", which creates a share named after the customer or company with the usual default rights. In the gallery's Share tab, every share has a "Customers" row; customers whose email address is on the share are suggested first. Members can assign customers to the galleries they have access to.
