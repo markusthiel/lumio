@@ -29,6 +29,11 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Security
+- **Self-service sign-up rejects disposable email addresses.** Studios registered with throwaway inboxes (e.g. `terminatormail.com`, `mailinator.com`) are refused with a clear message. The built-in list comes from the community project disposable-email-domains (CC0) and can be refreshed with `node apps/api/scripts/update-disposable-domains.mjs`. New optional setting `SIGNUP_BLOCKED_EMAIL_DOMAINS` (comma-separated) adds your own domains. Only relevant when billing is on; self-hosters without billing see no change.
+- **No invitation emails from trials without a payment method.** As long as a self-service studio hasn't completed checkout (trial without card), gallery invitations and team invitations are no longer emailed; the studio sees a hint to set up its plan and can copy and share the link itself. Studios with a card on file, comped studios and installations without billing are not affected.
+- **Rate limit for re-sending gallery invitations**: at most 10 sends per 10 minutes.
+
 ## [0.101.1] - 2026-12-11
 
 A pull is enough. No database migration, no configuration change. Only the main server is affected (frontend).

@@ -38,6 +38,10 @@ import crypto from "node:crypto";
 import { prisma } from "../db.js";
 import { hashPassword } from "../services/auth.js";
 import { createSetupToken, buildSetupUrl } from "../services/setupToken.js";
+import {
+  canSendExternalMail,
+  CHECKOUT_REQUIRED_ERROR,
+} from "../services/outbound-mail-gate.js";
 import { sendMail, tmplOwnerSetup } from "../services/mail.js";
 import { logEvent } from "../services/audit.js";
 import { userMailLocale } from "../services/mail-i18n.js";
@@ -153,6 +157,12 @@ export async function registerTeamRoutes(app: FastifyInstance) {
       });
     }
 
+    // Kartenlose Trial: keine Mails an fremde Adressen (siehe
+    // services/outbound-mail-gate.ts).
+    if (!(await canSendExternalMail(tenant.id))) {
+      return reply.status(403).send(CHECKOUT_REQUIRED_ERROR);
+    }
+
     // E-Mail-Kollision pro Tenant prüfen.
     const existing = await prisma.user.findUnique({
       where: {
@@ -261,6 +271,9 @@ export async function registerTeamRoutes(app: FastifyInstance) {
           error: "not_invited",
           message: "Resend ist nur für User im Status 'eingeladen' möglich.",
         });
+      }
+      if (!(await canSendExternalMail(req.tenantId))) {
+        return reply.status(403).send(CHECKOUT_REQUIRED_ERROR);
       }
       const tenant = await prisma.tenant.findUnique({
         where: { id: req.tenantId },

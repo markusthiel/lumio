@@ -60,6 +60,8 @@ export const en = {
 
 
   apiError: {
+    checkoutRequired:
+      "You can send invitation emails once your subscription is set up with a payment method (Account → Plan & Storage). Until then, copy the link and share it yourself.",
     folderNotFound: "The folder was not found.",
     folderLimit: "There are already too many folders.",
     folderNameTaken: "A folder with this name already exists here.",

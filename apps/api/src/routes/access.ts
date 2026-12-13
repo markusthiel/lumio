@@ -21,6 +21,10 @@ import { generateAccessToken } from "../services/ids.js";
 import { hashPassword } from "../services/auth.js";
 import { logEvent } from "../services/audit.js";
 import { sendGalleryInvitation } from "../services/notifier.js";
+import {
+  canSendExternalMail,
+  CHECKOUT_REQUIRED_ERROR,
+} from "../services/outbound-mail-gate.js";
 
 /** Empfaenger-Liste: max 10 Adressen pro Access, jede valid + lowercase
  *  + getrimmt + unique. Doppelte werden silently dedupliziert. */
@@ -143,6 +147,17 @@ export async function registerAccessRoutes(app: FastifyInstance) {
       if (!gallery) return reply.status(404).send({ error: "not_found" });
 
       const body = createAccessSchema.parse(req.body);
+
+      // Einladung gewuenscht, aber kartenlose Trial: VOR dem Anlegen
+      // abweisen, damit kein halber Zustand entsteht (Link da, Mail nicht).
+      if (
+        body.sendInvitation &&
+        body.emails.length > 0 &&
+        !(await canSendExternalMail(req.tenantId))
+      ) {
+        return reply.status(403).send(CHECKOUT_REQUIRED_ERROR);
+      }
+
       const access = await prisma.galleryAccess.create({
         data: {
           galleryId: gallery.id,
@@ -313,10 +328,21 @@ export async function registerAccessRoutes(app: FastifyInstance) {
   // -------------------------------------------------------------------------
   app.post<{ Params: { id: string; accessId: string } }>(
     "/galleries/:id/access/:accessId/invite",
+    {
+      // Jeder Aufruf verschickt Mails an bis zu 10 Adressen. Normaler
+      // Gebrauch ist "einmal nachschicken", kein Dauerfeuer.
+      config: {
+        rateLimit: { max: 10, timeWindow: "10 minutes" },
+      },
+    },
     async (req, reply) => {
       const s = req.requireAuth();
       const gallery = await loadOwnedGallery(req, req.params.id);
       if (!gallery) return reply.status(404).send({ error: "not_found" });
+
+      if (!(await canSendExternalMail(req.tenantId))) {
+        return reply.status(403).send(CHECKOUT_REQUIRED_ERROR);
+      }
 
       const access = await prisma.galleryAccess.findFirst({
         where: { id: req.params.accessId, galleryId: gallery.id },

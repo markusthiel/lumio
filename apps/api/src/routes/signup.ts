@@ -30,6 +30,7 @@ import { hashPassword, createSession } from "../services/auth.js";
 import { SESSION_COOKIE } from "../plugins/auth.js";
 import { getStripe, isStripeEnabled } from "../services/stripe-client.js";
 import { verifyTurnstile } from "../services/turnstile.js";
+import { isDisposableEmail } from "../services/disposable-email.js";
 import { sendWelcomeMail } from "../services/notifier.js";
 import { notifySuperAdminsNewTenant } from "../services/notifier.js";
 import {
@@ -156,6 +157,23 @@ export async function registerSignupRoutes(app: FastifyInstance) {
       });
     }
     const body = parsed.data;
+
+    // Wegwerf-Adressen ablehnen. Solche Signups werden praktisch nie zu
+    // zahlenden Kunden, eignen sich aber gut, um ueber Galerie-
+    // Einladungen Mails an fremde Adressen zu verschicken.
+    if (isDisposableEmail(body.email)) {
+      app.log.info(
+        { domain: body.email.split("@")[1], ip: req.ip },
+        "signup.disposable_email_rejected"
+      );
+      return reply.status(400).send({
+        error: "disposable_email",
+        field: "email",
+        message:
+          "Wegwerf-Adressen können wir für ein Studio leider nicht annehmen. " +
+          "Bitte nutze deine normale E-Mail-Adresse.",
+      });
+    }
 
     // CAPTCHA prüfen (nur aktiv, wenn TURNSTILE_SECRET_KEY gesetzt ist).
     const captchaOk = await verifyTurnstile(body.turnstileToken, req.ip);

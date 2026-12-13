@@ -191,6 +191,10 @@ const envSchema = z.object({
   // (Self-Hoster/Single-Mode brauchen das nicht). Der zugehörige Site-Key
   // lebt im Frontend/Marketing-Site-Env (PUBLIC_TURNSTILE_SITE_KEY).
   TURNSTILE_SECRET_KEY: z.string().optional(),
+  /** Zusaetzlich gesperrte E-Mail-Domains beim Self-Service-Signup,
+   * komma-separiert (z.B. "example-trash.com,other.io"). Ergaenzt die
+   * eingebaute Wegwerf-Liste. Leer = nur eingebaute Liste. */
+  SIGNUP_BLOCKED_EMAIL_DOMAINS: z.string().optional(),
   /** Publishable key — wird ans Frontend gegeben für Checkout-Forms.
    * Frontend braucht den, weil Stripe-Elements im Browser laufen.
    * Beginnt mit pk_test_ oder pk_live_. */

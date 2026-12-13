@@ -60,6 +60,8 @@ export const fi = {
 
 
   apiError: {
+    checkoutRequired:
+      "Voit lähettää kutsusähköposteja, kun tilauksesi on otettu käyttöön maksutavan kanssa (Tili → Paketti ja tallennustila). Siihen asti voit kopioida linkin ja jakaa sen itse.",
     folderNotFound: "Kansiota ei löytynyt.",
     folderLimit: "Kansioita on jo liikaa.",
     folderNameTaken: "Tässä on jo samanniminen kansio.",

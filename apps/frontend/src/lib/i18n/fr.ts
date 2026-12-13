@@ -60,6 +60,8 @@ export const fr = {
 
 
   apiError: {
+    checkoutRequired:
+      "Vous pourrez envoyer des e-mails d'invitation dès que votre abonnement sera configuré avec un moyen de paiement (Compte → Planification et stockage). D'ici là, copiez le lien et partagez-le vous-même.",
     folderNotFound: "Le dossier est introuvable.",
     folderLimit: "Il y a déjà trop de dossiers.",
     folderNameTaken: "Un dossier portant ce nom existe déjà ici.",
