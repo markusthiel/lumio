@@ -114,6 +114,42 @@
   --brand-primary:     24 24 27;
 }
 
+/* === Leeren-Kreuz in Suchfeldern ===
+ * Statt des blauen Browser-Standards ein schlichtes × in der Textfarbe
+ * des Feldes — passt in Studio, Kundengalerie und auf Seiten. */
+input[type="search"]::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-left: 6px;
+  cursor: pointer;
+  background-color: currentColor;
+  opacity: 0.55;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 4l8 8M12 4l-8 8' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 4l8 8M12 4l-8 8' stroke='black' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+input[type="search"]::-webkit-search-cancel-button:hover {
+  opacity: 0.9;
+}
+
+/* === Dunkle Tokens für einen Ausschnitt erzwingen ===
+ * Für Bedienelemente, die immer über einem schwarzen Bild-Hintergrund
+ * liegen (Studio-Einzelansicht), auch wenn das Studio hell eingestellt
+ * ist — sonst stünde dunkler Text auf dunklem Grund. Werte wie :root. */
+.lumio-force-dark {
+  --surface-canvas:    14 14 16;
+  --surface-sunken:    8 8 10;
+  --surface-raised:    22 22 26;
+  --surface-overlay:   30 30 35;
+  --ink-primary:       242 242 244;
+  --ink-secondary:     176 176 184;
+  --ink-tertiary:      150 150 158;
+  --ink-inverted:      14 14 16;
+  --line-subtle:       58 58 66;
+  --line-strong:       88 88 98;
+}
+
 /* === Motion-Stufen, gesteuert vom <html data-motion="..."> === */
 
 /* "off": komplett aus. */

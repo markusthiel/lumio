@@ -29,6 +29,16 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Added
+- **Studio: manage tags in the large view** (#88). A tag bar under the image lets you assign and remove tags image by image, without going back to the grid.
+- **Create tags while assigning, with suggestions** (#88, #98). The tag picker now has a search field. While you type, Lumio suggests existing tags, even with different capitalisation, accents, hyphens or a typo ("luftbidl" finds "Luftbild"). "Create …" only appears when no existing tag matches, so typos don't turn into new tags. Arrow keys and Enter work in the list.
+- **Tags on upload** (#98). Below the drop zone there's a "Tags for new uploads" field. Every file you upload from then on gets these tags, and they stay set for further uploads until you remove them. Names that don't exist yet are marked "new" and are created when the upload starts. The tags are attached on the server as soon as the files are created, so they stay even if the browser is closed during the upload. API: `POST /uploads/init` accepts an optional `tagIds` array.
+- **Studio: filter by filename** (#90). A search field above the grid filters by filename: plain text, several words (all must match), wildcards like `*_air_*`, or a regular expression between slashes like `/^4711.*_air/`. It shows how many files match, and "Select all" and Ctrl/Cmd+A only pick the files shown.
+- **Pages: search galleries** (#94). Pages with eight or more galleries get a search field that filters by title and, where it's shown, the description.
+
+### Fixed
+- Studio large view: the Select button sat on top of the zoom controls. Both are now in one bar at the top right.
+
 ## [0.103.0] - 2026-12-13
 
 A pull is enough. No database migration, no configuration change. Only the main server is affected (frontend).

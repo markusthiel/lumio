@@ -33,6 +33,9 @@ export interface UploadOptions {
    *  konkurrieren um die schmale Uplink-Connection und reduzieren
    *  den Gesamt-Durchsatz). Default false. */
   slowConnection?: boolean;
+  /** Tags, die allen Dateien dieses Uploads direkt zugewiesen werden
+   *  (#98). Nur Studio-Uploads. */
+  tagIds?: string[];
 }
 
 // Anzahl paralleler Uploads, getrennt nach Lanes: Bilder/kleine Dateien
@@ -119,7 +122,8 @@ export async function uploadFiles(
             filename: f.name,
             sizeBytes: f.size,
             mimeType: f.type || "application/octet-stream",
-          }))
+          })),
+          options?.tagIds
         );
         for (let i = 0; i < initResp.uploads.length; i++) {
           const init = initResp.uploads[i];

@@ -1825,11 +1825,16 @@ export const api = {
   // Uploads
   initUpload: (
     galleryId: string,
-    files: Array<{ filename: string; sizeBytes: number; mimeType: string }>
+    files: Array<{ filename: string; sizeBytes: number; mimeType: string }>,
+    tagIds?: string[]
   ) =>
     request<{ galleryId: string; uploads: UploadInit[] }>("/uploads/init", {
       method: "POST",
-      body: JSON.stringify({ galleryId, files }),
+      body: JSON.stringify({
+        galleryId,
+        files,
+        ...(tagIds && tagIds.length > 0 ? { tagIds } : {}),
+      }),
     }),
 
   completeUpload: (input: {

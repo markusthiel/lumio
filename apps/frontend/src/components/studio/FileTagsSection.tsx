@@ -53,6 +53,7 @@ export function FileTagsSection({ fileId }: { fileId: string }) {
       <div className="px-4 pb-3">
         <TagPicker
           current={tags}
+          allowCreate
           onAssign={async (tagId) => {
             await api.assignTagToFile(fileId, tagId);
             await load();

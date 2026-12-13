@@ -10,7 +10,7 @@
  * expiry, ...). What a card shows is decided by the API; this component only
  * draws what it is given.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 
 import {
@@ -40,6 +40,12 @@ interface Props {
 export function PublicPageView({ slug, initial }: Props) {
   const t = useT();
   const [data, setData] = useState<PublicLandingPage | null>(initial ?? null);
+  // Galerie-Suche (#94) — erst ab SEARCH_MIN Galerien eingeblendet.
+  const [query, setQuery] = useState("");
+  const shownCards = useMemo(
+    () => filterCards(data?.galleries ?? [], query),
+    [data, query]
+  );
   const [status, setStatus] = useState<"loading" | "ready" | "notfound" | "unavailable">(
     initial ? "ready" : "loading"
   );
@@ -124,14 +130,94 @@ export function PublicPageView({ slug, initial }: Props) {
               {t("publicPage.empty")}
             </p>
           ) : (
-            <GalleryList
-              cards={galleries}
-              display={page.display ?? DEFAULT_DISPLAY}
-            />
+            <>
+              {galleries.length >= SEARCH_MIN && (
+                <GallerySearch value={query} onChange={setQuery} />
+              )}
+              {shownCards.length === 0 ? (
+                <p
+                  className="text-center text-ui py-16 px-4"
+                  style={{ color: "var(--brand-fg-subtle)" }}
+                >
+                  {t("publicPage.searchEmpty", { query: query.trim() })}
+                </p>
+              ) : (
+                <GalleryList
+                  cards={shownCards}
+                  display={page.display ?? DEFAULT_DISPLAY}
+                />
+              )}
+            </>
           )}
         </>
       )}
     </GalleryShell>
+  );
+}
+
+/** Ab so vielen Galerien zeigt die Seite ein Suchfeld (#94). */
+const SEARCH_MIN = 8;
+
+function normalizeSearch(s: string): string {
+  return s
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+/** Titel (und Beschreibung, wenn sichtbar) enthalten alle Suchwörter. */
+function filterCards(cards: PublicPageCard[], query: string): PublicPageCard[] {
+  const terms = normalizeSearch(query).split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return cards;
+  return cards.filter((c) => {
+    const hay = normalizeSearch(
+      c.title + " " + (c.previewVisible && c.description ? c.description : "")
+    );
+    return terms.every((term) => hay.includes(term));
+  });
+}
+
+function GallerySearch({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  const t = useT();
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 md:px-12 pt-10 sm:pt-14 -mb-4 sm:-mb-6">
+      <div className="relative max-w-md">
+        <svg
+          viewBox="0 0 16 16"
+          className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 pointer-events-none"
+          style={{ color: "var(--brand-fg-subtle)" }}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          aria-hidden="true"
+        >
+          <circle cx="7" cy="7" r="4.5" />
+          <path d="M10.5 10.5L14 14" />
+        </svg>
+        <input
+          type="search"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") onChange("");
+          }}
+          placeholder={t("publicPage.searchPlaceholder")}
+          aria-label={t("publicPage.searchLabel")}
+          className="w-full h-11 pl-10 pr-4 rounded-full border bg-transparent text-ui focus:outline-none transition-colors duration-motion"
+          style={{
+            borderColor: "var(--brand-border)",
+            color: "var(--brand-fg)",
+          }}
+        />
+      </div>
+    </div>
   );
 }
 

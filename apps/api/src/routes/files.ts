@@ -67,6 +67,9 @@ const uploadInitSchema = z.object({
     )
     .min(1)
     .max(MAX_FILES_PER_INIT),
+  // Tags, die allen Dateien dieses Uploads direkt zugewiesen werden
+  // (#98). Optional — ältere Clients schicken nichts.
+  tagIds: z.array(z.string().uuid()).max(50).optional(),
 });
 
 const uploadCompleteSchema = z.object({
@@ -185,6 +188,21 @@ export async function registerFileRoutes(app: FastifyInstance) {
       }
     }
 
+    // Upload-Tags (#98): nur Tags des eigenen Tenants. Unbekannte IDs
+    // lehnen wir ab statt sie still zu ignorieren — sonst fehlen Tags,
+    // ohne dass es jemand merkt.
+    const tagIds = [...new Set(body.tagIds ?? [])];
+    if (tagIds.length > 0) {
+      const found = await prisma.tag.count({
+        where: { id: { in: tagIds }, tenantId: req.tenantId },
+      });
+      if (found !== tagIds.length) {
+        return reply
+          .status(400)
+          .send({ error: "tag_not_found", message: "Unknown tag" });
+      }
+    }
+
     // Per File: Record anlegen + Presigned URL(s) erzeugen
     const uploads = [];
     // Neue Files hinten anhängen, in der Reihenfolge des Init-Calls (#71).
@@ -218,6 +236,13 @@ export async function registerFileRoutes(app: FastifyInstance) {
         where: { id: fileRow.id },
         data: { storageKey: key },
       });
+
+      if (tagIds.length > 0) {
+        await prisma.fileTag.createMany({
+          data: tagIds.map((tagId) => ({ fileId: fileRow.id, tagId })),
+          skipDuplicates: true,
+        });
+      }
 
       // Single vs. Multipart entscheiden
       if (f.sizeBytes <= MULTIPART_THRESHOLD) {

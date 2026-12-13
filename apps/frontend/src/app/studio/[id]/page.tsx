@@ -9,12 +9,14 @@ import {
   type CustomerLabelMode,
   type GalleryDetail,
   type GalleryFile,
+  type Tag,
 } from "@/lib/api";
 import { uploadFiles, type UploadProgress } from "@/lib/upload";
 import { useImageZoom } from "@/lib/useImageZoom";
 import { useShowFilenames } from "@/lib/useShowFilenames";
 import { VideoPlayer } from "@/components/gallery/VideoPlayer";
 import { ERROR_MIN_AGE_MS, usePresignRefresh } from "@/lib/presignRefresh";
+import { parseFilenameFilter } from "@/lib/filenameFilter";
 import { CheckIcon } from "@/components/ui/CheckIcon";
 import { SharePanel } from "@/components/studio/SharePanel";
 import { GalleryHeaderEditor } from "@/components/studio/GalleryHeaderEditor";
@@ -37,6 +39,11 @@ import { StatsPanel } from "@/components/studio/StatsPanel";
 import { GalleryFileTagFilter } from "@/components/studio/GalleryFileTagFilter";
 import { BulkSelectionActions } from "@/components/studio/BulkSelectionActions";
 import { TagPicker } from "@/components/studio/TagPicker";
+import {
+  UploadTagsField,
+  resolveUploadTags,
+  type UploadTagEntry,
+} from "@/components/studio/UploadTagsField";
 import { Button } from "@/components/ui";
 import { useT } from "@/lib/i18n";
 import { useGalleryEvents } from "@/lib/useGalleryEvents";
@@ -110,6 +117,9 @@ export default function GalleryDetailPage() {
   const t = useT();
   const folderData = useFolders();
   const [gallery, setGallery] = useState<GalleryDetail | null>(null);
+  // Tags für die nächsten Uploads (#98) — bleiben stehen, bis man sie
+  // entfernt, damit mehrere Ordner nacheinander dieselben bekommen.
+  const [uploadTags, setUploadTags] = useState<UploadTagEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploads, setUploads] = useState<Record<string, UploadProgress>>({});
   // Counter für Files, die der User gerade rein gezogen hat, aber für die
@@ -242,6 +252,8 @@ export default function GalleryDetailPage() {
   // ausgewaehlten Tags haben). Zustand liegt hier oben damit die Filter-
   // Bar und das File-Grid synchron sind.
   const [tagFilter, setTagFilter] = useState<Set<string>>(new Set());
+  // Dateinamen-Filter (#90): Text, Platzhalter oder /Regex/.
+  const [nameFilter, setNameFilter] = useState("");
   // Kapitel-Filter im Raster (#73): "" = alle, "none" = ohne Kapitel.
   const [chapterFilter, setChapterFilter] = useState<string>("");
 
@@ -823,6 +835,22 @@ export default function GalleryDetailPage() {
   // alle inkl. Duplikate).
   async function startUpload(arr: File[]) {
     if (arr.length === 0) return;
+    // Upload-Tags (#98): neue Namen jetzt anlegen, dann die IDs beim
+    // Init mitschicken — die API hängt sie direkt an die neuen Dateien.
+    let tagIds: string[] = [];
+    if (uploadTags.length > 0) {
+      try {
+        const resolved = await resolveUploadTags(uploadTags);
+        tagIds = resolved.tagIds;
+        setUploadTags(resolved.entries);
+      } catch {
+        setLimitDialog({
+          title: t("studio.uploadTagsFailedTitle"),
+          message: t("studio.uploadTagsFailedMessage"),
+        });
+        return;
+      }
+    }
     // Sofort den Counter erhöhen — das zeigt "X Dateien werden
     // vorbereitet…" SOFORT nach dem Drop, bevor der erste Init-Chunk
     // zurück ist. Bei 1000 Files wäre sonst ~30 s lang gar nichts zu
@@ -844,7 +872,7 @@ export default function GalleryDetailPage() {
             setPendingInitCount((n) => Math.max(0, n - 1));
           }
         },
-        { slowConnection }
+        { slowConnection, tagIds }
       );
     } catch (err) {
       // 402 Payment Required: Plan-Limit erreicht. Wir zeigen einen
@@ -1094,7 +1122,7 @@ export default function GalleryDetailPage() {
       : chapterFilter === "none"
         ? pendingOrAll.filter((f) => !f.sectionId)
         : pendingOrAll.filter((f) => f.sectionId === chapterFilter);
-  const visibleFiles =
+  const tagFiltered =
     tagFilter.size === 0
       ? baseFiles
       : baseFiles.filter((f) => {
@@ -1104,6 +1132,13 @@ export default function GalleryDetailPage() {
           }
           return true;
         });
+  // Dateinamen-Filter zuletzt. Ungültige Regex filtert nicht (das Feld
+  // zeigt den Fehler), damit das Raster nicht plötzlich leer ist.
+  const nameMatcher = parseFilenameFilter(nameFilter);
+  const visibleFiles =
+    nameMatcher.ok && nameMatcher.active
+      ? tagFiltered.filter((f) => nameMatcher.test(f.originalFilename))
+      : tagFiltered;
   visibleIdsRef.current = visibleFiles.map((f) => f.id);
   const selectedPendingCount = pendingFiles.filter((f) =>
     selected.has(f.id)
@@ -1312,8 +1347,11 @@ export default function GalleryDetailPage() {
         {/* Slow-Connection Toggle — eigenständig unter der Drop-Zone,
             damit der Klick darauf nicht den Drop-Zone-Click triggert
             (der File-Picker öffnen würde). */}
-        <div className="flex justify-end -mt-3">
-          <SlowConnectionToggle />
+        <div className="flex items-start justify-between gap-4 flex-wrap -mt-2">
+          <UploadTagsField value={uploadTags} onChange={setUploadTags} />
+          <div className="pt-5">
+            <SlowConnectionToggle />
+          </div>
         </div>
 
         {/* Aktive Uploads */}
@@ -1736,7 +1774,14 @@ export default function GalleryDetailPage() {
                   </button>
                 )}
               </h2>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <FilenameFilterInput
+                  value={nameFilter}
+                  onChange={setNameFilter}
+                  invalid={!nameMatcher.ok}
+                  shown={visibleFiles.length}
+                  total={tagFiltered.length}
+                />
                 {selectionMode ? (
                   <>
                     <Button
@@ -2112,6 +2157,18 @@ export default function GalleryDetailPage() {
           onImageError={() => void refreshUrls(ERROR_MIN_AGE_MS)}
           selected={selected}
           onToggleSelect={toggleSelected}
+          onFileTagsChange={(fileId, tags) =>
+            setGallery((g) =>
+              g
+                ? {
+                    ...g,
+                    files: g.files.map((f) =>
+                      f.id === fileId ? { ...f, tags } : f
+                    ),
+                  }
+                : g
+            )
+          }
         />
       )}
 
@@ -2597,6 +2654,7 @@ function Lightbox({
   onImageError,
   selected,
   onToggleSelect,
+  onFileTagsChange,
 }: {
   files: GalleryFile[];
   currentId: string;
@@ -2604,6 +2662,8 @@ function Lightbox({
    *  damit man beim Sichten Bild für Bild auswählen kann. */
   selected: Set<string>;
   onToggleSelect: (fileId: string) => void;
+  /** Tags eines Files lokal aktualisieren (nach Zuweisen/Entfernen). */
+  onFileTagsChange: (fileId: string, tags: Tag[]) => void;
   /** Bild lädt nicht (z. B. abgelaufene presigned URL, #95). */
   onImageError?: () => void;
   /** Dateiname unter dem Bild anzeigen? Geraete-Praeferenz des
@@ -2684,33 +2744,6 @@ function Lightbox({
         {i + 1} / {files.length}
       </div>
 
-      {/* Auswählen in der Einzelansicht (#87): derselbe Zustand wie die
-          Checkboxen im Raster. Daneben, wie viele insgesamt ausgewählt
-          sind — die Bulk-Aktionen stehen nach dem Schließen bereit. */}
-      <div className="absolute top-2.5 right-4 z-30 flex items-center gap-3">
-        {selected.size > 0 && (
-          <span className="text-white/60 text-ui-sm tabular-nums">
-            {t("studio.lbSelectedCount", { count: selected.size })}
-          </span>
-        )}
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleSelect(file.id);
-          }}
-          aria-pressed={selected.has(file.id)}
-          title={t("studio.lbSelectTitle")}
-          className={`h-8 px-3 rounded-full border inline-flex items-center gap-2 text-ui-sm transition-colors ${
-            selected.has(file.id)
-              ? "bg-accent border-accent text-accent-contrast"
-              : "border-white/30 text-white/85 hover:text-white hover:border-white/60"
-          }`}
-        >
-          <CheckIcon className="w-4 h-4" />
-          {selected.has(file.id) ? t("studio.lbSelected") : t("studio.lbSelect")}
-        </button>
-      </div>
 
       {i > 0 && (
         <button
@@ -2760,7 +2793,7 @@ function Lightbox({
           className="absolute inset-0 overflow-hidden flex items-center justify-center z-0"
         >
           <div
-            className="relative inline-block max-h-[84vh]"
+            className="relative inline-block max-h-[78vh] -mt-6"
             style={{ lineHeight: 0, ...zoom.style }}
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -2769,7 +2802,7 @@ function Lightbox({
               alt={file.originalFilename}
               draggable={false}
               key={file.id}
-              className="max-h-[84vh] max-w-[92vw] object-contain block select-none rounded-sm"
+              className="max-h-[78vh] max-w-[92vw] object-contain block select-none rounded-sm"
               onError={onImageError}
             />
           </div>
@@ -2779,14 +2812,6 @@ function Lightbox({
           {t("annotation.studioDetail.noPreview")}
         </div>
       )}
-      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 text-center text-white/60 text-ui-sm max-w-[80vw] truncate px-4">
-        {/* Bei ausgeschalteten Dateinamen die Position statt eines leeren
-            Streifens — sonst weiss man in einer 400-Bild-Galerie nicht
-            mehr, wo man gerade ist. */}
-        {showFilename
-          ? file.originalFilename
-          : t("studio.lbPosition", { n: i + 1, total: files.length })}
-      </div>
 
       {i < files.length - 1 && (
         <button
@@ -2802,12 +2827,36 @@ function Lightbox({
         </button>
       )}
 
-      {/* Zoom-Controls oben rechts — identische Optik und Funktion wie
-          in der Kundengalerie-Lightbox. */}
+      {/* Oben rechts: Auswahl (#87) und Zoom in EINER Leiste — vorher
+          lagen Auswählen-Button und Zoom-Controls übereinander. */}
+      <div
+        className="absolute top-3 right-3 z-30 flex items-center gap-2"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {selected.size > 0 && (
+          <span className="text-white/60 text-ui-sm tabular-nums whitespace-nowrap">
+            {t("studio.lbSelectedCount", { count: selected.size })}
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={() => onToggleSelect(file.id)}
+          aria-pressed={selected.has(file.id)}
+          title={t("studio.lbSelectTitle")}
+          className={`h-10 pl-3 pr-4 rounded-full inline-flex items-center gap-2 text-ui-sm backdrop-blur-sm transition-colors duration-motion ${
+            selected.has(file.id)
+              ? "bg-accent text-accent-contrast"
+              : "bg-black/50 text-white/90 hover:bg-black/70"
+          }`}
+        >
+          <CheckIcon className="w-4 h-4" strokeWidth={2.5} />
+          {selected.has(file.id) ? t("studio.lbSelected") : t("studio.lbSelect")}
+        </button>
+      {/* Zoom-Controls — identische Optik und Funktion wie in der
+          Kundengalerie-Lightbox. */}
       {url && file.kind !== "video" && (
         <div
-          className="absolute top-3 right-3 z-30 flex items-center gap-1 bg-black/50 backdrop-blur-sm rounded-full p-1"
-          onClick={(e) => e.stopPropagation()}
+          className="flex items-center gap-1 bg-black/50 backdrop-blur-sm rounded-full p-1"
         >
           {zoom.zoomed && (
             <span className="text-ui-xs text-white/80 px-2 tabular-nums select-none">
@@ -2865,7 +2914,129 @@ function Lightbox({
           )}
         </div>
       )}
+      </div>
+
+      {/* Tags in der Einzelansicht (#88): zuweisen, entfernen, neu
+          anlegen — Bild für Bild, ohne zurück ins Raster. Dunkle Tokens
+          erzwungen, weil die Leiste immer über Schwarz liegt. */}
+      <div
+        className="lumio-force-dark absolute bottom-3 inset-x-0 z-30 flex flex-col items-center gap-1.5 px-4 pointer-events-none"
+      >
+        <div
+          className="pointer-events-auto max-w-[92vw] flex items-center gap-2 bg-black/60 backdrop-blur-sm rounded-full pl-3 pr-2 py-1.5"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <TagIcon />
+          <TagPicker
+            current={file.tags ?? []}
+            allowCreate
+            placement="top"
+            onAssign={async (tagId, tag) => {
+              await api.assignTagToFile(file.id, tagId);
+              if (tag) {
+                onFileTagsChange(file.id, [
+                  ...(file.tags ?? []),
+                  { id: tag.id, name: tag.name, color: tag.color },
+                ]);
+              }
+            }}
+            onRemove={async (tagId) => {
+              await api.removeTagFromFile(file.id, tagId);
+              onFileTagsChange(
+                file.id,
+                (file.tags ?? []).filter((x) => x.id !== tagId)
+              );
+            }}
+          />
+        </div>
+        <div className="text-center text-white/60 text-ui-sm max-w-[80vw] truncate">
+          {/* Bei ausgeschalteten Dateinamen die Position statt eines leeren
+              Streifens — sonst weiss man in einer 400-Bild-Galerie nicht
+              mehr, wo man gerade ist. */}
+          {showFilename
+            ? file.originalFilename
+            : t("studio.lbPosition", { n: i + 1, total: files.length })}
+        </div>
+      </div>
     </div>
+  );
+}
+
+/** Dateinamen-Filter (#90) in der Werkzeugleiste über dem Raster. */
+function FilenameFilterInput({
+  value,
+  onChange,
+  invalid,
+  shown,
+  total,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  invalid: boolean;
+  shown: number;
+  total: number;
+}) {
+  const t = useT();
+  const active = value.trim() !== "";
+  return (
+    <div className="flex items-center gap-2">
+      {active && !invalid && (
+        <span className="text-ui-xs text-ink-tertiary tabular-nums whitespace-nowrap">
+          {t("studio.nameFilterCount", { shown, total })}
+        </span>
+      )}
+      <div className="relative">
+        <svg
+          viewBox="0 0 16 16"
+          className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-ink-tertiary pointer-events-none"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          aria-hidden="true"
+        >
+          <circle cx="7" cy="7" r="4.5" />
+          <path d="M10.5 10.5L14 14" />
+        </svg>
+        <input
+          type="search"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") onChange("");
+          }}
+          placeholder={t("studio.nameFilterPlaceholder")}
+          aria-label={t("studio.nameFilterLabel")}
+          aria-invalid={invalid}
+          title={invalid ? t("studio.nameFilterInvalid") : t("studio.nameFilterHelp")}
+          className={`h-8 w-56 pl-8 pr-2 rounded-md bg-surface-sunken border text-ui-sm text-ink-primary placeholder:text-ink-tertiary focus:outline-none transition-colors duration-motion ${
+            invalid
+              ? "border-semantic-danger"
+              : active
+                ? "border-accent"
+                : "border-line-subtle hover:border-line-strong focus:border-accent"
+          }`}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** Tag-Symbol für die Tag-Leiste der Einzelansicht. */
+function TagIcon() {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      className="w-4 h-4 shrink-0 text-white/60"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M2 2.75v4.5c0 .4.16.78.44 1.06l5.25 5.25a1.5 1.5 0 0 0 2.12 0l3.5-3.5a1.5 1.5 0 0 0 0-2.12L8.06 2.69A1.5 1.5 0 0 0 7 2.25H2.5a.5.5 0 0 0-.5.5z" />
+      <circle cx="5.25" cy="5.5" r="1" fill="currentColor" stroke="none" />
+    </svg>
   );
 }
 
