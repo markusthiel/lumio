@@ -29,6 +29,17 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Added
+- **Customer accounts, part 2: galleries** (#100). A gallery share (personal access) can now be assigned to a customer or a company. In the portal the customer sees a card per gallery with cover, date, photo count and the state of the selection ("Selection open", "12 of 48 selected", "Finished"). Opening it needs no link and no password: the gallery opens with the selection of the assigned share. A share assigned to a company gives all its contacts one common selection; a contact with a share of their own uses that one instead.
+- **Assigning from both sides.** On the customers page, "Assign" now has a Galleries tab: pick a gallery, then an existing share or "New share for …", which creates a share named after the customer or company with the usual default rights. In the gallery's Share tab, every share has a "Customers" row; customers whose email address is on the share are suggested first. Members can assign customers to the galleries they have access to.
+- A gallery opened from the portal shows a link back to the customer area.
+
+### Security
+- A gallery opened through the portal stays open only while the customer is signed in and still has the share: taking the share away, disabling the customer or signing out closes it on the next request, not only when the gallery cookie expires. Expired shares do not open through the portal either.
+
+### Fixed
+- Customer portal: the accent colour of the studio was not applied to the page icons.
+
 ## [0.106.0] - 2026-12-13
 
 A pull is enough. The database migration (new customer tables, an off-by-default switch per studio) runs automatically on start; no configuration change. Only the main server is affected (API and frontend). Customer accounts stay off until a studio switches them on.

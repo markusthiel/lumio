@@ -8,6 +8,7 @@
  *   POST /c/login   — request a sign-in link (always the same answer)
  *   POST /c/auth    — redeem a sign-in link (button on the link page)
  *   GET  /c/me      — the signed-in customer and what is assigned to them
+ *   GET  /c/covers/:gallerySlug — redirect to a short-lived cover image
  *   POST /c/logout  — end the session
  *
  * Concept and security notes: the customer accounts doc linked in #100.
@@ -37,6 +38,11 @@ import { tenantMailLocale } from "../services/mail-i18n.js";
 import { tenantMailBranding } from "../services/notifier.js";
 import { isFeatureEnabled } from "../services/feature-flags.js";
 import { tenantPublicOrigin } from "../services/tenant.js";
+import {
+  customerGalleryCover,
+  listCustomerGalleries,
+} from "../services/customer-galleries.js";
+import { presignGet } from "../services/storage.js";
 
 const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(255),
@@ -243,8 +249,27 @@ export async function registerCustomerPortalRoutes(app: FastifyInstance) {
       },
       ...(await studioLook(req.tenantId)),
       pages,
+      galleries: await listCustomerGalleries(ctx.customer),
     };
   });
+
+  // -------------------------------------------------------------------------
+  // GET /c/covers/:gallerySlug
+  // -------------------------------------------------------------------------
+  // A stable same-origin URL for the card image that re-checks the access on
+  // every request, like the page covers.
+  app.get<{ Params: { gallerySlug: string } }>(
+    "/c/covers/:gallerySlug",
+    async (req, reply) => {
+      const ctx = await loadCustomer(req);
+      if (!ctx) return reply.status(401).send({ error: "not_signed_in" });
+      const key = await customerGalleryCover(ctx.customer, req.params.gallerySlug);
+      if (!key) return reply.status(404).send({ error: "not_found" });
+      const url = await presignGet({ key, ttlSeconds: 10 * 60 });
+      reply.header("Cache-Control", "private, max-age=120");
+      return reply.redirect(url);
+    }
+  );
 
   // -------------------------------------------------------------------------
   // POST /c/logout

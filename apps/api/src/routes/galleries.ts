@@ -32,6 +32,10 @@ import {
   resolveFaviconUrl,
 } from "../services/branding.js";
 import { logEvent } from "../services/audit.js";
+import {
+  customerGalleryAccess,
+  customerStillHasAccess,
+} from "../services/customer-auth.js";
 import { checkActiveGalleriesLimit, checkFeatureAvailable } from "../services/usage.js";
 import { publishEvent } from "../services/webhooks.js";
 import { galleryAccessWhere, canDeleteGallery } from "../lib/gallery-access.js";
@@ -341,6 +345,13 @@ export async function loadVisitor(
     // bereits der Ausweis. Nur ein eigenes Link-Passwort muss (falls
     // gesetzt) gegen den aktuellen Stand freigeschaltet sein.
     if (!cookiePasswordOk(access.passwordHash, claims)) return null;
+    // Opened through the customer portal: only while the customer still
+    // has this access and is signed in (#100).
+    if (claims.cus && !(await customerStillHasAccess(req, claims.cus, claims.aid))) {
+      return gallery.publicAccess && !gallery.passwordHash
+        ? { galleryId: gallery.id, accessId: null }
+        : null;
+    }
     return { galleryId: gallery.id, accessId: claims.aid };
   }
 
@@ -1928,10 +1939,31 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
     const cookieName = visitorCookieName(gallery.id);
     const cookie = req.cookies?.[cookieName];
     let unlocked = false;
+    // Did the cookie unlock through a share link (an access)? Then the
+    // portal below leaves it alone: the visitor chose that link.
+    let unlockedByLink = false;
+    // Access of a still valid portal cookie: re-picked below, so a customer
+    // who meanwhile got their own access moves over to it.
+    let portalAccessId: string | null = null;
     if (cookie) {
       const claims = verifyVisitorToken(cookie);
       if (claims && claims.gid === gallery.id) {
-        if (claims.aid) {
+        if (claims.aid && claims.cus) {
+          // Opened through the portal earlier: valid while the customer
+          // still has the access. Otherwise fall through to the portal
+          // check below, which may find another access or none.
+          const access = await prisma.galleryAccess.findUnique({
+            where: { id: claims.aid },
+            select: { passwordHash: true, galleryId: true, expiresAt: true },
+          });
+          unlocked =
+            !!access &&
+            access.galleryId === gallery.id &&
+            (access.expiresAt === null || access.expiresAt >= new Date()) &&
+            cookiePasswordOk(access.passwordHash, claims) &&
+            (await customerStillHasAccess(req, claims.cus, claims.aid));
+          if (unlocked) portalAccessId = claims.aid;
+        } else if (claims.aid) {
           const access = await prisma.galleryAccess.findUnique({
             where: { id: claims.aid },
             select: {
@@ -1948,6 +1980,7 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
             // Token-Inhaber: Galerie-Passwort gilt nicht, nur ein
             // eigenes Link-Passwort (falls gesetzt, gegen aktuellen Stand).
             unlocked = cookiePasswordOk(access?.passwordHash, claims);
+            unlockedByLink = unlocked;
           } else {
             // Link ungültig → wie anonym behandeln.
             unlocked =
@@ -1960,6 +1993,56 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
             gallery.publicAccess &&
             cookiePasswordOk(gallery.passwordHash, claims);
         }
+      }
+    }
+
+    // Customer portal (#100): a signed-in customer with an access to this
+    // gallery gets in like with their personal link: no token in the URL,
+    // no gallery password. Their account is the proof, so a link password
+    // does not apply either. An anonymous cookie (gallery password only) is
+    // upgraded, so the customer's picks land in their access.
+    let viaCustomer = false;
+    if (!unlockedByLink) {
+      const ca = await customerGalleryAccess(req, gallery);
+      if (ca && ca.accessId === portalAccessId) {
+        // Same access as the cookie already carries: nothing to renew.
+        viaCustomer = true;
+      } else if (ca) {
+        reply.setCookie(
+          cookieName,
+          createVisitorToken({
+            gid: gallery.id,
+            aid: ca.accessId,
+            pw: true,
+            pwfp: ca.passwordHash ? passwordFingerprint(ca.passwordHash) : null,
+            cus: ca.customerId,
+          }),
+          {
+            path: "/",
+            httpOnly: true,
+            sameSite: "lax",
+            secure: req.protocol === "https",
+            maxAge: 8 * 60 * 60,
+          }
+        );
+        unlocked = true;
+        viaCustomer = true;
+        await prisma.galleryAccess
+          .update({
+            where: { id: ca.accessId },
+            data: { lastAccessAt: new Date(), accessCount: { increment: 1 } },
+          })
+          .catch(() => {});
+        await logEvent({
+          tenantId: gallery.tenantId,
+          actorType: "customer",
+          actorId: ca.customerId,
+          action: "share.unlock",
+          targetType: "gallery",
+          targetId: gallery.id,
+          payload: { viaCustomer: true, accessId: ca.accessId },
+          ipAddress: req.ip,
+        });
       }
     }
 
@@ -2106,6 +2189,9 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
         requiresPassword: !!gallery.passwordHash,
         publicAccess: gallery.publicAccess,
         unlocked,
+        // Opened through the customer portal: the gallery offers a way
+        // back to it (#100).
+        viaCustomer,
         branding,
         // Favicon der Galerie, fertig aufgeloest: Branding-Profil ->
         // Studio -> null. Bewusst NEBEN branding und nicht darin, weil

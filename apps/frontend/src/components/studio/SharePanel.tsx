@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api, type GalleryAccess } from "@/lib/api";
+import { api, type CustomerGrant, type CustomerPick, type GalleryAccess } from "@/lib/api";
+import { AccessCustomers } from "@/components/studio/AccessCustomers";
 import { EmailChipsInput } from "@/components/studio/EmailChipsInput";
 import { useT, useFormat} from "@/lib/i18n";
 import { useErrorText } from "@/lib/error-i18n";
@@ -137,12 +138,26 @@ export function SharePanel({
     }
   }
 
+  // Kundenkonten (#100): wer einem Zugang zugeordnet werden kann und
+  // welche Zuordnungen es gibt. Nur wenn das Studio Kundenkonten nutzt.
+  const [customerPick, setCustomerPick] = useState<CustomerPick | null>(null);
+  const [customerGrants, setCustomerGrants] = useState<CustomerGrant[]>([]);
+
   async function load() {
     try {
       const res = await api.listAccesses(galleryId);
       setAccesses(res.accesses);
     } finally {
       setLoading(false);
+    }
+    try {
+      const pick = await api.pickCustomers();
+      setCustomerPick(pick.enabled ? pick : null);
+      if (pick.enabled) {
+        setCustomerGrants((await api.listGalleryCustomerGrants(galleryId)).grants);
+      }
+    } catch {
+      setCustomerPick(null);
     }
   }
 
@@ -440,6 +455,17 @@ export function SharePanel({
                       {t("share.views", { count: a.accessCount })}
                     </span>
                   </div>
+                  {customerPick && (
+                    <AccessCustomers
+                      access={a}
+                      pick={customerPick}
+                      grants={customerGrants.filter((g) => g.galleryAccess?.id === a.id)}
+                      onAdded={(g) => setCustomerGrants((prev) => [...prev, g])}
+                      onRemoved={(id) =>
+                        setCustomerGrants((prev) => prev.filter((g) => g.id !== id))
+                      }
+                    />
+                  )}
                   <div className="text-[11px] flex items-center gap-2 flex-wrap pt-0.5">
                     {editingExpiryId === a.id ? (
                       <>

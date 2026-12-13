@@ -296,6 +296,7 @@ function PublicGalleryInner() {
         hideHeaderLogo: !!meta.header.eventLogoUrl,
       }}
     >
+      {meta.viaCustomer && <BackToPortal />}
       <RefreshUrlsProvider value={refreshUrls}>
       <GalleryView
         meta={meta}
@@ -321,6 +322,26 @@ function PublicGalleryInner() {
       />
       </RefreshUrlsProvider>
     </GalleryShell>
+  );
+}
+
+/** Schmale Leiste über der Galerie, wenn sie über das Kundenportal
+ *  geöffnet wurde (#100): ein Klick zurück zu allen Galerien des Kunden. */
+function BackToPortal() {
+  const t = useT();
+  return (
+    <div className="px-4 sm:px-6 md:px-12 pt-3">
+      <a
+        href="/c"
+        className="inline-flex items-center gap-1.5 text-ui-sm opacity-70 hover:opacity-100 transition-opacity duration-motion"
+        style={{ color: "var(--brand-fg)" }}
+      >
+        <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M10 3L5 8l5 5" />
+        </svg>
+        {t("customerPortal.backToPortal")}
+      </a>
+    </div>
   );
 }
 

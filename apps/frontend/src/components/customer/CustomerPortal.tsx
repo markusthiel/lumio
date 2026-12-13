@@ -14,10 +14,11 @@ import Link from "next/link";
 import {
   api,
   ApiError,
+  type CustomerPortalGallery,
   type CustomerPortalInfo,
   type CustomerPortalMe,
 } from "@/lib/api";
-import { useT } from "@/lib/i18n";
+import { useFormat, useT } from "@/lib/i18n";
 import { GalleryShell } from "@/components/gallery/GalleryShell";
 
 const SEARCH_MIN = 8;
@@ -78,10 +79,16 @@ function Portal({ me, onLoggedOut }: { me: CustomerPortalMe; onLoggedOut: () => 
   const t = useT();
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
-  const pages = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return q ? me.pages.filter((p) => p.title.toLowerCase().includes(q)) : me.pages;
-  }, [me.pages, query]);
+  const q = query.trim().toLowerCase();
+  const pages = useMemo(
+    () => (q ? me.pages.filter((p) => p.title.toLowerCase().includes(q)) : me.pages),
+    [me.pages, q]
+  );
+  const galleries = useMemo(
+    () => (q ? me.galleries.filter((g) => g.title.toLowerCase().includes(q)) : me.galleries),
+    [me.galleries, q]
+  );
+  const total = me.pages.length + me.galleries.length;
 
   async function logout() {
     setBusy(true);
@@ -123,69 +130,185 @@ function Portal({ me, onLoggedOut }: { me: CustomerPortalMe; onLoggedOut: () => 
         </button>
       </div>
 
-      <div className="mt-12 flex items-end justify-between gap-4 flex-wrap">
-        <h2 className="text-ui-sm font-medium uppercase tracking-wider" style={{ color: "var(--brand-fg-subtle)" }}>
-          {t("customerPortal.yourPages")}
-        </h2>
-        {me.pages.length >= SEARCH_MIN && (
+      {total >= SEARCH_MIN && (
+        <div className="mt-10">
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t("customerPortal.search")}
             aria-label={t("customerPortal.search")}
-            className="h-10 w-full sm:w-72 px-4 rounded-full border bg-transparent text-ui focus:outline-none"
+            className="h-10 w-full sm:w-80 px-4 rounded-full border bg-transparent text-ui focus:outline-none"
             style={{ borderColor: "var(--brand-border)", color: "var(--brand-fg)" }}
           />
-        )}
-      </div>
+        </div>
+      )}
 
-      {me.pages.length === 0 ? (
-        <p className="mt-6 text-ui py-12 text-center rounded-md border border-dashed" style={{ color: "var(--brand-fg-subtle)", borderColor: "var(--brand-border)" }}>
+      {total === 0 ? (
+        <p className="mt-12 text-ui py-12 text-center rounded-md border border-dashed" style={{ color: "var(--brand-fg-subtle)", borderColor: "var(--brand-border)" }}>
           {t("customerPortal.empty")}
         </p>
-      ) : pages.length === 0 ? (
-        <p className="mt-6 text-ui py-12 text-center" style={{ color: "var(--brand-fg-subtle)" }}>
+      ) : q && pages.length === 0 && galleries.length === 0 ? (
+        <p className="mt-12 text-ui py-12 text-center" style={{ color: "var(--brand-fg-subtle)" }}>
           {t("customerPortal.searchEmpty", { query: query.trim() })}
         </p>
       ) : (
-        <ul className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {pages.map((p) => (
-            <li key={p.slug}>
-              <Link
-                href={p.isStudioDefault ? "/" : `/p/${p.slug}`}
-                prefetch={false}
-                className="group flex items-center gap-4 rounded-md border px-5 py-4 transition-colors duration-motion"
-                style={{ borderColor: "var(--brand-border)", background: "var(--brand-surface)" }}
-              >
-                <span
-                  className="flex items-center justify-center w-10 h-10 rounded-full shrink-0"
-                  style={{ background: "color-mix(in srgb, var(--brand-accent) 14%, transparent)", color: "var(--brand-accent)" }}
-                >
-                  <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <rect x="3" y="3" width="18" height="18" rx="2" />
-                    <path d="M3 9h18" />
-                    <rect x="6.5" y="12" width="4.5" height="5" rx="0.75" />
-                    <rect x="13" y="12" width="4.5" height="5" rx="0.75" />
-                  </svg>
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-ui font-medium truncate" style={{ color: "var(--brand-fg)" }}>
-                    {p.title}
-                  </span>
-                  <span className="block text-ui-xs mt-0.5" style={{ color: "var(--brand-fg-subtle)" }}>
-                    {t(p.galleryCount === 1 ? "customerPortal.galleriesOne" : "customerPortal.galleriesMany", { count: p.galleryCount })}
-                  </span>
-                </span>
-                <svg viewBox="0 0 16 16" className="w-4 h-4 shrink-0 transition-transform duration-motion group-hover:translate-x-0.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" style={{ color: "var(--brand-fg-subtle)" }} aria-hidden="true">
-                  <path d="M6 3l5 5-5 5" />
-                </svg>
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <>
+          {galleries.length > 0 && (
+            <section className={total >= SEARCH_MIN ? "mt-8" : "mt-12"}>
+              <SectionTitle>{t("customerPortal.yourGalleries")}</SectionTitle>
+              <ul className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                {galleries.map((g) => (
+                  <li key={g.slug}>
+                    <GalleryCard gallery={g} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {pages.length > 0 && (
+            <section className="mt-12">
+              <SectionTitle>{t("customerPortal.yourPages")}</SectionTitle>
+              <ul className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {pages.map((p) => (
+                  <li key={p.slug}>
+                    <PageCard page={p} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
       )}
     </div>
+  );
+}
+
+function SectionTitle({ children }: { children: React.ReactNode }) {
+  return (
+    <h2 className="text-ui-sm font-medium uppercase tracking-wider" style={{ color: "var(--brand-fg-subtle)" }}>
+      {children}
+    </h2>
+  );
+}
+
+function GalleryCard({ gallery: g }: { gallery: CustomerPortalGallery }) {
+  const t = useT();
+  const fmt = useFormat();
+  const [imgFailed, setImgFailed] = useState(false);
+  const date = new Date(g.createdAt).toLocaleDateString(fmt.bcp47, {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+  return (
+    <Link href={`/g/${g.slug}`} prefetch={false} className="group block">
+      <div
+        className="relative aspect-[3/2] rounded-md overflow-hidden"
+        style={{ background: "color-mix(in srgb, var(--brand-fg) 6%, transparent)" }}
+      >
+        {g.cover && !imgFailed ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={g.cover.url}
+            alt=""
+            loading="lazy"
+            onError={() => setImgFailed(true)}
+            className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+          />
+        ) : (
+          <span className="absolute inset-0 flex items-center justify-center" style={{ color: "var(--brand-fg-subtle)" }}>
+            <svg viewBox="0 0 24 24" className="w-8 h-8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2" />
+              <circle cx="9" cy="10" r="1.75" />
+              <path d="m21 16-5-5-9 9" />
+            </svg>
+          </span>
+        )}
+        <SelectionBadge state={g.selection} />
+      </div>
+      <div className="mt-3 min-w-0">
+        <div className="text-ui font-medium truncate" style={{ color: "var(--brand-fg)" }}>
+          {g.title}
+        </div>
+        <div className="text-ui-xs mt-0.5" style={{ color: "var(--brand-fg-subtle)" }}>
+          {date} · {t(g.fileCount === 1 ? "customerPortal.photosOne" : "customerPortal.photosMany", { count: g.fileCount })}
+        </div>
+      </div>
+    </Link>
+  );
+}
+
+/** Stand der Auswahl als Plakette auf dem Cover. */
+function SelectionBadge({ state }: { state: CustomerPortalGallery["selection"] }) {
+  const t = useT();
+  if (state.kind === "none") return null;
+  const done = state.kind === "done";
+  const label =
+    state.kind === "open"
+      ? t("customerPortal.selOpen")
+      : state.kind === "done"
+        ? t("customerPortal.selDone", { count: state.selected })
+        : state.limit
+          ? t("customerPortal.selProgressLimit", { count: state.selected, limit: state.limit })
+          : t("customerPortal.selProgress", { count: state.selected, total: state.total });
+  return (
+    <span
+      className="absolute left-3 bottom-3 inline-flex items-center gap-1.5 h-7 pl-2 pr-2.5 rounded-full text-ui-xs font-medium backdrop-blur-md"
+      style={{
+        background: done
+          ? "color-mix(in srgb, rgb(var(--brand-accent)) 92%, transparent)"
+          : "rgba(0,0,0,0.55)",
+        color: done ? "rgb(var(--brand-accent-contrast))" : "#fff",
+      }}
+    >
+      {done ? (
+        <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M3.5 8.5l3 3 6-7" />
+        </svg>
+      ) : (
+        <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
+          <circle cx="8" cy="8" r="5.5" />
+          {state.kind === "progress" && <circle cx="8" cy="8" r="2.5" fill="currentColor" stroke="none" />}
+        </svg>
+      )}
+      {label}
+    </span>
+  );
+}
+
+function PageCard({ page: p }: { page: CustomerPortalMe["pages"][number] }) {
+  const t = useT();
+  return (
+    <Link
+      href={p.isStudioDefault ? "/" : `/p/${p.slug}`}
+      prefetch={false}
+      className="group flex items-center gap-4 rounded-md border px-5 py-4 transition-colors duration-motion"
+      style={{ borderColor: "var(--brand-border)", background: "var(--brand-surface)" }}
+    >
+      <span
+        className="flex items-center justify-center w-10 h-10 rounded-full shrink-0"
+        style={{ background: "color-mix(in srgb, rgb(var(--brand-accent)) 14%, transparent)", color: "rgb(var(--brand-accent))" }}
+      >
+        <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="18" height="18" rx="2" />
+          <path d="M3 9h18" />
+          <rect x="6.5" y="12" width="4.5" height="5" rx="0.75" />
+          <rect x="13" y="12" width="4.5" height="5" rx="0.75" />
+        </svg>
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-ui font-medium truncate" style={{ color: "var(--brand-fg)" }}>
+          {p.title}
+        </span>
+        <span className="block text-ui-xs mt-0.5" style={{ color: "var(--brand-fg-subtle)" }}>
+          {t(p.galleryCount === 1 ? "customerPortal.galleriesOne" : "customerPortal.galleriesMany", { count: p.galleryCount })}
+        </span>
+      </span>
+      <svg viewBox="0 0 16 16" className="w-4 h-4 shrink-0 transition-transform duration-motion group-hover:translate-x-0.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" style={{ color: "var(--brand-fg-subtle)" }} aria-hidden="true">
+        <path d="M6 3l5 5-5 5" />
+      </svg>
+    </Link>
   );
 }
 
@@ -299,7 +422,7 @@ function MailIcon() {
   return (
     <span
       className="flex items-center justify-center w-11 h-11 rounded-full"
-      style={{ background: "color-mix(in srgb, var(--brand-accent) 14%, transparent)", color: "var(--brand-accent)" }}
+      style={{ background: "color-mix(in srgb, rgb(var(--brand-accent)) 14%, transparent)", color: "rgb(var(--brand-accent))" }}
     >
       <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <rect x="3" y="5" width="18" height="14" rx="2" />

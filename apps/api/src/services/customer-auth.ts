@@ -251,3 +251,93 @@ export async function customerCanSeePage(
   });
   return n > 0;
 }
+
+// ---------------------------------------------------------------------------
+// Galleries (#100, part 2)
+// ---------------------------------------------------------------------------
+
+/** Only accesses whose link has not expired count: an expired link is an
+ *  expired link, whether opened by token or through the portal. */
+function liveAccessWhere(galleryId?: string) {
+  return {
+    ...(galleryId ? { galleryId } : {}),
+    OR: [{ expiresAt: null }, { expiresAt: { gte: new Date() } }],
+  };
+}
+
+export interface CustomerGalleryAccess {
+  customerId: string;
+  accessId: string;
+  passwordHash: string | null;
+}
+
+/**
+ * Picks the access a signed-in customer opens a gallery with. Several can
+ * match (one of their own, one of their company): their own wins, so a
+ * contact with a personal selection never lands in the company's. Among
+ * equals the oldest access wins, which keeps the choice stable.
+ */
+export function pickCustomerAccess<
+  T extends { customerId: string | null; galleryAccess: { id: string; createdAt: Date } | null },
+>(grants: T[]): T | null {
+  const rank = (g: T) => (g.customerId ? 0 : 1);
+  const usable = grants.filter((g) => g.galleryAccess);
+  usable.sort(
+    (a, b) =>
+      rank(a) - rank(b) ||
+      a.galleryAccess!.createdAt.getTime() - b.galleryAccess!.createdAt.getTime()
+  );
+  return usable[0] ?? null;
+}
+
+/**
+ * The access a signed-in customer has to this gallery, or null. Cheap when
+ * nobody is signed in: without the customer cookie there is no query at all.
+ */
+export async function customerGalleryAccess(
+  req: FastifyRequest,
+  gallery: { id: string; tenantId: string }
+): Promise<CustomerGalleryAccess | null> {
+  if (!req.cookies?.[CUSTOMER_COOKIE]) return null;
+  const ctx = await loadCustomer(req);
+  if (!ctx || ctx.customer.tenantId !== gallery.tenantId) return null;
+  const grants = await prisma.customerGrant.findMany({
+    where: {
+      ...customerGrantWhere(ctx.customer),
+      galleryAccess: liveAccessWhere(gallery.id),
+    },
+    select: {
+      customerId: true,
+      galleryAccess: {
+        select: { id: true, createdAt: true, passwordHash: true },
+      },
+    },
+  });
+  const best = pickCustomerAccess(grants);
+  if (!best?.galleryAccess) return null;
+  return {
+    customerId: ctx.customer.id,
+    accessId: best.galleryAccess.id,
+    passwordHash: best.galleryAccess.passwordHash,
+  };
+}
+
+/**
+ * Re-checks a gallery cookie that was issued through the portal: the same
+ * customer is still signed in here and still has this access (directly or
+ * through their company). Taking the access away, disabling the customer or
+ * signing out therefore closes the gallery on the next request, not only when
+ * the 8-hour gallery cookie runs out.
+ */
+export async function customerStillHasAccess(
+  req: FastifyRequest,
+  customerId: string,
+  accessId: string
+): Promise<boolean> {
+  const ctx = await loadCustomer(req);
+  if (!ctx || ctx.customer.id !== customerId) return false;
+  const n = await prisma.customerGrant.count({
+    where: { ...customerGrantWhere(ctx.customer), galleryAccessId: accessId },
+  });
+  return n > 0;
+}

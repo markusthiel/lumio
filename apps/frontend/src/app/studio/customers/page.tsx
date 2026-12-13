@@ -4,9 +4,9 @@
  * Lumio Studio — Kunden (#100)
  *
  * Kundenkonten: Kunden melden sich per E-Mail-Link im Portal /c an und
- * sehen dort alles, was ihnen oder ihrer Firma zugeordnet ist (in diesem
- * Schritt: Seiten). Owner und Admin legen hier Firmen und Kontakte an,
- * laden ein und ordnen Seiten zu. Schalter pro Studio, Standard aus.
+ * sehen dort alles, was ihnen oder ihrer Firma zugeordnet ist: Seiten und
+ * Galerie-Zugänge. Owner und Admin legen hier Firmen und Kontakte an,
+ * laden ein und ordnen zu. Schalter pro Studio, Standard aus.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -18,6 +18,8 @@ import {
   type CustomerGrant,
   type CustomerOrg,
   type CustomerSettings,
+  type Gallery,
+  type GalleryAccess,
   type StudioLandingPageListItem,
 } from "@/lib/api";
 import { useFormat, useT } from "@/lib/i18n";
@@ -98,6 +100,14 @@ export default function CustomersPage() {
     [grants]
   );
 
+  const subjectName = (sub: Subject) =>
+    sub.kind === "org"
+      ? orgs.find((o) => o.id === sub.id)?.name ?? ""
+      : (() => {
+          const c = customers.find((x) => x.id === sub.id);
+          return c?.name || c?.email || "";
+        })();
+
   const singles = useMemo(
     () => customers.filter((c) => !c.orgId || !orgs.some((o) => o.id === c.orgId)),
     [customers, orgs]
@@ -175,10 +185,8 @@ export default function CustomersPage() {
 
   const planOk = settings?.plan.customerAccounts ?? true;
   const orgsOk = settings?.plan.customerOrgs ?? true;
-  const pagesAvailable = pages !== null && pages.length > 0;
 
   const rowProps = {
-    pagesAvailable,
     onGrant: (s: Subject) => setGrantDialog(s),
     onRemoveGrant: removeGrant,
     onInvite: invite,
@@ -289,7 +297,7 @@ export default function CustomersPage() {
                       <GrantChips
                         grants={orgGrants}
                         onRemove={removeGrant}
-                        onAdd={pagesAvailable ? () => setGrantDialog({ kind: "org", id: o.id }) : undefined}
+                        onAdd={() => setGrantDialog({ kind: "org", id: o.id })}
                         hint={t("customers.orgGrantsHint")}
                       />
                     </div>
@@ -341,14 +349,6 @@ export default function CustomersPage() {
           </>
         )}
 
-        {pages !== null && pages.length === 0 && (customers.length > 0 || orgs.length > 0) && (
-          <p className="text-ui-sm text-ink-tertiary">
-            {t("customers.noPagesHint")}{" "}
-            <Link href="/studio/pages" className="text-accent hover:underline">
-              {t("customers.toPages")}
-            </Link>
-          </p>
-        )}
       </div>
 
       {notice && (
@@ -385,9 +385,10 @@ export default function CustomersPage() {
           }}
         />
       )}
-      {grantDialog && pages && (
+      {grantDialog && (
         <GrantDialog
           subject={grantDialog}
+          subjectName={subjectName(grantDialog)}
           pages={pages}
           existing={grantsFor(grantDialog)}
           onClose={() => setGrantDialog(null)}
@@ -405,7 +406,6 @@ export default function CustomersPage() {
 
 function CustomerRow({
   customer: c,
-  pagesAvailable,
   grantsFor,
   onGrant,
   onRemoveGrant,
@@ -415,7 +415,6 @@ function CustomerRow({
   onStatus,
 }: {
   customer: CustomerAccount;
-  pagesAvailable: boolean;
   grantsFor: (s: Subject) => CustomerGrant[];
   onGrant: (s: Subject) => void;
   onRemoveGrant: (g: CustomerGrant) => void;
@@ -450,7 +449,7 @@ function CustomerRow({
         <GrantChips
           grants={grantsFor({ kind: "customer", id: c.id })}
           onRemove={onRemoveGrant}
-          onAdd={pagesAvailable ? () => onGrant({ kind: "customer", id: c.id }) : undefined}
+          onAdd={() => onGrant({ kind: "customer", id: c.id })}
         />
       </div>
       <div className="flex gap-1 shrink-0 flex-wrap justify-end">
@@ -488,14 +487,21 @@ function GrantChips({
   if (grants.length === 0 && !onAdd) return null;
   return (
     <div className="mt-2 flex flex-wrap items-center gap-1.5">
-      {grants.map((g) =>
-        g.landingPage ? (
+      {grants.map((g) => {
+        const label = g.landingPage
+          ? g.landingPage.title
+          : g.galleryAccess
+            ? g.galleryAccess.gallery.title
+            : null;
+        if (!label) return null;
+        return (
           <span
             key={g.id}
+            title={g.galleryAccess ? t("customers.viaAccess", { label: g.galleryAccess.label }) : undefined}
             className="inline-flex items-center gap-1.5 h-6 pl-2 pr-1 rounded-xs text-ui-xs bg-surface-sunken border border-line-subtle text-ink-secondary"
           >
-            <PageIcon />
-            <span className="truncate max-w-[200px]">{g.landingPage.title}</span>
+            {g.landingPage ? <PageIcon /> : <GalleryIcon />}
+            <span className="truncate max-w-[200px]">{label}</span>
             <button
               type="button"
               onClick={() => onRemove(g)}
@@ -508,8 +514,8 @@ function GrantChips({
               </svg>
             </button>
           </span>
-        ) : null
-      )}
+        );
+      })}
       {onAdd && (
         <button
           type="button"
@@ -519,7 +525,7 @@ function GrantChips({
           <svg viewBox="0 0 16 16" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
             <path d="M8 3v10M3 8h10" />
           </svg>
-          {t("customers.addPage")}
+          {t("customers.addGrant")}
         </button>
       )}
       {hint && grants.length > 0 && (
@@ -725,73 +731,83 @@ function OrgDialog({
 
 function GrantDialog({
   subject,
+  subjectName,
   pages,
   existing,
   onClose,
   onAdded,
 }: {
   subject: Subject;
-  pages: StudioLandingPageListItem[];
+  subjectName: string;
+  pages: StudioLandingPageListItem[] | null;
   existing: CustomerGrant[];
   onClose: () => void;
   onAdded: (g: CustomerGrant) => void;
 }) {
   const t = useT();
-  const errText = useErrorText();
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const pagesOn = pages !== null && pages.length > 0;
+  const [tab, setTab] = useState<"galleries" | "pages">("galleries");
   const [error, setError] = useState<string | null>(null);
-  const [added, setAdded] = useState<Set<string>>(
-    () => new Set(existing.map((g) => g.landingPage?.id ?? ""))
-  );
+  const [granted, setGranted] = useState<CustomerGrant[]>(existing);
 
-  async function add(pageId: string) {
-    setBusyId(pageId);
-    setError(null);
-    try {
-      const { grant } = await api.addCustomerGrant({
-        landingPageId: pageId,
-        ...(subject.kind === "customer" ? { customerId: subject.id } : { orgId: subject.id }),
-      });
-      onAdded(grant);
-      setAdded((prev) => new Set(prev).add(pageId));
-    } catch (err) {
-      setError(errText(err, t("common.error")));
-    } finally {
-      setBusyId(null);
-    }
+  function added(g: CustomerGrant) {
+    setGranted((prev) => [...prev, g]);
+    onAdded(g);
   }
+  const subjectRef =
+    subject.kind === "customer" ? { customerId: subject.id } : { orgId: subject.id };
 
   return (
     <Modal onClose={onClose} labelledBy="grant-dialog-title">
       <h2 id="grant-dialog-title" className="text-lg font-medium text-ink-primary">
-        {t("customers.grantTitle")}
+        {t("customers.grantTitle", { name: subjectName })}
       </h2>
       <p className="text-ui-sm text-ink-tertiary mt-1">{t("customers.grantDesc")}</p>
-      <ul className="mt-3 max-h-80 overflow-y-auto divide-y divide-line-subtle -mx-1 px-1">
-        {pages.map((p) => {
-          const done = added.has(p.id);
-          return (
-            <li key={p.id} className="flex items-center gap-3 py-2">
-              <div className="min-w-0 flex-1">
-                <div className="text-sm truncate text-ink-primary">{p.title}</div>
-                <div className="text-xs text-ink-tertiary">
-                  {t(p.galleryCount === 1 ? "customers.pageGalleriesOne" : "customers.pageGalleriesMany", { count: p.galleryCount })}
-                </div>
-              </div>
-              {done ? (
-                <span className="inline-flex items-center gap-1 text-xs text-semantic-success">
-                  <CheckIcon className="w-3.5 h-3.5" strokeWidth={2.5} />
-                  {t("customers.granted")}
-                </span>
-              ) : (
-                <Button size="sm" onClick={() => add(p.id)} disabled={busyId !== null}>
-                  {t("customers.grant")}
-                </Button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+
+      <div role="tablist" className="mt-4 inline-flex rounded-md border border-line-subtle p-0.5 bg-surface-sunken">
+        {(["galleries", "pages"] as const).map((k) => (
+          <button
+            key={k}
+            type="button"
+            role="tab"
+            aria-selected={tab === k}
+            onClick={() => setTab(k)}
+            className={`h-7 px-3 rounded text-ui-sm transition-colors duration-motion ${
+              tab === k
+                ? "bg-surface-raised text-ink-primary shadow-sm"
+                : "text-ink-tertiary hover:text-ink-secondary"
+            }`}
+          >
+            {k === "galleries" ? t("customers.tabGalleries") : t("customers.tabPages")}
+          </button>
+        ))}
+      </div>
+
+      {tab === "galleries" ? (
+        <GalleryGrantPicker
+          subjectRef={subjectRef}
+          subjectName={subjectName}
+          granted={granted}
+          onAdded={added}
+          onError={setError}
+        />
+      ) : pagesOn ? (
+        <PageGrantPicker
+          pages={pages!}
+          subjectRef={subjectRef}
+          granted={granted}
+          onAdded={added}
+          onError={setError}
+        />
+      ) : (
+        <p className="mt-4 text-ui-sm text-ink-tertiary">
+          {t("customers.noPagesHint")}{" "}
+          <Link href="/studio/pages" className="text-accent hover:underline">
+            {t("customers.toPages")}
+          </Link>
+        </p>
+      )}
+
       {error && <p className="mt-2 text-sm text-semantic-danger">{error}</p>}
       <DialogActions>
         <Button variant="primary" size="sm" onClick={onClose}>
@@ -799,6 +815,245 @@ function GrantDialog({
         </Button>
       </DialogActions>
     </Modal>
+  );
+}
+
+type SubjectRef = { customerId: string } | { orgId: string };
+
+function GrantedMark() {
+  const t = useT();
+  return (
+    <span className="inline-flex items-center gap-1 text-xs text-semantic-success shrink-0">
+      <CheckIcon className="w-3.5 h-3.5" strokeWidth={2.5} />
+      {t("customers.granted")}
+    </span>
+  );
+}
+
+function PageGrantPicker({
+  pages,
+  subjectRef,
+  granted,
+  onAdded,
+  onError,
+}: {
+  pages: StudioLandingPageListItem[];
+  subjectRef: SubjectRef;
+  granted: CustomerGrant[];
+  onAdded: (g: CustomerGrant) => void;
+  onError: (e: string | null) => void;
+}) {
+  const t = useT();
+  const errText = useErrorText();
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const done = useMemo(() => new Set(granted.map((g) => g.landingPage?.id)), [granted]);
+
+  async function add(pageId: string) {
+    setBusyId(pageId);
+    onError(null);
+    try {
+      const { grant } = await api.addCustomerGrant({ landingPageId: pageId, ...subjectRef });
+      onAdded(grant);
+    } catch (err) {
+      onError(errText(err, t("common.error")));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <ul className="mt-3 max-h-80 overflow-y-auto divide-y divide-line-subtle -mx-1 px-1">
+      {pages.map((p) => (
+        <li key={p.id} className="flex items-center gap-3 py-2">
+          <div className="min-w-0 flex-1">
+            <div className="text-sm truncate text-ink-primary">{p.title}</div>
+            <div className="text-xs text-ink-tertiary">
+              {t(p.galleryCount === 1 ? "customers.pageGalleriesOne" : "customers.pageGalleriesMany", { count: p.galleryCount })}
+            </div>
+          </div>
+          {done.has(p.id) ? (
+            <GrantedMark />
+          ) : (
+            <Button size="sm" onClick={() => add(p.id)} disabled={busyId !== null}>
+              {t("customers.grant")}
+            </Button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * Galerie zuordnen: Galerie suchen, dann einen vorhandenen persönlichen
+ * Zugang wählen (gemeinsame Auswahl mit allen, die ihn nutzen) oder einen
+ * neuen Zugang nur für diesen Kunden bzw. diese Firma anlegen.
+ */
+function GalleryGrantPicker({
+  subjectRef,
+  subjectName,
+  granted,
+  onAdded,
+  onError,
+}: {
+  subjectRef: SubjectRef;
+  subjectName: string;
+  granted: CustomerGrant[];
+  onAdded: (g: CustomerGrant) => void;
+  onError: (e: string | null) => void;
+}) {
+  const t = useT();
+  const errText = useErrorText();
+  const [galleries, setGalleries] = useState<Gallery[] | null>(null);
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState<string | null>(null);
+  const [accesses, setAccesses] = useState<Record<string, GalleryAccess[]>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+
+  useEffect(() => {
+    api
+      .listGalleries()
+      .then((r) => setGalleries(r.galleries.filter((g) => g.status !== "archived")))
+      .catch(() => setGalleries([]));
+  }, []);
+
+  const grantedAccess = useMemo(
+    () => new Set(granted.map((g) => g.galleryAccess?.id).filter(Boolean)),
+    [granted]
+  );
+  const grantedGallery = useMemo(
+    () => new Set(granted.map((g) => g.galleryAccess?.gallery.id).filter(Boolean)),
+    [granted]
+  );
+
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = galleries ?? [];
+    return (q ? list.filter((g) => g.title.toLowerCase().includes(q)) : list).slice(0, 50);
+  }, [galleries, query]);
+
+  async function toggle(g: Gallery) {
+    if (open === g.id) return setOpen(null);
+    setOpen(g.id);
+    if (!accesses[g.id]) {
+      try {
+        const r = await api.listAccesses(g.id);
+        setAccesses((prev) => ({ ...prev, [g.id]: r.accesses }));
+      } catch (err) {
+        onError(errText(err, t("common.error")));
+      }
+    }
+  }
+
+  async function add(key: string, input: { galleryAccessId: string } | { galleryId: string }) {
+    setBusy(key);
+    onError(null);
+    try {
+      const { grant } = await api.addCustomerGrant({ ...input, ...subjectRef });
+      onAdded(grant);
+      if ("galleryId" in input && grant.galleryAccess) {
+        // Den neu angelegten Zugang gleich in der Liste zeigen.
+        const ga = grant.galleryAccess;
+        setAccesses((prev) => ({
+          ...prev,
+          [input.galleryId]: [
+            { id: ga.id, label: ga.label } as GalleryAccess,
+            ...(prev[input.galleryId] ?? []),
+          ],
+        }));
+      }
+    } catch (err) {
+      onError(errText(err, t("common.error")));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="mt-3">
+      <input
+        type="search"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder={t("customers.searchGalleries")}
+        aria-label={t("customers.searchGalleries")}
+        className={inputCls}
+      />
+      <ul className="mt-2 max-h-80 overflow-y-auto divide-y divide-line-subtle -mx-1 px-1">
+        {galleries === null ? (
+          <li className="py-3 text-ui-sm text-ink-tertiary">{t("common.loading")}</li>
+        ) : shown.length === 0 ? (
+          <li className="py-3 text-ui-sm text-ink-tertiary">{t("customers.noGalleries")}</li>
+        ) : (
+          shown.map((g) => {
+            const isOpen = open === g.id;
+            const list = accesses[g.id];
+            return (
+              <li key={g.id} className="py-1">
+                <button
+                  type="button"
+                  onClick={() => toggle(g)}
+                  aria-expanded={isOpen}
+                  className="w-full flex items-center gap-3 py-1.5 text-left rounded hover:bg-black/[0.03] dark:hover:bg-white/[0.03]"
+                >
+                  <svg viewBox="0 0 16 16" className={`w-3.5 h-3.5 shrink-0 text-ink-tertiary transition-transform duration-motion ${isOpen ? "rotate-90" : ""}`} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M6 3l5 5-5 5" />
+                  </svg>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm truncate text-ink-primary">{g.title}</span>
+                    {g.status !== "live" && (
+                      <span className="block text-xs text-ink-tertiary">{t("customers.galleryNotLive")}</span>
+                    )}
+                  </span>
+                  {grantedGallery.has(g.id) && <GrantedMark />}
+                </button>
+                {isOpen && (
+                  <div className="ml-6 mb-2 mt-1 space-y-1">
+                    {list === undefined ? (
+                      <p className="text-ui-xs text-ink-tertiary py-1">{t("common.loading")}</p>
+                    ) : (
+                      list.map((a) => (
+                        <div key={a.id} className="flex items-center gap-3 py-1">
+                          <span className="min-w-0 flex-1 text-ui-sm text-ink-secondary truncate">
+                            {t("customers.existingAccess", { label: a.label })}
+                          </span>
+                          {grantedAccess.has(a.id) ? (
+                            <GrantedMark />
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => add(a.id, { galleryAccessId: a.id })}
+                              disabled={busy !== null}
+                            >
+                              {t("customers.grant")}
+                            </Button>
+                          )}
+                        </div>
+                      ))
+                    )}
+                    {list !== undefined && (
+                      <div className="flex items-center gap-3 pt-1">
+                        <span className="min-w-0 flex-1 text-ui-xs text-ink-tertiary">
+                          {t("customers.newAccessHint")}
+                        </span>
+                        <Button
+                          size="sm"
+                          onClick={() => add(`new:${g.id}`, { galleryId: g.id })}
+                          disabled={busy !== null}
+                        >
+                          {t("customers.newAccess", { name: subjectName })}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </li>
+            );
+          })
+        )}
+      </ul>
+    </div>
   );
 }
 
@@ -871,6 +1126,16 @@ function OrgIcon() {
       <path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16" />
       <path d="M15 10h4a1 1 0 0 1 1 1v10" />
       <path d="M3 21h18M8 8h3M8 12h3M8 16h3" />
+    </svg>
+  );
+}
+
+function GalleryIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="9" cy="10" r="1.75" />
+      <path d="m21 16-5-5-9 9" />
     </svg>
   );
 }

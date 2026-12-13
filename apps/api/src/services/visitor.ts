@@ -31,6 +31,10 @@ export interface VisitorClaims {
    *  Passwort, passt der Fingerabdruck nicht mehr → neue Eingabe nötig.
    *  null/fehlt = es war kein Passwort nötig. */
   pwfp?: string | null;
+  /** Set when the gallery was opened through the customer portal (#100):
+   *  the customer's id. Such a cookie is only good while that customer is
+   *  still signed in and still has the access (re-checked per request). */
+  cus?: string | null;
   exp: number;
 }
 

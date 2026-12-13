@@ -28,7 +28,13 @@ import { prisma } from "../db.js";
 import { logEvent } from "../services/audit.js";
 import { checkFeatureAvailable } from "../services/usage.js";
 import { getTenantUsage } from "../services/usage.js";
-import { deleteAllCustomerSessions } from "../services/customer-auth.js";
+import {
+  customerAccountsAvailable,
+  deleteAllCustomerSessions,
+} from "../services/customer-auth.js";
+import { galleryAccessWhere } from "../lib/gallery-access.js";
+import { generateAccessToken } from "../services/ids.js";
+import type { SessionContext } from "../services/auth.js";
 import { sendCustomerLoginLink } from "./customer-portal.js";
 import { tenantPublicOrigin } from "../services/tenant.js";
 
@@ -49,26 +55,54 @@ const customerPatchSchema = z.object({
   orgId: z.string().uuid().nullable().optional(),
   status: z.enum(["active", "disabled"]).optional(),
 });
+// What is granted: a page, an existing gallery access, or a new access of a
+// gallery (galleryId) created on the spot, named after the customer/company.
 const grantSchema = z
   .object({
     customerId: z.string().uuid().optional(),
     orgId: z.string().uuid().optional(),
-    landingPageId: z.string().uuid(),
+    landingPageId: z.string().uuid().optional(),
+    galleryAccessId: z.string().uuid().optional(),
+    galleryId: z.string().uuid().optional(),
   })
   .refine((b) => !!b.customerId !== !!b.orgId, {
     message: "exactly one of customerId or orgId",
-  });
+  })
+  .refine(
+    (b) => [b.landingPageId, b.galleryAccessId, b.galleryId].filter(Boolean).length === 1,
+    { message: "exactly one of landingPageId, galleryAccessId or galleryId" }
+  );
 
 const GRANT_SELECT = {
   id: true,
   customerId: true,
   orgId: true,
   landingPage: { select: { id: true, slug: true, title: true } },
+  galleryAccess: {
+    select: {
+      id: true,
+      label: true,
+      gallery: { select: { id: true, slug: true, title: true } },
+    },
+  },
   createdAt: true,
 } satisfies Prisma.CustomerGrantSelect;
 
 function mailConfigured(): boolean {
   return !!config.SMTP_HOST;
+}
+
+/** May this studio user manage the shares of this gallery? Owner always,
+ *  others when they created it or it was shared with them. */
+async function canManageGallery(
+  req: { tenantId: string },
+  s: SessionContext,
+  galleryId: string
+): Promise<boolean> {
+  const n = await prisma.gallery.count({
+    where: { id: galleryId, tenantId: req.tenantId, ...galleryAccessWhere(s) },
+  });
+  return n === 1;
 }
 
 export async function registerCustomerRoutes(app: FastifyInstance) {
@@ -160,12 +194,38 @@ export async function registerCustomerRoutes(app: FastifyInstance) {
         },
       }),
       prisma.customerGrant.findMany({
-        where: { tenantId: req.tenantId, landingPageId: { not: null } },
+        where: { tenantId: req.tenantId },
         orderBy: { createdAt: "asc" },
         select: GRANT_SELECT,
       }),
     ]);
     return { orgs, customers, grants };
+  });
+
+  // -------------------------------------------------------------------------
+  // GET /customers/pick — who can be assigned, for the gallery share dialog
+  // -------------------------------------------------------------------------
+  // Members assign customers to their galleries too, so this short list is
+  // open to every studio user (names and email addresses only). Empty while
+  // customer accounts are off.
+  app.get("/customers/pick", async (req) => {
+    req.requireAuth();
+    if (!(await customerAccountsAvailable(req.tenantId))) {
+      return { enabled: false, orgs: [], customers: [] };
+    }
+    const [orgs, customers] = await Promise.all([
+      prisma.customerOrg.findMany({
+        where: { tenantId: req.tenantId },
+        orderBy: { name: "asc" },
+        select: { id: true, name: true },
+      }),
+      prisma.customer.findMany({
+        where: { tenantId: req.tenantId, status: "active" },
+        orderBy: [{ name: "asc" }, { email: "asc" }],
+        select: { id: true, email: true, name: true, orgId: true },
+      }),
+    ]);
+    return { enabled: true, orgs, customers };
   });
 
   // -------------------------------------------------------------------------
@@ -365,14 +425,28 @@ export async function registerCustomerRoutes(app: FastifyInstance) {
   // -------------------------------------------------------------------------
   // Grants (pages)
   // -------------------------------------------------------------------------
-  app.get<{ Querystring: { landingPageId?: string } }>(
+  // Pages: owner/admin. Galleries: every studio user who may manage the
+  // gallery's shares (galleryAccessWhere), like the share dialog itself.
+  app.get<{ Querystring: { landingPageId?: string; galleryId?: string } }>(
     "/customer-grants",
     async (req, reply) => {
-      req.requireOwner();
+      const s = req.requireAuth();
       const pageId = z.string().uuid().safeParse(req.query.landingPageId);
-      if (!pageId.success) return reply.status(400).send({ error: "landingPageId required" });
+      const galleryId = z.string().uuid().safeParse(req.query.galleryId);
+      let where: Prisma.CustomerGrantWhereInput;
+      if (pageId.success) {
+        req.requireOwner();
+        where = { tenantId: req.tenantId, landingPageId: pageId.data };
+      } else if (galleryId.success) {
+        if (!(await canManageGallery(req, s, galleryId.data))) {
+          return reply.status(404).send({ error: "not_found" });
+        }
+        where = { tenantId: req.tenantId, galleryAccess: { galleryId: galleryId.data } };
+      } else {
+        return reply.status(400).send({ error: "landingPageId or galleryId required" });
+      }
       const grants = await prisma.customerGrant.findMany({
-        where: { tenantId: req.tenantId, landingPageId: pageId.data },
+        where,
         orderBy: { createdAt: "asc" },
         select: {
           ...GRANT_SELECT,
@@ -385,28 +459,79 @@ export async function registerCustomerRoutes(app: FastifyInstance) {
   );
 
   app.post("/customer-grants", async (req, reply) => {
-    const s = req.requireOwner();
+    const s = req.requireAuth();
     const body = grantSchema.parse(req.body);
-    const [page, subjectOk] = await Promise.all([
-      prisma.landingPage.count({
+    if (!(await customerAccountsAvailable(req.tenantId))) {
+      return reply.status(409).send({ error: "customer_accounts_off" });
+    }
+
+    const subject = body.customerId
+      ? await prisma.customer.findFirst({
+          where: { id: body.customerId, tenantId: req.tenantId },
+          select: { name: true, email: true },
+        })
+      : await prisma.customerOrg.findFirst({
+          where: { id: body.orgId, tenantId: req.tenantId },
+          select: { name: true },
+        });
+    if (!subject) return reply.status(400).send({ error: "subject_not_found" });
+
+    let landingPageId: string | null = null;
+    let galleryAccessId: string | null = null;
+    let galleryId: string | null = null;
+    if (body.landingPageId) {
+      req.requireOwner();
+      const page = await prisma.landingPage.count({
         where: { id: body.landingPageId, tenantId: req.tenantId },
-      }),
-      body.customerId
-        ? prisma.customer.count({ where: { id: body.customerId, tenantId: req.tenantId } })
-        : prisma.customerOrg.count({ where: { id: body.orgId, tenantId: req.tenantId } }),
-    ]);
-    if (page !== 1) return reply.status(400).send({ error: "page_not_found" });
-    if (subjectOk !== 1) return reply.status(400).send({ error: "subject_not_found" });
+      });
+      if (page !== 1) return reply.status(400).send({ error: "page_not_found" });
+      landingPageId = body.landingPageId;
+    } else if (body.galleryAccessId) {
+      const access = await prisma.galleryAccess.findFirst({
+        where: { id: body.galleryAccessId, gallery: { tenantId: req.tenantId } },
+        select: { id: true, galleryId: true },
+      });
+      if (!access || !(await canManageGallery(req, s, access.galleryId))) {
+        return reply.status(400).send({ error: "access_not_found" });
+      }
+      galleryAccessId = access.id;
+      galleryId = access.galleryId;
+    } else if (body.galleryId) {
+      if (!(await canManageGallery(req, s, body.galleryId))) {
+        return reply.status(400).send({ error: "gallery_not_found" });
+      }
+      galleryId = body.galleryId;
+    }
+
     let grant;
     try {
-      grant = await prisma.customerGrant.create({
-        data: {
-          tenantId: req.tenantId,
-          customerId: body.customerId ?? null,
-          orgId: body.orgId ?? null,
-          landingPageId: body.landingPageId,
-        },
-        select: GRANT_SELECT,
+      grant = await prisma.$transaction(async (tx) => {
+        if (!landingPageId && !galleryAccessId) {
+          // A new access for this customer/company, with the defaults of
+          // the share dialog. The customer's address goes on it, so the
+          // studio can still send the classic invitation from there.
+          const label = subject.name || ("email" in subject ? subject.email : "");
+          const created = await tx.galleryAccess.create({
+            data: {
+              galleryId: galleryId!,
+              token: generateAccessToken(),
+              label: label.slice(0, 100),
+              emails: "email" in subject && subject.email ? [subject.email] : [],
+            },
+            select: { id: true },
+          });
+          galleryAccessId = created.id;
+        }
+        return tx.customerGrant.create({
+          data: {
+            tenantId: req.tenantId,
+            customerId: body.customerId ?? null,
+            orgId: body.orgId ?? null,
+            landingPageId,
+            galleryAccessId,
+          },
+          select: GRANT_SELECT,
+        });
       });
     } catch (err) {
       if (
@@ -425,17 +550,30 @@ export async function registerCustomerRoutes(app: FastifyInstance) {
       targetType: body.customerId ? "customer" : "customer_org",
       targetId: body.customerId ?? body.orgId,
       ipAddress: req.ip,
-      payload: { landingPageId: body.landingPageId },
+      payload: {
+        landingPageId,
+        galleryAccessId,
+        ...(body.galleryId ? { newAccess: true, galleryId } : {}),
+      },
     });
     return reply.status(201).send({ grant });
   });
 
   app.delete<{ Params: { id: string } }>("/customer-grants/:id", async (req, reply) => {
-    const s = req.requireOwner();
-    const res = await prisma.customerGrant.deleteMany({
+    const s = req.requireAuth();
+    const grant = await prisma.customerGrant.findFirst({
       where: { id: req.params.id, tenantId: req.tenantId },
+      select: { landingPageId: true, galleryAccess: { select: { galleryId: true } } },
     });
-    if (res.count === 0) return reply.status(404).send({ error: "not_found" });
+    if (!grant) return reply.status(404).send({ error: "not_found" });
+    if (grant.galleryAccess) {
+      if (!(await canManageGallery(req, s, grant.galleryAccess.galleryId))) {
+        return reply.status(404).send({ error: "not_found" });
+      }
+    } else {
+      req.requireOwner();
+    }
+    await prisma.customerGrant.delete({ where: { id: req.params.id } });
     await logEvent({
       tenantId: req.tenantId,
       actorType: "user",

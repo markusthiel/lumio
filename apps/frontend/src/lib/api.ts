@@ -341,6 +341,8 @@ export interface PublicGalleryMeta {
   requiresPassword: boolean;
   publicAccess: boolean;
   unlocked: boolean;
+  /** Opened through the customer portal (#100): offer a way back to /c. */
+  viaCustomer?: boolean;
   branding: Branding | null;
   /** Fertig aufgeloestes Favicon: Branding -> Studio -> null.
    *  Separat von branding, weil branding null ist, wenn das Studio gar
@@ -669,6 +671,12 @@ export interface CustomerGrant {
   customerId: string | null;
   orgId: string | null;
   landingPage: { id: string; slug: string; title: string } | null;
+  /** Gallery share (personal access) the grant opens (#100, part 2). */
+  galleryAccess: {
+    id: string;
+    label: string;
+    gallery: { id: string; slug: string; title: string };
+  } | null;
   createdAt: string;
   customer?: { id: string; email: string; name: string | null } | null;
   org?: { id: string; name: string } | null;
@@ -694,6 +702,30 @@ export interface CustomerPortalMe extends CustomerPortalInfo {
     isStudioDefault: boolean;
     galleryCount: number;
   }>;
+  galleries: CustomerPortalGallery[];
+}
+
+/** Selection state of a portal gallery card. */
+export type CustomerSelectionState =
+  | { kind: "none" }
+  | { kind: "open" }
+  | { kind: "progress"; selected: number; total: number; limit: number | null }
+  | { kind: "done"; selected: number };
+
+export interface CustomerPortalGallery {
+  slug: string;
+  title: string;
+  createdAt: string;
+  fileCount: number;
+  cover: { url: string; width: number | null; height: number | null } | null;
+  selection: CustomerSelectionState;
+}
+
+/** Who can be assigned (gallery share dialog, open to all studio users). */
+export interface CustomerPick {
+  enabled: boolean;
+  orgs: Array<{ id: string; name: string }>;
+  customers: Array<{ id: string; email: string; name: string | null; orgId: string | null }>;
 }
 
 export interface StudioLandingPageListItem extends StudioLandingPage {
@@ -1193,10 +1225,19 @@ export const api = {
     request<{ grants: CustomerGrant[] }>(
       `/customer-grants?landingPageId=${encodeURIComponent(landingPageId)}`
     ),
+  listGalleryCustomerGrants: (galleryId: string) =>
+    request<{ grants: CustomerGrant[] }>(
+      `/customer-grants?galleryId=${encodeURIComponent(galleryId)}`
+    ),
+  pickCustomers: () => request<CustomerPick>("/customers/pick"),
+  /** Exactly one target: a page, an existing gallery access, or a gallery
+   *  (galleryId) for which a new access named after the customer is made. */
   addCustomerGrant: (input: {
     customerId?: string;
     orgId?: string;
-    landingPageId: string;
+    landingPageId?: string;
+    galleryAccessId?: string;
+    galleryId?: string;
   }) =>
     request<{ grant: CustomerGrant }>("/customer-grants", {
       method: "POST",
