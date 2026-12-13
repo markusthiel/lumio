@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [0.103.0] - 2026-12-13
+
+A pull is enough. No database migration, no configuration change. Only the main server is affected (frontend).
+
 ### Changed
 - **Customer gallery: one way to select, always visible** (#93, #97). In a gallery where the customer may select, every thumbnail now shows a check mark you can click right away. There is no selection mode to switch on first. Clicking the check selects the image, clicking the image opens it. The check is the same selection the studio sees, and the large view uses the same check (it used to be a star). The separate "Pick" list for downloads, which only lived in the browser, is now only offered in galleries without selection rights, so customers no longer see two different markers. Studio views show customer selections with the same check.
 
