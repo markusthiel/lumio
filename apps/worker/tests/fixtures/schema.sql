@@ -62,8 +62,28 @@ CREATE TABLE files (
   "errorMessage" TEXT,
   "sortIndex"   INTEGER DEFAULT 0,
   "takenAt"     TIMESTAMP(3),
+  exif          JSONB,
+  sha256        TEXT,
   "createdAt"   TIMESTAMP(3) DEFAULT NOW(),
   "updatedAt"   TIMESTAMP(3) DEFAULT NOW()
+);
+
+-- Tags (camera/keyword metadata, #91/#99)
+CREATE TABLE tags (
+  id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  "tenantId"    UUID NOT NULL,
+  name          TEXT NOT NULL,
+  color         TEXT NOT NULL DEFAULT '#94a3b8',
+  "parentId"    UUID,
+  "createdAt"   TIMESTAMP(3) NOT NULL DEFAULT NOW(),
+  "updatedAt"   TIMESTAMP(3) NOT NULL
+);
+
+CREATE TABLE file_tags (
+  "fileId"      UUID NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+  "tagId"       UUID NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+  "createdAt"   TIMESTAMP(3) NOT NULL DEFAULT NOW(),
+  PRIMARY KEY ("fileId", "tagId")
 );
 
 CREATE TABLE renditions (

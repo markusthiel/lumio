@@ -7,6 +7,7 @@ consume the job stream.
 """
 from __future__ import annotations
 
+import json
 import os
 from contextlib import contextmanager
 from typing import Iterator, Any
@@ -223,3 +224,112 @@ def set_page_count(file_id: str, page_count: int) -> None:
             'UPDATE files SET "pageCount" = %s, "updatedAt" = NOW() WHERE id = %s',
             (page_count, file_id),
         )
+
+
+# ---------------------------------------------------------------------------
+# Camera data (#91) and keyword tags (#99)
+# ---------------------------------------------------------------------------
+
+# Root tag that keywords read from files (Lightroom & co.) are filed under,
+# so they stay apart from the studio's own tags: "lightroom / Hochzeit".
+KEYWORD_ROOT_TAG = "lightroom"
+
+
+def set_camera_meta(file_id: str, camera: dict) -> None:
+    """Stores camera data under files.exif->'camera' (merged into the
+    existing exif object, other keys like 'lumio' stay untouched).
+
+    Always writes the key, even as {} for files without camera data --
+    that marks the file as checked, so the backfill doesn't pick it up
+    again on every run."""
+    with get_conn() as conn:
+        conn.execute(
+            """
+            UPDATE files
+            SET exif = COALESCE(exif, '{}'::jsonb)
+                       || jsonb_build_object('camera', %s::jsonb),
+                "updatedAt" = NOW()
+            WHERE id = %s
+            """,
+            (json.dumps(camera or {}), file_id),
+        )
+
+
+def apply_keyword_tags(file_id: str, paths: list[list[str]]) -> int:
+    """Assigns keywords as tags under the root tag "lightroom". Each path
+    becomes a tag chain (lightroom / Orte / Berlin); the file gets the
+    LAST tag of each path. Tags that already exist (same parent, same name
+    ignoring case) are reused.
+
+    A transaction-level advisory lock per tenant keeps two workers from
+    creating the same tag twice at the same time. Returns the number of
+    tags assigned."""
+    if not paths:
+        return 0
+    with get_conn() as conn:
+        row = conn.execute(
+            """
+            SELECT g."tenantId" AS tenant_id
+            FROM files f JOIN galleries g ON g.id = f."galleryId"
+            WHERE f.id = %s
+            """,
+            (file_id,),
+        ).fetchone()
+        if not row:
+            return 0
+        tenant_id = row["tenant_id"]
+        conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtext(%s))",
+            (f"lumio-tags-{tenant_id}",),
+        )
+
+        cache: dict[tuple[str | None, str], str] = {}
+
+        def find_or_create(name: str, parent_id: str | None) -> str:
+            key = (parent_id, name.casefold())
+            if key in cache:
+                return cache[key]
+            found = conn.execute(
+                """
+                SELECT id FROM tags
+                WHERE "tenantId" = %s
+                  AND "parentId" IS NOT DISTINCT FROM %s
+                  AND lower(name) = lower(%s)
+                ORDER BY "createdAt"
+                LIMIT 1
+                """,
+                (tenant_id, parent_id, name),
+            ).fetchone()
+            if found:
+                tag_id = str(found["id"])
+            else:
+                tag_id = str(
+                    conn.execute(
+                        """
+                        INSERT INTO tags ("tenantId", name, "parentId", "updatedAt")
+                        VALUES (%s, %s, %s, NOW())
+                        RETURNING id
+                        """,
+                        (tenant_id, name, parent_id),
+                    ).fetchone()["id"]
+                )
+            cache[key] = tag_id
+            return tag_id
+
+        root_id = find_or_create(KEYWORD_ROOT_TAG, None)
+        leaf_ids: set[str] = set()
+        for path in paths:
+            parent = root_id
+            for name in path:
+                parent = find_or_create(name, parent)
+            leaf_ids.add(parent)
+        for tag_id in leaf_ids:
+            conn.execute(
+                """
+                INSERT INTO file_tags ("fileId", "tagId")
+                VALUES (%s, %s)
+                ON CONFLICT DO NOTHING
+                """,
+                (file_id, tag_id),
+            )
+        return len(leaf_ids)

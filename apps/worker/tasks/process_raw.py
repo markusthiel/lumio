@@ -24,7 +24,8 @@ import structlog
 
 from app import app
 from db import fetch_file, mark_file_ready, mark_file_failed, upsert_rendition, set_taken_at, reconcile_original_size
-from exif_meta import extract_metadata
+from db import apply_keyword_tags, set_camera_meta
+from exif_meta import extract_all
 from hashing import sha256_file
 from rt import file_status as _publish_status
 from storage import download_to_file, upload_file, rendition_key
@@ -101,7 +102,10 @@ def _process(file_row: dict) -> None:
         # itself), so a directly uploaded RAW never carries the embedded
         # tag -- extraction stays in anyway, so process_file/process_raw
         # remain symmetric.
-        taken_at, original_md5, original_size = extract_metadata(src_path)
+        meta = extract_all(src_path)
+        taken_at, original_md5, original_size = (
+            meta.taken_at, meta.original_md5, meta.original_size
+        )
 
         preview_jpeg_path = os.path.join(tmp, "preview.jpg")
         method = _extract_or_demosaic(src_path, preview_jpeg_path)
@@ -138,6 +142,7 @@ def _process(file_row: dict) -> None:
         mark_file_ready(file_id, final_w, final_h, sha256=src_sha,
                         original_md5=original_md5, original_size=original_size)
         set_taken_at(file_id, taken_at)
+        _store_photo_meta(file_id, meta)
         _publish_status(gallery_id, file_id, "ready",
                         width=final_w, height=final_h)
         log.info("process_raw.complete",
@@ -201,3 +206,19 @@ def _read_sensor_size(src_path: str) -> tuple[int | None, int | None]:
             )
     except Exception:
         return (None, None)
+
+
+def _store_photo_meta(file_id: str, meta) -> None:
+    """Camera data (#91) and keyword tags (#99). Best-effort: a problem
+    here must never fail the processing of the image itself."""
+    try:
+        set_camera_meta(file_id, meta.camera)
+    except Exception as err:
+        log.warning("photo_meta.camera_failed", file_id=file_id, err=str(err))
+    if meta.keyword_paths:
+        try:
+            n = apply_keyword_tags(file_id, meta.keyword_paths)
+            log.info("photo_meta.keywords", file_id=file_id, tags=n)
+        except Exception as err:
+            log.warning("photo_meta.keywords_failed", file_id=file_id,
+                        err=str(err))

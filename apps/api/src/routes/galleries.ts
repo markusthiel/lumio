@@ -13,6 +13,7 @@
  *   POST   /g/:slug/unlock         — Passwort eingeben
  */
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import { photoMetaFromExif } from "../lib/photo-meta.js";
 import { z } from "zod";
 import { randomBytes, createHash } from "node:crypto";
 
@@ -746,6 +747,8 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
               publicVisibility: true,
               rejectedAt: true,
               rejectedReason: true,
+              // Kameradaten für den Metadaten-Filter (#91).
+              exif: true,
               renditions: {
                 select: {
                   kind: true,
@@ -888,6 +891,7 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
             publicVisibility: f.publicVisibility,
             rejectedAt: f.rejectedAt,
             rejectedReason: f.rejectedReason,
+            photo: photoMetaFromExif(f.exif),
           };
         })
       );

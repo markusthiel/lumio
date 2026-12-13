@@ -114,6 +114,16 @@ def _run_exiftool(src_path: str) -> dict | None:
         "-EXIF:ModifyDate",
         "-XMP-lumio:OriginalMD5",
         "-XMP-lumio:OriginalSize",
+        # Camera data for the studio metadata filter (#91).
+        "-EXIF:Make",
+        "-EXIF:Model",
+        "-EXIF:LensModel",
+        "-EXIF:FocalLength",
+        "-EXIF:FocalLengthIn35mmFormat",
+        # Keywords, e.g. from Lightroom (#99). Hierarchical keywords come
+        # as "Parent|Child|Leaf" in lr:HierarchicalSubject.
+        "-XMP-dc:Subject",
+        "-XMP-lr:HierarchicalSubject",
         src_path,
     ]
     try:
@@ -231,3 +241,142 @@ def extract_metadata(src_path: str) -> tuple[datetime | None, str | None, int | 
         _original_md5_from_record(record),
         _original_size_from_record(record),
     )
+
+
+# ---------------------------------------------------------------------------
+# Camera data (#91) and keywords (#99)
+# ---------------------------------------------------------------------------
+
+# Upper bounds so a broken or hostile file can't flood the tag table.
+_MAX_KEYWORDS = 100
+_MAX_KEYWORD_LEN = 100
+_MAX_KEYWORD_DEPTH = 6
+
+
+def _clean_str(value, max_len: int = 120) -> str | None:
+    if value is None:
+        return None
+    v = " ".join(str(value).replace("\x00", " ").split())
+    if not v:
+        return None
+    return v[:max_len]
+
+
+def _camera_from_record(record: dict | None) -> dict:
+    """Camera data as stored under files.exif->'camera'. Keys are only
+    present when the file has the value:
+      camera       "Canon EOS R5" (make prefix not doubled)
+      lens         "RF24-70mm F2.8 L IS USM"
+      focalLength  focal length in mm (float, as set on the lens)
+      focalLength35  35-mm equivalent (int), when the camera writes it
+    """
+    if not record:
+        return {}
+    out: dict = {}
+    make = _clean_str(record.get("Make"), 60)
+    model = _clean_str(record.get("Model"), 80)
+    if model and make:
+        # Many cameras repeat the make in the model ("Canon EOS R5"), some
+        # don't ("NIKON CORPORATION" + "NIKON Z 6_2"); Sony writes
+        # "SONY" + "ILCE-7M4". Prefix the brand's first word only when the
+        # model doesn't already start with it.
+        brand = make.split()[0]
+        if not model.lower().startswith(brand.lower()):
+            model = f"{brand} {model}"
+    camera = model or make
+    if camera:
+        out["camera"] = camera
+    lens = _clean_str(record.get("LensModel"), 120)
+    if lens and lens not in ("----", "0"):
+        out["lens"] = lens
+    try:
+        fl = float(record.get("FocalLength"))
+        if 0 < fl < 10000:
+            out["focalLength"] = round(fl, 1)
+    except (TypeError, ValueError):
+        pass
+    try:
+        fl35 = int(round(float(record.get("FocalLengthIn35mmFormat"))))
+        if 0 < fl35 < 10000:
+            out["focalLength35"] = fl35
+    except (TypeError, ValueError):
+        pass
+    return out
+
+
+def _as_list(value) -> list[str]:
+    if value is None:
+        return []
+    if isinstance(value, list):
+        return [str(v) for v in value if v is not None]
+    return [str(value)]
+
+
+def _keyword_paths_from_record(record: dict | None) -> list[list[str]]:
+    """Keywords as paths, e.g. [["Orte", "Deutschland", "Berlin"],
+    ["Hochzeit"]].
+
+    lr:HierarchicalSubject ("Orte|Deutschland|Berlin") gives the structure.
+    dc:Subject is the flat list Lightroom writes alongside -- usually the
+    same names plus every parent level. A flat keyword only becomes its own
+    path when it doesn't already appear in a hierarchical one, so
+    "Deutschland" doesn't show up twice.
+    """
+    if not record:
+        return []
+    paths: list[list[str]] = []
+    seen: set[tuple[str, ...]] = set()
+    in_hierarchy: set[str] = set()
+
+    def add(parts: list[str]) -> None:
+        clean = [p for p in (_clean_str(x, _MAX_KEYWORD_LEN) for x in parts) if p]
+        clean = clean[:_MAX_KEYWORD_DEPTH]
+        if not clean:
+            return
+        key = tuple(p.casefold() for p in clean)
+        if key in seen:
+            return
+        seen.add(key)
+        paths.append(clean)
+
+    for raw in _as_list(record.get("HierarchicalSubject")):
+        parts = raw.split("|")
+        add(parts)
+        for p in parts:
+            c = _clean_str(p, _MAX_KEYWORD_LEN)
+            if c:
+                in_hierarchy.add(c.casefold())
+    for raw in _as_list(record.get("Subject")):
+        # Some tools put several keywords into one string, separated by
+        # comma or semicolon.
+        for part in raw.replace(";", ",").split(","):
+            c = _clean_str(part, _MAX_KEYWORD_LEN)
+            if c and c.casefold() not in in_hierarchy:
+                add([c])
+    return paths[:_MAX_KEYWORDS]
+
+
+class PhotoMeta:
+    """Everything extract_all() reads from one exiftool call."""
+
+    __slots__ = (
+        "taken_at",
+        "original_md5",
+        "original_size",
+        "camera",
+        "keyword_paths",
+    )
+
+    def __init__(self, record: dict | None) -> None:
+        self.taken_at = _taken_at_from_record(record)
+        self.original_md5 = _original_md5_from_record(record)
+        self.original_size = _original_size_from_record(record)
+        self.camera = _camera_from_record(record)
+        self.keyword_paths = _keyword_paths_from_record(record)
+
+
+def extract_all(src_path: str) -> PhotoMeta:
+    """Capture date, Lightroom-plugin hash/size, camera data and keywords
+    from a SINGLE exiftool call. Never throws -- missing values stay
+    None/empty."""
+    return PhotoMeta(_run_exiftool(src_path))

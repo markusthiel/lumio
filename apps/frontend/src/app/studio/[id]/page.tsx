@@ -17,6 +17,13 @@ import { useShowFilenames } from "@/lib/useShowFilenames";
 import { VideoPlayer } from "@/components/gallery/VideoPlayer";
 import { ERROR_MIN_AGE_MS, usePresignRefresh } from "@/lib/presignRefresh";
 import { parseFilenameFilter } from "@/lib/filenameFilter";
+import {
+  emptyMetaFilter,
+  matchesMetaFilter,
+  metaFilterActive,
+  type MetaFilterState,
+} from "@/lib/metaFilter";
+import { MetaFilter } from "@/components/studio/MetaFilter";
 import { CheckIcon } from "@/components/ui/CheckIcon";
 import { SharePanel } from "@/components/studio/SharePanel";
 import { GalleryHeaderEditor } from "@/components/studio/GalleryHeaderEditor";
@@ -254,6 +261,8 @@ export default function GalleryDetailPage() {
   const [tagFilter, setTagFilter] = useState<Set<string>>(new Set());
   // Dateinamen-Filter (#90): Text, Platzhalter oder /Regex/.
   const [nameFilter, setNameFilter] = useState("");
+  // Metadaten-Filter (#91): Format, Kamera, Objektiv, Brennweite.
+  const [metaFilter, setMetaFilter] = useState<MetaFilterState>(emptyMetaFilter);
   // Kapitel-Filter im Raster (#73): "" = alle, "none" = ohne Kapitel.
   const [chapterFilter, setChapterFilter] = useState<string>("");
 
@@ -1135,10 +1144,14 @@ export default function GalleryDetailPage() {
   // Dateinamen-Filter zuletzt. Ungültige Regex filtert nicht (das Feld
   // zeigt den Fehler), damit das Raster nicht plötzlich leer ist.
   const nameMatcher = parseFilenameFilter(nameFilter);
+  const metaActive = metaFilterActive(metaFilter);
+  const metaFiltered = metaActive
+    ? tagFiltered.filter((f) => matchesMetaFilter(f, metaFilter))
+    : tagFiltered;
   const visibleFiles =
     nameMatcher.ok && nameMatcher.active
-      ? tagFiltered.filter((f) => nameMatcher.test(f.originalFilename))
-      : tagFiltered;
+      ? metaFiltered.filter((f) => nameMatcher.test(f.originalFilename))
+      : metaFiltered;
   visibleIdsRef.current = visibleFiles.map((f) => f.id);
   const selectedPendingCount = pendingFiles.filter((f) =>
     selected.has(f.id)
@@ -1781,6 +1794,12 @@ export default function GalleryDetailPage() {
                   invalid={!nameMatcher.ok}
                   shown={visibleFiles.length}
                   total={tagFiltered.length}
+                  otherFilterActive={metaActive}
+                />
+                <MetaFilter
+                  files={tagFiltered}
+                  value={metaFilter}
+                  onChange={setMetaFilter}
                 />
                 {selectionMode ? (
                   <>
@@ -2969,18 +2988,21 @@ function FilenameFilterInput({
   invalid,
   shown,
   total,
+  otherFilterActive = false,
 }: {
   value: string;
   onChange: (v: string) => void;
   invalid: boolean;
   shown: number;
   total: number;
+  /** Anderer Filter (Metadaten) aktiv — dann die Trefferzahl auch zeigen. */
+  otherFilterActive?: boolean;
 }) {
   const t = useT();
   const active = value.trim() !== "";
   return (
     <div className="flex items-center gap-2">
-      {active && !invalid && (
+      {(active || otherFilterActive) && !invalid && (
         <span className="text-ui-xs text-ink-tertiary tabular-nums whitespace-nowrap">
           {t("studio.nameFilterCount", { shown, total })}
         </span>

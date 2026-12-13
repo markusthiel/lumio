@@ -160,6 +160,13 @@ export interface GalleryFile {
   /** Nur bei Videos: Sprite-Sheet fürs Scrubbing (gleiche Form wie
    *  PublicFile.sprite). Null wenn kein Sprite erzeugt wurde. */
   sprite?: SpriteSheet | null;
+  /** Kameradaten (#91), sofern der Worker sie gelesen hat. */
+  photo?: {
+    camera?: string;
+    lens?: string;
+    focalLength?: number;
+    focalLength35?: number;
+  } | null;
   tags?: Tag[];
   /** "studio" = vom Owner direkt hochgeladen.
    *  "upload_link" = von einem externen Uploader via /u/<token>. */
