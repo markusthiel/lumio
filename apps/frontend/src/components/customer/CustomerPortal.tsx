@@ -14,12 +14,14 @@ import Link from "next/link";
 import {
   api,
   ApiError,
+  type CustomerPortalFolder,
   type CustomerPortalGallery,
   type CustomerPortalInfo,
   type CustomerPortalMe,
 } from "@/lib/api";
 import { useFormat, useT } from "@/lib/i18n";
 import { GalleryShell } from "@/components/gallery/GalleryShell";
+import { rememberPortalPage } from "@/components/customer/portalReturn";
 
 const SEARCH_MIN = 8;
 
@@ -88,7 +90,13 @@ function Portal({ me, onLoggedOut }: { me: CustomerPortalMe; onLoggedOut: () => 
     () => (q ? me.galleries.filter((g) => g.title.toLowerCase().includes(q)) : me.galleries),
     [me.galleries, q]
   );
-  const total = me.pages.length + me.galleries.length;
+  const folders = useMemo(
+    () => (q ? me.folders.filter((f) => f.name.toLowerCase().includes(q)) : me.folders),
+    [me.folders, q]
+  );
+  const total = me.pages.length + me.galleries.length + me.folders.length;
+
+  useEffect(() => rememberPortalPage("/c"), []);
 
   async function logout() {
     setBusy(true);
@@ -148,14 +156,26 @@ function Portal({ me, onLoggedOut }: { me: CustomerPortalMe; onLoggedOut: () => 
         <p className="mt-12 text-ui py-12 text-center rounded-md border border-dashed" style={{ color: "var(--brand-fg-subtle)", borderColor: "var(--brand-border)" }}>
           {t("customerPortal.empty")}
         </p>
-      ) : q && pages.length === 0 && galleries.length === 0 ? (
+      ) : q && pages.length === 0 && galleries.length === 0 && folders.length === 0 ? (
         <p className="mt-12 text-ui py-12 text-center" style={{ color: "var(--brand-fg-subtle)" }}>
           {t("customerPortal.searchEmpty", { query: query.trim() })}
         </p>
       ) : (
         <>
-          {galleries.length > 0 && (
+          {folders.length > 0 && (
             <section className={total >= SEARCH_MIN ? "mt-8" : "mt-12"}>
+              <SectionTitle>{t("customerPortal.yourFolders")}</SectionTitle>
+              <ul className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                {folders.map((f) => (
+                  <li key={f.id}>
+                    <FolderCard folder={f} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {galleries.length > 0 && (
+            <section className={folders.length > 0 ? "mt-12" : total >= SEARCH_MIN ? "mt-8" : "mt-12"}>
               <SectionTitle>{t("customerPortal.yourGalleries")}</SectionTitle>
               <ul className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                 {galleries.map((g) => (
@@ -184,7 +204,7 @@ function Portal({ me, onLoggedOut }: { me: CustomerPortalMe; onLoggedOut: () => 
   );
 }
 
-function SectionTitle({ children }: { children: React.ReactNode }) {
+export function SectionTitle({ children }: { children: React.ReactNode }) {
   return (
     <h2 className="text-ui-sm font-medium uppercase tracking-wider" style={{ color: "var(--brand-fg-subtle)" }}>
       {children}
@@ -192,7 +212,7 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
   );
 }
 
-function GalleryCard({ gallery: g }: { gallery: CustomerPortalGallery }) {
+export function GalleryCard({ gallery: g }: { gallery: CustomerPortalGallery }) {
   const t = useT();
   const fmt = useFormat();
   const [imgFailed, setImgFailed] = useState(false);
@@ -236,6 +256,72 @@ function GalleryCard({ gallery: g }: { gallery: CustomerPortalGallery }) {
         </div>
       </div>
     </Link>
+  );
+}
+
+/** Ordner-Karte: Cover der neuesten Galerie darin, Plakette mit Inhalt. */
+export function FolderCard({ folder: f }: { folder: CustomerPortalFolder }) {
+  const t = useT();
+  const [imgFailed, setImgFailed] = useState(false);
+  const parts = [
+    f.folderCount > 0
+      ? t(f.folderCount === 1 ? "customerPortal.foldersOne" : "customerPortal.foldersMany", { count: f.folderCount })
+      : null,
+    t(f.galleryCount === 1 ? "customerPortal.galleriesOne" : "customerPortal.galleriesMany", { count: f.galleryCount }),
+  ].filter(Boolean);
+  return (
+    <Link href={`/c/f/${f.id}`} prefetch={false} className="group block">
+      <div className="relative">
+        {/* Zwei angedeutete Blätter dahinter: liest sich als Stapel/Ordner. */}
+        <span
+          aria-hidden="true"
+          className="absolute inset-x-3 -top-2 h-4 rounded-t-md"
+          style={{ background: "color-mix(in srgb, var(--brand-fg) 10%, transparent)" }}
+        />
+        <span
+          aria-hidden="true"
+          className="absolute inset-x-1.5 -top-1 h-4 rounded-t-md"
+          style={{ background: "color-mix(in srgb, var(--brand-fg) 16%, transparent)" }}
+        />
+        <div
+          className="relative aspect-[3/2] rounded-md overflow-hidden"
+          style={{ background: "color-mix(in srgb, var(--brand-fg) 6%, transparent)" }}
+        >
+          {f.cover && !imgFailed ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={f.cover.url}
+              alt=""
+              loading="lazy"
+              onError={() => setImgFailed(true)}
+              className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+            />
+          ) : (
+            <span className="absolute inset-0 flex items-center justify-center" style={{ color: "var(--brand-fg-subtle)" }}>
+              <FolderGlyph className="w-9 h-9" />
+            </span>
+          )}
+          <span
+            className="absolute left-3 bottom-3 inline-flex items-center gap-1.5 h-7 pl-2 pr-2.5 rounded-full text-ui-xs font-medium backdrop-blur-md"
+            style={{ background: "rgba(0,0,0,0.55)", color: "#fff" }}
+          >
+            <FolderGlyph className="w-3.5 h-3.5" />
+            {parts.join(" · ")}
+          </span>
+        </div>
+      </div>
+      <div className="mt-3 text-ui font-medium truncate" style={{ color: "var(--brand-fg)" }}>
+        {f.name}
+      </div>
+    </Link>
+  );
+}
+
+export function FolderGlyph({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    </svg>
   );
 }
 

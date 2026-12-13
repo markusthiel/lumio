@@ -677,6 +677,14 @@ export interface CustomerGrant {
     label: string;
     gallery: { id: string; slug: string; title: string };
   } | null;
+  /** Folder grant: everything in the folder and its subfolders. */
+  folder: { id: string; name: string } | null;
+  /** Rights of shares created through a folder grant (null otherwise). */
+  canDownload: boolean | null;
+  canComment: boolean | null;
+  canSelect: boolean | null;
+  /** Share created by opening a gallery through a folder grant. */
+  viaFolderGrant: { id: string; folder: { id: string; name: string } | null } | null;
   createdAt: string;
   customer?: { id: string; email: string; name: string | null } | null;
   org?: { id: string; name: string } | null;
@@ -702,6 +710,24 @@ export interface CustomerPortalMe extends CustomerPortalInfo {
     isStudioDefault: boolean;
     galleryCount: number;
   }>;
+  galleries: CustomerPortalGallery[];
+  folders: CustomerPortalFolder[];
+}
+
+export interface CustomerPortalFolder {
+  id: string;
+  name: string;
+  folderCount: number;
+  galleryCount: number;
+  cover: { url: string; width: number | null; height: number | null } | null;
+}
+
+export interface CustomerPortalFolderView extends CustomerPortalInfo {
+  customer: CustomerPortalMe["customer"];
+  folder: { id: string; name: string };
+  /** From the assigned folder down to this one. */
+  path: Array<{ id: string; name: string }>;
+  folders: CustomerPortalFolder[];
   galleries: CustomerPortalGallery[];
 }
 
@@ -1238,10 +1264,22 @@ export const api = {
     landingPageId?: string;
     galleryAccessId?: string;
     galleryId?: string;
+    folderId?: string;
+    canDownload?: boolean;
+    canComment?: boolean;
+    canSelect?: boolean;
   }) =>
     request<{ grant: CustomerGrant }>("/customer-grants", {
       method: "POST",
       body: JSON.stringify(input),
+    }),
+  updateCustomerGrant: (
+    id: string,
+    rights: { canDownload?: boolean; canComment?: boolean; canSelect?: boolean }
+  ) =>
+    request<{ grant: CustomerGrant }>(`/customer-grants/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(rights),
     }),
   removeCustomerGrant: (id: string) =>
     request<void>(`/customer-grants/${id}`, { method: "DELETE" }),
@@ -1259,6 +1297,8 @@ export const api = {
       body: JSON.stringify({ token }),
     }),
   customerPortalMe: () => request<CustomerPortalMe>("/c/me"),
+  customerPortalFolder: (id: string) =>
+    request<CustomerPortalFolderView>(`/c/folders/${encodeURIComponent(id)}`),
   customerPortalLogout: () =>
     request<{ ok: true }>("/c/logout", { method: "POST" }),
 

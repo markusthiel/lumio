@@ -96,12 +96,28 @@ export function AccessCustomers({
       {grants.map((g) => (
         <span
           key={g.id}
-          className="inline-flex items-center gap-1 h-6 pl-2 pr-1 rounded-xs bg-surface-sunken border border-line-subtle text-ink-secondary"
+          title={
+            g.viaFolderGrant
+              ? t("share.viaFolder", { folder: g.viaFolderGrant.folder?.name ?? "" })
+              : undefined
+          }
+          className={`inline-flex items-center gap-1 h-6 pl-2 rounded-xs bg-surface-sunken border border-line-subtle text-ink-secondary ${
+            g.viaFolderGrant ? "pr-2" : "pr-1"
+          }`}
         >
           {g.org ? <OrgGlyph /> : <PersonGlyph />}
           <span className="truncate max-w-[180px]">
             {g.org ? g.org.name : g.customer?.name ?? g.customer?.email}
           </span>
+          {g.viaFolderGrant ? (
+            // Kommt aus einer Ordner-Zuordnung: Entfernen hier wäre
+            // wirkungslos (der Ordner gibt den Zugang beim nächsten
+            // Öffnen wieder) — geändert wird das am Kunden.
+            <span className="inline-flex items-center gap-1 text-ink-tertiary ml-0.5 pl-1.5 border-l border-line-subtle">
+              <FolderGlyph />
+              <span className="truncate max-w-[120px]">{g.viaFolderGrant.folder?.name}</span>
+            </span>
+          ) : (
           <button
             type="button"
             onClick={() => remove(g)}
@@ -113,6 +129,7 @@ export function AccessCustomers({
               <path d="M4 4l8 8M12 4l-8 8" />
             </svg>
           </button>
+          )}
         </span>
       ))}
       {!nothingLeft &&
@@ -166,6 +183,14 @@ export function AccessCustomers({
         ))}
       {error && <span className="text-semantic-danger">{error}</span>}
     </div>
+  );
+}
+
+function FolderGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" className="w-3 h-3 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    </svg>
   );
 }
 

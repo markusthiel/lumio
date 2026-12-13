@@ -10,12 +10,18 @@ const tokenUpdateMany = vi.hoisted(() => vi.fn());
 const sessionFindUnique = vi.hoisted(() => vi.fn());
 const grantFindMany = vi.hoisted(() => vi.fn());
 const grantCount = vi.hoisted(() => vi.fn());
+const accessFindUnique = vi.hoisted(() => vi.fn());
+const galleryFindUnique = vi.hoisted(() => vi.fn());
+const folderFindMany = vi.hoisted(() => vi.fn());
 
 vi.mock("../db.js", () => ({
   prisma: {
     customerLoginToken: { findUnique: tokenFindUnique, updateMany: tokenUpdateMany },
     customerSession: { findUnique: sessionFindUnique },
     customerGrant: { findMany: grantFindMany, count: grantCount },
+    galleryAccess: { findUnique: accessFindUnique },
+    gallery: { findUnique: galleryFindUnique },
+    galleryFolder: { findMany: folderFindMany },
   },
 }));
 
@@ -162,6 +168,9 @@ describe("gallery access through the portal (#100, part 2)", () => {
     sessionFindUnique.mockReset();
     grantFindMany.mockReset();
     grantCount.mockReset();
+    accessFindUnique.mockReset();
+    galleryFindUnique.mockReset();
+    folderFindMany.mockReset();
   });
 
   const access = (id: string, day: number) => ({
@@ -210,6 +219,15 @@ describe("gallery access through the portal (#100, part 2)", () => {
   const req = (cookie = true) =>
     ({ tenantId: "t1", cookies: cookie ? { lumio_customer: "x".repeat(43) } : {} }) as never;
 
+  it("prefers a directly assigned share over one created through a folder", async () => {
+    const { pickCustomerAccess } = await svc();
+    const best = pickCustomerAccess([
+      { customerId: "c1", viaFolderGrantId: "fg1", galleryAccess: access("viaFolder", 1) },
+      { customerId: null, viaFolderGrantId: null, galleryAccess: access("orgDirect", 5) },
+    ]);
+    expect(best?.galleryAccess?.id).toBe("orgDirect");
+  });
+
   it("does not query anything without the customer cookie", async () => {
     const { customerGalleryAccess } = await svc();
     expect(await customerGalleryAccess(req(false), { id: "g1", tenantId: "t1" })).toBeNull();
@@ -222,7 +240,7 @@ describe("gallery access through the portal (#100, part 2)", () => {
       { customerId: null, galleryAccess: access("org", 1) },
     ]);
     const { customerGalleryAccess } = await svc();
-    expect(await customerGalleryAccess(req(), { id: "g1", tenantId: "t1" })).toEqual({
+    expect(await customerGalleryAccess(req(), { id: "g1", tenantId: "t1", folderId: null })).toEqual({
       customerId: "c1",
       accessId: "org",
       passwordHash: null,
@@ -234,22 +252,52 @@ describe("gallery access through the portal (#100, part 2)", () => {
 
     // A gallery of another studio: no lookup of grants at all.
     grantFindMany.mockClear();
-    expect(await customerGalleryAccess(req(), { id: "g2", tenantId: "t2" })).toBeNull();
+    expect(await customerGalleryAccess(req(), { id: "g2", tenantId: "t2", folderId: null })).toBeNull();
     expect(grantFindMany).not.toHaveBeenCalled();
   });
 
   it("closes a portal-opened gallery once the access is taken away", async () => {
     sessionFindUnique.mockResolvedValue(session());
+    accessFindUnique.mockResolvedValue({
+      galleryId: "g1",
+      gallery: { folderId: null, tenantId: "t1" },
+    });
     const { customerStillHasAccess } = await svc();
-    grantCount.mockResolvedValue(1);
+    grantFindMany.mockResolvedValue([
+      { customerId: "c1", viaFolderGrantId: null, viaFolderGrant: null, galleryAccess: access("a1", 1) },
+    ]);
     expect(await customerStillHasAccess(req(), "c1", "a1")).toBe(true);
-    grantCount.mockResolvedValue(0);
+    grantFindMany.mockResolvedValue([]);
     expect(await customerStillHasAccess(req(), "c1", "a1")).toBe(false);
     // Another customer signed in in the same browser: not theirs.
-    grantCount.mockResolvedValue(1);
+    grantFindMany.mockResolvedValue([
+      { customerId: "c1", viaFolderGrantId: null, viaFolderGrant: null, galleryAccess: access("a1", 1) },
+    ]);
     expect(await customerStillHasAccess(req(), "c2", "a1")).toBe(false);
     // Disabled customer.
     sessionFindUnique.mockResolvedValue(session({ status: "disabled" }));
+    expect(await customerStillHasAccess(req(), "c1", "a1")).toBe(false);
+  });
+
+  it("drops a share created through a folder once the gallery leaves the folder", async () => {
+    sessionFindUnique.mockResolvedValue(session());
+    // Werk AG (f1) › Stuttgart (f2); Archiv (f3) elsewhere.
+    folderFindMany.mockResolvedValue([
+      { id: "f1", parentId: null, name: "Werk AG" },
+      { id: "f2", parentId: "f1", name: "Stuttgart" },
+      { id: "f3", parentId: null, name: "Archiv" },
+    ]);
+    const derived = {
+      customerId: null,
+      viaFolderGrantId: "fg1",
+      viaFolderGrant: { folderId: "f1" },
+      galleryAccess: access("a1", 1),
+    };
+    grantFindMany.mockResolvedValue([derived]);
+    const { customerStillHasAccess } = await svc();
+    accessFindUnique.mockResolvedValue({ galleryId: "g1", gallery: { folderId: "f2", tenantId: "t1" } });
+    expect(await customerStillHasAccess(req(), "c1", "a1")).toBe(true);
+    accessFindUnique.mockResolvedValue({ galleryId: "g1", gallery: { folderId: "f3", tenantId: "t1" } });
     expect(await customerStillHasAccess(req(), "c1", "a1")).toBe(false);
   });
 });

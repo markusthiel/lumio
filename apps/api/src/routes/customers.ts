@@ -64,14 +64,26 @@ const grantSchema = z
     landingPageId: z.string().uuid().optional(),
     galleryAccessId: z.string().uuid().optional(),
     galleryId: z.string().uuid().optional(),
+    folderId: z.string().uuid().optional(),
+    // Rights for the shares a folder grant creates (folder grants only).
+    canDownload: z.boolean().optional(),
+    canComment: z.boolean().optional(),
+    canSelect: z.boolean().optional(),
   })
   .refine((b) => !!b.customerId !== !!b.orgId, {
     message: "exactly one of customerId or orgId",
   })
   .refine(
-    (b) => [b.landingPageId, b.galleryAccessId, b.galleryId].filter(Boolean).length === 1,
-    { message: "exactly one of landingPageId, galleryAccessId or galleryId" }
+    (b) =>
+      [b.landingPageId, b.galleryAccessId, b.galleryId, b.folderId].filter(Boolean).length === 1,
+    { message: "exactly one of landingPageId, galleryAccessId, galleryId or folderId" }
   );
+
+const grantRightsSchema = z.object({
+  canDownload: z.boolean().optional(),
+  canComment: z.boolean().optional(),
+  canSelect: z.boolean().optional(),
+});
 
 const GRANT_SELECT = {
   id: true,
@@ -85,6 +97,12 @@ const GRANT_SELECT = {
       gallery: { select: { id: true, slug: true, title: true } },
     },
   },
+  folder: { select: { id: true, name: true } },
+  canDownload: true,
+  canComment: true,
+  canSelect: true,
+  // Share created by opening a gallery through this folder grant.
+  viaFolderGrant: { select: { id: true, folder: { select: { id: true, name: true } } } },
   createdAt: true,
 } satisfies Prisma.CustomerGrantSelect;
 
@@ -193,8 +211,10 @@ export async function registerCustomerRoutes(app: FastifyInstance) {
           createdAt: true,
         },
       }),
+      // Shares created through a folder are part of the folder grant and
+      // not listed on their own here.
       prisma.customerGrant.findMany({
-        where: { tenantId: req.tenantId },
+        where: { tenantId: req.tenantId, viaFolderGrantId: null },
         orderBy: { createdAt: "asc" },
         select: GRANT_SELECT,
       }),
@@ -479,7 +499,17 @@ export async function registerCustomerRoutes(app: FastifyInstance) {
     let landingPageId: string | null = null;
     let galleryAccessId: string | null = null;
     let galleryId: string | null = null;
-    if (body.landingPageId) {
+    let folderId: string | null = null;
+    if (body.folderId) {
+      // Folders are studio-wide and a member may not see all galleries in
+      // one, so assigning folders is for owner and admin.
+      req.requireOwner();
+      const folder = await prisma.galleryFolder.count({
+        where: { id: body.folderId, tenantId: req.tenantId },
+      });
+      if (folder !== 1) return reply.status(400).send({ error: "folder_not_found" });
+      folderId = body.folderId;
+    } else if (body.landingPageId) {
       req.requireOwner();
       const page = await prisma.landingPage.count({
         where: { id: body.landingPageId, tenantId: req.tenantId },
@@ -506,7 +536,7 @@ export async function registerCustomerRoutes(app: FastifyInstance) {
     let grant;
     try {
       grant = await prisma.$transaction(async (tx) => {
-        if (!landingPageId && !galleryAccessId) {
+        if (!landingPageId && !galleryAccessId && !folderId) {
           // A new access for this customer/company, with the defaults of
           // the share dialog. The customer's address goes on it, so the
           // studio can still send the classic invitation from there.
@@ -529,6 +559,14 @@ export async function registerCustomerRoutes(app: FastifyInstance) {
             orgId: body.orgId ?? null,
             landingPageId,
             galleryAccessId,
+            folderId,
+            ...(folderId
+              ? {
+                  canDownload: body.canDownload ?? true,
+                  canComment: body.canComment ?? true,
+                  canSelect: body.canSelect ?? true,
+                }
+              : {}),
           },
           select: GRANT_SELECT,
         });
@@ -553,10 +591,37 @@ export async function registerCustomerRoutes(app: FastifyInstance) {
       payload: {
         landingPageId,
         galleryAccessId,
+        folderId,
         ...(body.galleryId ? { newAccess: true, galleryId } : {}),
       },
     });
     return reply.status(201).send({ grant });
+  });
+
+  // Rights of a folder grant. They apply to shares created from now on;
+  // shares already created keep theirs (adjust those in the Share tab).
+  app.patch<{ Params: { id: string } }>("/customer-grants/:id", async (req, reply) => {
+    const s = req.requireOwner();
+    const body = grantRightsSchema.parse(req.body);
+    const res = await prisma.customerGrant.updateMany({
+      where: { id: req.params.id, tenantId: req.tenantId, folderId: { not: null } },
+      data: body,
+    });
+    if (res.count === 0) return reply.status(404).send({ error: "not_found" });
+    await logEvent({
+      tenantId: req.tenantId,
+      actorType: "user",
+      actorId: s.user.id,
+      action: "customer.grant_changed",
+      targetId: req.params.id,
+      ipAddress: req.ip,
+      payload: body,
+    });
+    const grant = await prisma.customerGrant.findUnique({
+      where: { id: req.params.id },
+      select: GRANT_SELECT,
+    });
+    return { grant };
   });
 
   app.delete<{ Params: { id: string } }>("/customer-grants/:id", async (req, reply) => {

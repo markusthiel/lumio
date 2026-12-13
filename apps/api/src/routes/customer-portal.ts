@@ -8,6 +8,7 @@
  *   POST /c/login   — request a sign-in link (always the same answer)
  *   POST /c/auth    — redeem a sign-in link (button on the link page)
  *   GET  /c/me      — the signed-in customer and what is assigned to them
+ *   GET  /c/folders/:id — one assigned folder: path, subfolders, galleries
  *   GET  /c/covers/:gallerySlug — redirect to a short-lived cover image
  *   POST /c/logout  — end the session
  *
@@ -39,7 +40,9 @@ import { tenantMailBranding } from "../services/notifier.js";
 import { isFeatureEnabled } from "../services/feature-flags.js";
 import { tenantPublicOrigin } from "../services/tenant.js";
 import {
+  customerFolderView,
   customerGalleryCover,
+  listCustomerFolders,
   listCustomerGalleries,
 } from "../services/customer-galleries.js";
 import { presignGet } from "../services/storage.js";
@@ -250,7 +253,27 @@ export async function registerCustomerPortalRoutes(app: FastifyInstance) {
       ...(await studioLook(req.tenantId)),
       pages,
       galleries: await listCustomerGalleries(ctx.customer),
+      folders: await listCustomerFolders(ctx.customer),
     };
+  });
+
+  // -------------------------------------------------------------------------
+  // GET /c/folders/:id
+  // -------------------------------------------------------------------------
+  app.get<{ Params: { id: string } }>("/c/folders/:id", async (req, reply) => {
+    const ctx = await loadCustomer(req);
+    if (!ctx) return reply.status(401).send({ error: "not_signed_in" });
+    const id = z.string().uuid().safeParse(req.params.id);
+    // Unknown and foreign folders answer alike: nothing to learn about the
+    // studio's folder tree from outside the customer's own part of it.
+    if (!id.success) return reply.status(404).send({ error: "not_found" });
+    const view = await customerFolderView(ctx.customer, id.data);
+    if (!view) return reply.status(404).send({ error: "not_found" });
+    return { ...view, ...(await studioLook(req.tenantId)), customer: {
+      email: ctx.customer.email,
+      name: ctx.customer.name,
+      org: ctx.org ? { name: ctx.org.name } : null,
+    } };
   });
 
   // -------------------------------------------------------------------------

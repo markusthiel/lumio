@@ -20,6 +20,7 @@ import {
   type CustomerSettings,
   type Gallery,
   type GalleryAccess,
+  type GalleryFolder,
   type StudioLandingPageListItem,
 } from "@/lib/api";
 import { useFormat, useT } from "@/lib/i18n";
@@ -492,15 +493,23 @@ function GrantChips({
           ? g.landingPage.title
           : g.galleryAccess
             ? g.galleryAccess.gallery.title
-            : null;
+            : g.folder
+              ? g.folder.name
+              : null;
         if (!label) return null;
         return (
           <span
             key={g.id}
-            title={g.galleryAccess ? t("customers.viaAccess", { label: g.galleryAccess.label }) : undefined}
+            title={
+              g.galleryAccess
+                ? t("customers.viaAccess", { label: g.galleryAccess.label })
+                : g.folder
+                  ? folderRightsText(t, g)
+                  : undefined
+            }
             className="inline-flex items-center gap-1.5 h-6 pl-2 pr-1 rounded-xs text-ui-xs bg-surface-sunken border border-line-subtle text-ink-secondary"
           >
-            {g.landingPage ? <PageIcon /> : <GalleryIcon />}
+            {g.landingPage ? <PageIcon /> : g.folder ? <FolderIcon /> : <GalleryIcon />}
             <span className="truncate max-w-[200px]">{label}</span>
             <button
               type="button"
@@ -746,7 +755,7 @@ function GrantDialog({
 }) {
   const t = useT();
   const pagesOn = pages !== null && pages.length > 0;
-  const [tab, setTab] = useState<"galleries" | "pages">("galleries");
+  const [tab, setTab] = useState<"galleries" | "folders" | "pages">("galleries");
   const [error, setError] = useState<string | null>(null);
   const [granted, setGranted] = useState<CustomerGrant[]>(existing);
 
@@ -765,7 +774,7 @@ function GrantDialog({
       <p className="text-ui-sm text-ink-tertiary mt-1">{t("customers.grantDesc")}</p>
 
       <div role="tablist" className="mt-4 inline-flex rounded-md border border-line-subtle p-0.5 bg-surface-sunken">
-        {(["galleries", "pages"] as const).map((k) => (
+        {(["galleries", "folders", "pages"] as const).map((k) => (
           <button
             key={k}
             type="button"
@@ -778,7 +787,11 @@ function GrantDialog({
                 : "text-ink-tertiary hover:text-ink-secondary"
             }`}
           >
-            {k === "galleries" ? t("customers.tabGalleries") : t("customers.tabPages")}
+            {k === "galleries"
+              ? t("customers.tabGalleries")
+              : k === "folders"
+                ? t("customers.tabFolders")
+                : t("customers.tabPages")}
           </button>
         ))}
       </div>
@@ -787,6 +800,13 @@ function GrantDialog({
         <GalleryGrantPicker
           subjectRef={subjectRef}
           subjectName={subjectName}
+          granted={granted}
+          onAdded={added}
+          onError={setError}
+        />
+      ) : tab === "folders" ? (
+        <FolderGrantPicker
+          subjectRef={subjectRef}
           granted={granted}
           onAdded={added}
           onError={setError}
@@ -881,6 +901,129 @@ function PageGrantPicker({
         </li>
       ))}
     </ul>
+  );
+}
+
+/**
+ * Ordner zuordnen: der Kunde sieht alles darin, auch Unterordner und
+ * Galerien, die später dazukommen. Öffnet er eine Galerie daraus zum ersten
+ * Mal, entsteht ein Zugang mit den hier gewählten Rechten.
+ */
+function FolderGrantPicker({
+  subjectRef,
+  granted,
+  onAdded,
+  onError,
+}: {
+  subjectRef: SubjectRef;
+  granted: CustomerGrant[];
+  onAdded: (g: CustomerGrant) => void;
+  onError: (e: string | null) => void;
+}) {
+  const t = useT();
+  const errText = useErrorText();
+  const [folders, setFolders] = useState<GalleryFolder[] | null>(null);
+  const [rights, setRights] = useState({ canDownload: true, canSelect: true, canComment: true });
+  const [busy, setBusy] = useState<string | null>(null);
+
+  useEffect(() => {
+    api
+      .listFolders()
+      .then((r) => setFolders(r.folders))
+      .catch(() => setFolders([]));
+  }, []);
+
+  const done = useMemo(() => new Set(granted.map((g) => g.folder?.id).filter(Boolean)), [granted]);
+
+  // Baum in Lesereihenfolge, mit Tiefe für die Einrückung.
+  const rows = useMemo(() => {
+    if (!folders) return [];
+    const byParent = new Map<string | null, GalleryFolder[]>();
+    for (const f of folders) {
+      const k = f.parentId && folders.some((x) => x.id === f.parentId) ? f.parentId : null;
+      byParent.set(k, [...(byParent.get(k) ?? []), f]);
+    }
+    const out: Array<{ f: GalleryFolder; depth: number; coveredBy: boolean }> = [];
+    const walk = (parent: string | null, depth: number, covered: boolean) => {
+      const kids = (byParent.get(parent) ?? []).sort((a, b) => a.name.localeCompare(b.name));
+      for (const f of kids) {
+        out.push({ f, depth, coveredBy: covered });
+        if (depth < 32) walk(f.id, depth + 1, covered || done.has(f.id));
+      }
+    };
+    walk(null, 0, false);
+    return out;
+  }, [folders, done]);
+
+  async function add(folderId: string) {
+    setBusy(folderId);
+    onError(null);
+    try {
+      const { grant } = await api.addCustomerGrant({ folderId, ...rights, ...subjectRef });
+      onAdded(grant);
+    } catch (err) {
+      onError(errText(err, t("common.error")));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="mt-3">
+      <fieldset className="rounded-md border border-line-subtle px-3 py-2.5">
+        <legend className="px-1 text-ui-xs text-ink-secondary">{t("customers.folderRights")}</legend>
+        <div className="flex flex-wrap gap-x-5 gap-y-1.5">
+          {(
+            [
+              ["canDownload", "customers.rightDownload"],
+              ["canSelect", "customers.rightSelect"],
+              ["canComment", "customers.rightComment"],
+            ] as const
+          ).map(([k, label]) => (
+            <label key={k} className="inline-flex items-center gap-2 text-ui-sm text-ink-primary cursor-pointer">
+              <input
+                type="checkbox"
+                checked={rights[k]}
+                onChange={(e) => setRights((r) => ({ ...r, [k]: e.target.checked }))}
+                className="accent-[rgb(var(--accent))]"
+              />
+              {t(label)}
+            </label>
+          ))}
+        </div>
+        <p className="text-ui-xs text-ink-tertiary mt-1.5">{t("customers.folderRightsHint")}</p>
+      </fieldset>
+      <ul className="mt-3 max-h-72 overflow-y-auto divide-y divide-line-subtle -mx-1 px-1">
+        {folders === null ? (
+          <li className="py-3 text-ui-sm text-ink-tertiary">{t("common.loading")}</li>
+        ) : rows.length === 0 ? (
+          <li className="py-3 text-ui-sm text-ink-tertiary">{t("customers.noFolders")}</li>
+        ) : (
+          rows.map(({ f, depth, coveredBy }) => (
+            <li key={f.id} className="flex items-center gap-3 py-1.5" style={{ paddingLeft: depth * 18 }}>
+              <span className="text-ink-tertiary"><FolderIcon /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm truncate text-ink-primary">{f.name}</span>
+                <span className="block text-xs text-ink-tertiary">
+                  {t(f.totalGalleryCount === 1 ? "customers.pageGalleriesOne" : "customers.pageGalleriesMany", {
+                    count: f.totalGalleryCount,
+                  })}
+                </span>
+              </span>
+              {done.has(f.id) ? (
+                <GrantedMark />
+              ) : coveredBy ? (
+                <span className="text-xs text-ink-tertiary shrink-0">{t("customers.coveredByParent")}</span>
+              ) : (
+                <Button size="sm" variant="ghost" onClick={() => add(f.id)} disabled={busy !== null}>
+                  {t("customers.grant")}
+                </Button>
+              )}
+            </li>
+          ))
+        )}
+      </ul>
+    </div>
   );
 }
 
@@ -1126,6 +1269,28 @@ function OrgIcon() {
       <path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16" />
       <path d="M15 10h4a1 1 0 0 1 1 1v10" />
       <path d="M3 21h18M8 8h3M8 12h3M8 16h3" />
+    </svg>
+  );
+}
+
+function folderRightsText(
+  t: ReturnType<typeof useT>,
+  g: CustomerGrant
+): string {
+  const rights = [
+    g.canDownload ? t("customers.rightDownload") : null,
+    g.canSelect ? t("customers.rightSelect") : null,
+    g.canComment ? t("customers.rightComment") : null,
+  ].filter(Boolean);
+  return t("customers.folderChipTitle", {
+    rights: rights.length ? rights.join(", ") : t("customers.rightsViewOnly"),
+  });
+}
+
+function FolderIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
     </svg>
   );
 }

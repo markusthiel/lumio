@@ -665,6 +665,7 @@ model GalleryFolder {
   children  GalleryFolder[] @relation("FolderTree")
   name      String   @db.VarChar(120)
   galleries Gallery[]
+  customerGrants CustomerGrant[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -2919,6 +2920,18 @@ model CustomerGrant {
   landingPage     LandingPage? @relation(fields: [landingPageId], references: [id], onDelete: Cascade)
   galleryAccessId String?  @db.Uuid
   galleryAccess   GalleryAccess? @relation(fields: [galleryAccessId], references: [id], onDelete: Cascade)
+  /// Folder grant: everything in the folder and its subfolders.
+  folderId        String?  @db.Uuid
+  folder          GalleryFolder? @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  /// Rights for the shares created through a folder grant (null otherwise).
+  canDownload     Boolean?
+  canComment      Boolean?
+  canSelect       Boolean?
+  /// Set on a share grant that was created by opening a gallery through a
+  /// folder grant. Valid only while the gallery is still in that folder.
+  viaFolderGrantId String? @db.Uuid
+  viaFolderGrant  CustomerGrant?  @relation("FolderDerived", fields: [viaFolderGrantId], references: [id], onDelete: Cascade)
+  derivedGrants   CustomerGrant[] @relation("FolderDerived")
 
   createdAt       DateTime @default(now())
 
@@ -2927,6 +2940,8 @@ model CustomerGrant {
   @@index([orgId])
   @@index([landingPageId])
   @@index([galleryAccessId])
+  @@index([folderId])
+  @@index([viaFolderGrantId])
   @@map("customer_grants")
 }
 

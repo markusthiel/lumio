@@ -16,6 +16,14 @@ import { randomBytes, createHash } from "node:crypto";
 
 import { prisma } from "../db.js";
 import { isTenantPubliclyVisible } from "./tenant.js";
+import { generateAccessToken } from "./ids.js";
+import {
+  coveringFolderGrant,
+  folderGrantsFor,
+  isInSubtree,
+  loadFolders,
+  type FolderGrant,
+} from "./customer-folders.js";
 
 export const CUSTOMER_COOKIE = "lumio_customer";
 
@@ -271,16 +279,21 @@ export interface CustomerGalleryAccess {
   passwordHash: string | null;
 }
 
+type AccessGrantRow = {
+  customerId: string | null;
+  viaFolderGrantId?: string | null;
+  galleryAccess: { id: string; createdAt: Date } | null;
+};
+
 /**
  * Picks the access a signed-in customer opens a gallery with. Several can
- * match (one of their own, one of their company): their own wins, so a
- * contact with a personal selection never lands in the company's. Among
- * equals the oldest access wins, which keeps the choice stable.
+ * match: an access assigned directly beats one created through a folder,
+ * and the customer's own beats their company's, so a contact with a
+ * personal selection never lands in the company's. Among equals the oldest
+ * access wins, which keeps the choice stable.
  */
-export function pickCustomerAccess<
-  T extends { customerId: string | null; galleryAccess: { id: string; createdAt: Date } | null },
->(grants: T[]): T | null {
-  const rank = (g: T) => (g.customerId ? 0 : 1);
+export function pickCustomerAccess<T extends AccessGrantRow>(grants: T[]): T | null {
+  const rank = (g: T) => (g.viaFolderGrantId ? 2 : 0) + (g.customerId ? 0 : 1);
   const usable = grants.filter((g) => g.galleryAccess);
   usable.sort(
     (a, b) =>
@@ -291,43 +304,142 @@ export function pickCustomerAccess<
 }
 
 /**
- * The access a signed-in customer has to this gallery, or null. Cheap when
- * nobody is signed in: without the customer cookie there is no query at all.
+ * Access grants of a customer for one gallery that are still valid: a grant
+ * derived from a folder grant only counts while the gallery is still filed
+ * below that folder (a gallery moved elsewhere leaves the customer's view).
  */
-export async function customerGalleryAccess(
-  req: FastifyRequest,
-  gallery: { id: string; tenantId: string }
-): Promise<CustomerGalleryAccess | null> {
-  if (!req.cookies?.[CUSTOMER_COOKIE]) return null;
-  const ctx = await loadCustomer(req);
-  if (!ctx || ctx.customer.tenantId !== gallery.tenantId) return null;
+async function validAccessGrants(
+  customer: CustomerContext["customer"],
+  galleryId: string,
+  galleryFolderId: string | null,
+  extra: { galleryAccessId?: string } = {}
+) {
   const grants = await prisma.customerGrant.findMany({
     where: {
-      ...customerGrantWhere(ctx.customer),
-      galleryAccess: liveAccessWhere(gallery.id),
+      ...customerGrantWhere(customer),
+      ...(extra.galleryAccessId ? { galleryAccessId: extra.galleryAccessId } : {}),
+      galleryAccess: liveAccessWhere(galleryId),
     },
     select: {
       customerId: true,
+      viaFolderGrantId: true,
+      viaFolderGrant: { select: { folderId: true } },
       galleryAccess: {
         select: { id: true, createdAt: true, passwordHash: true },
       },
     },
   });
-  const best = pickCustomerAccess(grants);
-  if (!best?.galleryAccess) return null;
-  return {
-    customerId: ctx.customer.id,
-    accessId: best.galleryAccess.id,
-    passwordHash: best.galleryAccess.passwordHash,
-  };
+  if (!grants.some((g) => g.viaFolderGrantId)) return grants;
+  const folders = await loadFolders(customer.tenantId);
+  return grants.filter(
+    (g) =>
+      !g.viaFolderGrantId ||
+      (!!g.viaFolderGrant?.folderId &&
+        isInSubtree(folders, galleryFolderId, g.viaFolderGrant.folderId))
+  );
+}
+
+/**
+ * The access a signed-in customer has to this gallery, or null. Cheap when
+ * nobody is signed in: without the customer cookie there is no query at all.
+ *
+ * Covered only by a folder grant and opened for the first time: a share is
+ * created for the customer (or their company) with the rights of the folder
+ * grant, and recorded as a grant derived from it. From then on it behaves
+ * like any assigned share; the studio sees it in the gallery's Share tab.
+ */
+export async function customerGalleryAccess(
+  req: FastifyRequest,
+  gallery: { id: string; tenantId: string; folderId?: string | null }
+): Promise<CustomerGalleryAccess | null> {
+  if (!req.cookies?.[CUSTOMER_COOKIE]) return null;
+  const ctx = await loadCustomer(req);
+  if (!ctx || ctx.customer.tenantId !== gallery.tenantId) return null;
+
+  const folderId =
+    gallery.folderId !== undefined
+      ? gallery.folderId
+      : (
+          await prisma.gallery.findUnique({
+            where: { id: gallery.id },
+            select: { folderId: true },
+          })
+        )?.folderId ?? null;
+
+  const best = pickCustomerAccess(
+    await validAccessGrants(ctx.customer, gallery.id, folderId)
+  );
+  if (best?.galleryAccess) {
+    return {
+      customerId: ctx.customer.id,
+      accessId: best.galleryAccess.id,
+      passwordHash: best.galleryAccess.passwordHash,
+    };
+  }
+
+  if (!folderId) return null;
+  const folderGrants = await folderGrantsFor(customerGrantWhere(ctx.customer));
+  if (folderGrants.length === 0) return null;
+  const folders = await loadFolders(ctx.customer.tenantId);
+  const cover = coveringFolderGrant(folders, folderGrants, folderId);
+  if (!cover) return null;
+
+  const accessId = await ensureFolderAccess(ctx, cover, gallery.id);
+  return { customerId: ctx.customer.id, accessId, passwordHash: null };
+}
+
+/**
+ * Creates (once) the share a folder grant gives for one gallery. Serialised
+ * per folder grant and gallery, so two tabs opening the gallery at the same
+ * moment end up with one share, not two.
+ */
+async function ensureFolderAccess(
+  ctx: CustomerContext,
+  grant: FolderGrant,
+  galleryId: string
+): Promise<string> {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`cfg:${grant.id}:${galleryId}`}))`;
+    const existing = await tx.customerGrant.findFirst({
+      where: { viaFolderGrantId: grant.id, galleryAccess: { galleryId } },
+      select: { galleryAccessId: true },
+    });
+    if (existing?.galleryAccessId) return existing.galleryAccessId;
+
+    const label = grant.customerId
+      ? ctx.customer.name || ctx.customer.email
+      : ctx.org?.name ?? ctx.customer.email;
+    const access = await tx.galleryAccess.create({
+      data: {
+        galleryId,
+        token: generateAccessToken(),
+        label: label.slice(0, 100),
+        emails: grant.customerId ? [ctx.customer.email] : [],
+        canDownload: grant.canDownload,
+        canComment: grant.canComment,
+        canSelect: grant.canSelect,
+      },
+      select: { id: true },
+    });
+    await tx.customerGrant.create({
+      data: {
+        tenantId: ctx.customer.tenantId,
+        customerId: grant.customerId ? ctx.customer.id : null,
+        orgId: grant.customerId ? null : ctx.customer.orgId,
+        galleryAccessId: access.id,
+        viaFolderGrantId: grant.id,
+      },
+    });
+    return access.id;
+  });
 }
 
 /**
  * Re-checks a gallery cookie that was issued through the portal: the same
- * customer is still signed in here and still has this access (directly or
- * through their company). Taking the access away, disabling the customer or
- * signing out therefore closes the gallery on the next request, not only when
- * the 8-hour gallery cookie runs out.
+ * customer is still signed in here and still has this access (directly, via
+ * their company, or via a folder the gallery is still filed in). Taking the
+ * access away, disabling the customer or signing out therefore closes the
+ * gallery on the next request, not only when the 8-hour cookie runs out.
  */
 export async function customerStillHasAccess(
   req: FastifyRequest,
@@ -336,8 +448,16 @@ export async function customerStillHasAccess(
 ): Promise<boolean> {
   const ctx = await loadCustomer(req);
   if (!ctx || ctx.customer.id !== customerId) return false;
-  const n = await prisma.customerGrant.count({
-    where: { ...customerGrantWhere(ctx.customer), galleryAccessId: accessId },
+  const access = await prisma.galleryAccess.findUnique({
+    where: { id: accessId },
+    select: { galleryId: true, gallery: { select: { folderId: true, tenantId: true } } },
   });
-  return n > 0;
+  if (!access || access.gallery.tenantId !== ctx.customer.tenantId) return false;
+  const grants = await validAccessGrants(
+    ctx.customer,
+    access.galleryId,
+    access.gallery.folderId,
+    { galleryAccessId: accessId }
+  );
+  return grants.length > 0;
 }

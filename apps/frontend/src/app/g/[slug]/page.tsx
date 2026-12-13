@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
+import Link from "next/link";
 import {
   api,
   ApiError,
@@ -17,6 +18,7 @@ import {
   usePresignRefresh,
 } from "@/lib/presignRefresh";
 import { useT } from "@/lib/i18n";
+import { PORTAL_RETURN_KEY } from "@/components/customer/portalReturn";
 import { useErrorText } from "@/lib/error-i18n";
 
 // Next.js 16 verlangt einen <Suspense>-Boundary um useSearchParams() —
@@ -329,10 +331,22 @@ function PublicGalleryInner() {
  *  geöffnet wurde (#100): ein Klick zurück zu allen Galerien des Kunden. */
 function BackToPortal() {
   const t = useT();
+  // Zurück dorthin, wo der Kunde im Portal war (Übersicht oder Ordner);
+  // das Portal merkt sich die Seite beim Anzeigen.
+  const [href, setHref] = useState("/c");
+  useEffect(() => {
+    try {
+      const v = sessionStorage.getItem(PORTAL_RETURN_KEY);
+      if (v && v.startsWith("/c")) setHref(v);
+    } catch {
+      /* Storage gesperrt: Übersicht */
+    }
+  }, []);
   return (
     <div className="px-4 sm:px-6 md:px-12 pt-3">
-      <a
-        href="/c"
+      <Link
+        href={href}
+        prefetch={false}
         className="inline-flex items-center gap-1.5 text-ui-sm opacity-70 hover:opacity-100 transition-opacity duration-motion"
         style={{ color: "var(--brand-fg)" }}
       >
@@ -340,7 +354,7 @@ function BackToPortal() {
           <path d="M10 3L5 8l5 5" />
         </svg>
         {t("customerPortal.backToPortal")}
-      </a>
+      </Link>
     </div>
   );
 }

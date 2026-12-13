@@ -29,6 +29,17 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Added
+- **Customer accounts: folders** (#100, #73). A folder can now be assigned to a customer or a company. They see every gallery in it and in all of its subfolders, including galleries filed there later, and browse the tree in the portal: folder cards with the newest cover, a breadcrumb from the assigned folder down, subfolders, then the galleries with their selection state. Nothing above the assigned folder is visible, and folders without a published gallery are left out.
+- **Rights per folder grant.** When assigning a folder, choose whether the galleries in it allow download, selection and comments. The first time the customer opens a gallery from the folder, a share named after the customer or company is created with these rights; from then on it behaves like any share and shows up in the gallery's Share tab, marked with the folder it came from.
+- Folders are assigned under *Studio → Customers → Assign → Folders* (owner and admin).
+
+### Changed
+- A gallery opened from the portal leads back to where the customer came from (overview or folder).
+
+### Security
+- A share created through a folder only works while the gallery is still filed in that folder: moving the gallery elsewhere or removing the folder grant closes it for the customer on the next request. The selection and comments stay with the share in the studio.
+
 ## [0.107.0] - 2026-12-13
 
 A pull is enough. No database migration, no configuration change. Only the main server is affected (API and frontend).
