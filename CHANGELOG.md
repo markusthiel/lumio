@@ -29,6 +29,14 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Changed
+- **Customer gallery: one way to select, always visible** (#93, #97). In a gallery where the customer may select, every thumbnail now shows a check mark you can click right away. There is no selection mode to switch on first. Clicking the check selects the image, clicking the image opens it. The check is the same selection the studio sees, and the large view uses the same check (it used to be a star). The separate "Pick" list for downloads, which only lived in the browser, is now only offered in galleries without selection rights, so customers no longer see two different markers. Studio views show customer selections with the same check.
+
+### Added
+- **Customer gallery: select a range with Shift-click** (#92). Shift-click on a check applies the state of the last clicked image to every image in between, the same way as in the studio. The selection limit still applies: if the range doesn't fit, Lumio selects as many as fit and says so.
+- **Studio: select in the large view** (#87). The large view has a Select button (or the spacebar), so you can go through images one by one and select them without going back to the grid. It shows how many images are selected in total.
+- **Pages: undo adding a gallery** (#89). In the "Add galleries" dialog, a gallery you just added can be removed again right there.
+
 ## [0.102.1] - 2026-12-13
 
 A pull is enough. Only the main server is affected (API and frontend). If you want to use `SIGNUP_BLOCKED_EMAIL_DOMAINS`, set it in `.env` before the deploy.

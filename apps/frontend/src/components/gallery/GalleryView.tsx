@@ -316,6 +316,150 @@ export function GalleryView({
     return out;
   }, [filtered, meta.sections, filter, sortMode]);
 
+  // ---- Auswahl direkt im Raster (#93, #97, #92) --------------------------
+  // In einer Kollaborations-Galerie mit Auswahlrecht gibt es genau EIN
+  // Auswahl-Symbol: den Haken. Er sitzt immer sichtbar auf jeder Kachel
+  // (kein Auswahl-Modus mehr), schreibt in die Server-Auswahl, die das
+  // Studio sieht (= `liked`), und ist derselbe Zustand wie der Haken in
+  // der Einzelansicht. Klick auf den Haken wählt aus, Klick aufs Bild
+  // öffnet es. Shift-Klick überträgt den Zustand des zuletzt normal
+  // angeklickten Bildes (Anker) auf den Bereich bis zum Ziel, in der
+  // angezeigten Reihenfolge (orderedFiles) — wie im Studio-Raster. Der
+  // Anker bleibt stehen, mehrere Shift-Klicks verschieben den Bereich.
+  // Die lokale Download-Merkliste (pickMode) bleibt nur für Galerien
+  // ohne Auswahlrecht — sonst hätten Kunden wieder zwei Haken.
+  type Anchor = { id: string; select: boolean } | null;
+  const selectAnchorRef = useRef<Anchor>(null);
+  const pickAnchorRef = useRef<Anchor>(null);
+  const [gridLimitMessage, setGridLimitMessage] = useState<string | null>(
+    null
+  );
+  useEffect(() => {
+    if (!gridLimitMessage) return;
+    const id = setTimeout(() => setGridLimitMessage(null), 3500);
+    return () => clearTimeout(id);
+  }, [gridLimitMessage]);
+
+  /** IDs von `anchor` bis `target` (inklusive) in Anzeige-Reihenfolge;
+   *  ohne gültigen Anker nur `target`. */
+  const rangeIds = useCallback(
+    (anchor: string | null, target: string): string[] => {
+      const ids = orderedFiles.map((f) => f.id);
+      const b = ids.indexOf(target);
+      const a = anchor ? ids.indexOf(anchor) : -1;
+      if (a < 0 || b < 0) return [target];
+      const [from, to] = a < b ? [a, b] : [b, a];
+      return ids.slice(from, to + 1);
+    },
+    [orderedFiles]
+  );
+
+  const toggleSelected = useCallback(
+    async (fileId: string, shift: boolean) => {
+      const anchor = selectAnchorRef.current;
+      const useRange =
+        shift && !!anchor && orderedFiles.some((f) => f.id === anchor.id);
+      let target: boolean;
+      let ids: string[];
+      if (useRange && anchor) {
+        target = anchor.select;
+        ids = rangeIds(anchor.id, fileId);
+      } else {
+        target = !(mySelections[fileId]?.liked ?? false);
+        ids = [fileId];
+        selectAnchorRef.current = { id: fileId, select: target };
+      }
+      // Nur die, die sich wirklich ändern.
+      ids = ids.filter((id) => (mySelections[id]?.liked ?? false) !== target);
+      // Auswahl-Limit: beim Hinzufügen nur so viele wie noch Platz ist,
+      // in Anzeige-Reihenfolge ab dem Anker.
+      if (target && meta.selectionLimit !== null) {
+        const already = Object.values(mySelections).filter(
+          (s) => s.liked
+        ).length;
+        const room = Math.max(0, meta.selectionLimit - already);
+        if (ids.length > room) {
+          setGridLimitMessage(
+            t("gallery.selectionLimitReached", { limit: meta.selectionLimit })
+          );
+          // Vom geklickten Bild aus Richtung Anker auffüllen, damit das
+          // angeklickte Bild auf jeden Fall dabei ist, wenn Platz ist.
+          if (ids[ids.length - 1] !== fileId) ids.reverse();
+          ids = ids.slice(ids.length - room);
+        }
+      }
+      if (ids.length === 0) return;
+      const previous = new Map(
+        ids.map((id) => [
+          id,
+          mySelections[id] ?? { color: null, rating: null, liked: false },
+        ])
+      );
+      for (const [id, prev] of previous) {
+        onSelectionChange(id, { ...prev, liked: target });
+      }
+      // Nacheinander speichern: bei vielen Bildern (Shift-Bereich) keine
+      // Request-Lawine, und das Server-Limit greift in Klick-Reihenfolge.
+      let limitHit = false;
+      for (const [id, prev] of previous) {
+        if (limitHit) {
+          onSelectionChange(id, prev);
+          continue;
+        }
+        try {
+          await api.setSelection(slug, id, { ...prev, liked: target });
+        } catch (err) {
+          onSelectionChange(id, prev);
+          if (
+            err instanceof ApiError &&
+            err.code === "selection_limit_reached"
+          ) {
+            limitHit = true;
+            setGridLimitMessage(
+              t("gallery.selectionLimitReached", {
+                limit: meta.selectionLimit ?? 0,
+              })
+            );
+          } else {
+            console.error(err);
+          }
+        }
+      }
+    },
+    [
+      mySelections,
+      orderedFiles,
+      rangeIds,
+      meta.selectionLimit,
+      onSelectionChange,
+      slug,
+      t,
+    ]
+  );
+
+  const togglePicked = useCallback(
+    (fileId: string, shift: boolean) => {
+      const anchor = pickAnchorRef.current;
+      if (
+        !shift ||
+        !anchor ||
+        !orderedFiles.some((f) => f.id === anchor.id)
+      ) {
+        pickAnchorRef.current = { id: fileId, select: !picks.picked.has(fileId) };
+        picks.toggle(fileId);
+        return;
+      }
+      const ids = rangeIds(anchor.id, fileId);
+      if (anchor.select) picks.add(ids);
+      else for (const id of ids) picks.remove(id);
+    },
+    [picks, rangeIds, orderedFiles]
+  );
+  // Merkliste nur ohne Auswahlrecht (siehe oben).
+  const pickingAllowed = !interactive && meta.downloadEnabled;
+  const pickCount = pickingAllowed ? picks.size : 0;
+
+
   const stats = useMemo(() => {
     const sels = Object.values(mySelections);
     return {
@@ -471,7 +615,7 @@ export function GalleryView({
                 <FilterChip
                   active={filter === "liked"}
                   onClick={() => setFilter("liked")}
-                  label={`★ ${stats.liked}`}
+                  label={`✓ ${stats.liked}`}
                 />
                 <FilterChip
                   active={filter === "green"}
@@ -532,7 +676,7 @@ export function GalleryView({
             {/* Pick-Modus-Toggle — nur sichtbar wenn Downloads aktiviert
                 und es überhaupt Files gibt. Im pickMode zeigen Tiles
                 Checkboxes; Klick aufs Tile = picken statt Lightbox. */}
-            {meta.downloadEnabled && stats.total > 0 && (
+            {pickingAllowed && stats.total > 0 && (
               <button
                 onClick={() => setPickMode((m) => !m)}
                 style={{
@@ -564,7 +708,7 @@ export function GalleryView({
                     ? t("gallery.pickModeExit")
                     : t("gallery.pickModeEnter")}
                 </span>
-                {picks.size > 0 && (
+                {pickCount > 0 && (
                   <span
                     style={{
                       backgroundColor: "rgb(var(--brand-accent))",
@@ -718,7 +862,7 @@ export function GalleryView({
           aktiv ist, sonst überdeckt sie die letzten Tiles. */}
       <section
         className={`px-4 sm:px-6 md:px-12 pt-6 max-w-7xl mx-auto ${
-          picks.size > 0 ? "pb-32" : "pb-16"
+          pickCount > 0 ? "pb-32" : "pb-16"
         }`}
       >
         {filtered.length === 0 ? (
@@ -739,9 +883,11 @@ export function GalleryView({
             onOpen={(f) =>
               setLightboxIdx(orderedFiles.findIndex((ff) => ff.id === f.id))
             }
-          pickMode={pickMode}
+          pickMode={pickingAllowed && pickMode}
                         pickedIds={picks.picked}
-                        onTogglePick={picks.toggle}
+                        onTogglePick={togglePicked}
+                        selectable={interactive}
+                        onToggleSelect={toggleSelected}
                       />
         ) : (
           /* Sections-Modus: Default-Bucket zuerst, dann pro Section
@@ -776,9 +922,11 @@ export function GalleryView({
                             orderedFiles.findIndex((ff) => ff.id === f.id)
                           )
                         }
-                      pickMode={pickMode}
+                      pickMode={pickingAllowed && pickMode}
                         pickedIds={picks.picked}
-                        onTogglePick={picks.toggle}
+                        onTogglePick={togglePicked}
+                        selectable={interactive}
+                        onToggleSelect={toggleSelected}
                       />
                     </div>
                   )}
@@ -801,9 +949,11 @@ export function GalleryView({
                               orderedFiles.findIndex((ff) => ff.id === f.id)
                             )
                           }
-                        pickMode={pickMode}
+                        pickMode={pickingAllowed && pickMode}
                         pickedIds={picks.picked}
-                        onTogglePick={picks.toggle}
+                        onTogglePick={togglePicked}
+                        selectable={interactive}
+                        onToggleSelect={toggleSelected}
                       />
                       </div>
                     );
@@ -856,7 +1006,17 @@ export function GalleryView({
           aufgebaute Auswahl nicht verliert wenn er den pickMode
           ausgeschaltet hat ("ich hab 5 Bilder gepickt, will jetzt
           aber wieder browsen — die 5 sollen aber bleiben"). */}
-      {picks.size > 0 && meta.downloadEnabled && (
+      {/* Hinweis, wenn eine Auswahl im Raster am Limit scheitert. */}
+      {gridLimitMessage && lightboxIdx === null && (
+        <div
+          role="status"
+          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 max-w-[90vw] px-4 py-2.5 rounded-lg bg-black/85 text-white text-ui-sm shadow-lg backdrop-blur"
+        >
+          {gridLimitMessage}
+        </div>
+      )}
+
+      {pickCount > 0 && (
         <div
           className="fixed bottom-0 left-0 right-0 z-30 backdrop-blur-md"
           style={{
@@ -1186,6 +1346,8 @@ function FilesGrid({
   pickMode,
   pickedIds,
   onTogglePick,
+  selectable,
+  onToggleSelect,
 }: {
   files: PublicFile[];
   mode: "justified" | "equal";
@@ -1194,7 +1356,10 @@ function FilesGrid({
   onOpen: (f: PublicFile) => void;
   pickMode: boolean;
   pickedIds: Set<string>;
-  onTogglePick: (fileId: string) => void;
+  onTogglePick: (fileId: string, shift: boolean) => void;
+  /** Auswahl-Haken (Server-Auswahl) auf jeder Kachel zeigen. */
+  selectable: boolean;
+  onToggleSelect: (fileId: string, shift: boolean) => void;
 }) {
   if (mode === "justified") {
     return (
@@ -1210,7 +1375,9 @@ function FilesGrid({
             onOpen={() => onOpen(f)}
             pickMode={pickMode}
             isPicked={pickedIds.has(f.id)}
-            onTogglePick={() => onTogglePick(f.id)}
+            onTogglePick={(shift) => onTogglePick(f.id, shift)}
+            selectable={selectable}
+            onToggleSelect={(shift) => onToggleSelect(f.id, shift)}
           />
         ))}
         <i className="grow-[10] block" aria-hidden="true" />
@@ -1235,7 +1402,9 @@ function FilesGrid({
           onOpen={() => onOpen(f)}
           pickMode={pickMode}
           isPicked={pickedIds.has(f.id)}
-          onTogglePick={() => onTogglePick(f.id)}
+          onTogglePick={(shift) => onTogglePick(f.id, shift)}
+          selectable={selectable}
+          onToggleSelect={(shift) => onToggleSelect(f.id, shift)}
         />
       ))}
     </div>
@@ -1364,6 +1533,8 @@ function GalleryTile({
   pickMode,
   isPicked,
   onTogglePick,
+  selectable = false,
+  onToggleSelect,
   commented = false,
 }: {
   file: PublicFile;
@@ -1374,7 +1545,12 @@ function GalleryTile({
   /** Wenn true: Klick aufs Tile = toggle pick statt Lightbox. */
   pickMode: boolean;
   isPicked: boolean;
-  onTogglePick: () => void;
+  onTogglePick: (shift: boolean) => void;
+  /** Auswahl-Haken immer sichtbar (Kollaborations-Galerie mit
+   *  Auswahlrecht). Klick auf den Haken wählt aus, Klick aufs Bild
+   *  öffnet die Einzelansicht. */
+  selectable?: boolean;
+  onToggleSelect?: (shift: boolean) => void;
   /** Wenn true: dezentes Sprechblasen-Icon (Visitor hat hier Feedback). */
   commented?: boolean;
 }) {
@@ -1392,6 +1568,10 @@ function GalleryTile({
   // derselben URL nicht — dann Galerie-Daten neu laden. Kommt eine neue
   // URL herein, startet die Selbstheilung von vorn.
   const refreshUrls = useRefreshUrls();
+  const t = useT();
+  const selected = selectable && !!sel?.liked;
+  // Rahmen um die Kachel: gepickt (Merkliste) oder ausgewählt (Haken).
+  const highlighted = (pickMode && isPicked) || selected;
   useEffect(() => {
     imgAttemptRef.current = 0;
     setImgFailed(false);
@@ -1470,14 +1650,16 @@ function GalleryTile({
       }}
     >
       <button
-        onClick={() => (pickMode ? onTogglePick() : onOpen())}
+        onClick={(e) => (pickMode ? onTogglePick(e.shiftKey) : onOpen())}
+        // Shift-Klick soll keinen Text markieren.
+        onMouseDown={(e) => {
+          if (pickMode && e.shiftKey) e.preventDefault();
+        }}
         className={`block w-full h-full overflow-hidden rounded bg-white/5 relative group focus:outline-none ${
-          pickMode && isPicked
-            ? "ring-2 ring-offset-2 ring-offset-transparent"
-            : ""
+          highlighted ? "ring-2 ring-offset-2 ring-offset-transparent" : ""
         }`}
         style={
-          pickMode && isPicked
+          highlighted
             ? { boxShadow: "0 0 0 3px var(--brand-accent, #FF4D2E)" }
             : undefined
         }
@@ -1542,11 +1724,6 @@ function GalleryTile({
                   : "bg-green-500"
               }`}
             />
-          </div>
-        )}
-        {sel?.liked && (
-          <div className="absolute top-2 right-2 text-amber-300 text-lg drop-shadow-lg">
-            ★
           </div>
         )}
 
@@ -1631,7 +1808,67 @@ function GalleryTile({
           </div>
         )}
       </button>
+
+      {/* Auswahl-Haken (#93, #97): immer sichtbar, eigener Button neben
+          dem Bild-Button (kein Button im Button). Oben rechts — oben
+          links sitzt der Farbpunkt. */}
+      {selectable && onToggleSelect && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleSelect(e.shiftKey);
+          }}
+          onMouseDown={(e) => {
+            if (e.shiftKey) e.preventDefault();
+          }}
+          aria-pressed={selected}
+          aria-label={
+            selected ? t("gallery.selectRemove") : t("gallery.selectAdd")
+          }
+          title={selected ? t("gallery.selectRemove") : t("gallery.selectAddTitle")}
+          className="absolute top-1 right-1 p-1.5 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+        >
+          <CheckCircle checked={selected} />
+        </button>
+      )}
     </div>
+  );
+}
+
+/** Runder Auswahl-Haken. Leer: halbtransparenter Kreis mit weißem Rand
+ *  (auf hellen wie dunklen Bildern erkennbar). Ausgewählt: Akzentfarbe. */
+function CheckCircle({ checked }: { checked: boolean }) {
+  return (
+    <span
+      className="flex items-center justify-center w-7 h-7 rounded-full border-2 backdrop-blur-sm shadow transition-colors duration-motion"
+      style={
+        checked
+          ? {
+              backgroundColor: "rgb(var(--brand-accent))",
+              borderColor: "rgb(var(--brand-accent))",
+              color: "rgb(var(--brand-accent-contrast))",
+            }
+          : {
+              backgroundColor: "rgba(0,0,0,0.35)",
+              borderColor: "rgba(255,255,255,0.85)",
+              color: "rgba(255,255,255,0.55)",
+            }
+      }
+    >
+      <svg
+        viewBox="0 0 16 16"
+        className="w-4 h-4"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <polyline points="3 8 7 12 13 4" />
+      </svg>
+    </span>
   );
 }
 
@@ -2479,7 +2716,7 @@ function Lightbox({
               style={{ transition: "opacity 600ms ease-out" }}
             >
               <span><Kbd>←</Kbd> <Kbd>→</Kbd> {t("gallery.hintNavigate")}</span>
-              <span><Kbd>Space</Kbd> ★</span>
+              <span><Kbd>Space</Kbd> ✓</span>
               <span><Kbd>1</Kbd><Kbd>2</Kbd><Kbd>3</Kbd> ●</span>
               <span><Kbd>Esc</Kbd> ✕</span>
             </div>
@@ -2645,14 +2882,27 @@ function SelectionPill({
         onClick={onToggleLike}
         className={`h-9 px-4 rounded-full border transition-all duration-motion ease-out flex items-center gap-2 ${
           liked
-            ? "bg-amber-400 border-amber-300 text-neutral-950"
+            ? ""
             : "border-white/20 text-white/80 hover:text-white hover:border-white/50"
         }`}
+        // Gleicher Haken in Akzentfarbe wie auf den Kacheln (#97).
+        style={
+          liked
+            ? {
+                backgroundColor: "rgb(var(--brand-accent))",
+                borderColor: "rgb(var(--brand-accent))",
+                color: "rgb(var(--brand-accent-contrast))",
+              }
+            : undefined
+        }
+        aria-pressed={liked}
         aria-label={t("gallery.like")}
         title={t("gallery.likeTitle")}
       >
-        <StarIcon filled={liked} />
-        <span className="text-ui-xs font-medium">{t("gallery.like")}</span>
+        <CheckIcon />
+        <span className="text-ui-xs font-medium">
+          {liked ? t("gallery.selected") : t("gallery.like")}
+        </span>
       </button>
     </div>
   );
@@ -2661,21 +2911,23 @@ function SelectionPill({
 /** Tab-Button für die Mode-Umschaltung am unteren Rand. Bewusst groß
  *  und mit Label+Icon — das ist die zentrale Bedien-Entscheidung des
  *  Kunden, soll nicht versteckt sein. */
-/** Stern-Icon — gefüllt wenn der Visitor das Bild in seine Auswahl
- *  aufgenommen hat, hohl sonst. Stern statt Herz weil "Herz" emotional
- *  ist, "Stern" eindeutiger ein Auswahl-Marker. */
-function StarIcon({ filled }: { filled: boolean }) {
+/** Auswahl-Haken für die Einzelansicht — derselbe Marker wie auf den
+ *  Kacheln. Früher ein Stern; Kunden hielten Stern und Kachel-Haken für
+ *  zwei verschiedene Dinge (#97). */
+function CheckIcon() {
   return (
     <svg
       width="16"
       height="16"
       viewBox="0 0 16 16"
-      fill={filled ? "currentColor" : "none"}
+      fill="none"
       stroke="currentColor"
-      strokeWidth="1.5"
+      strokeWidth="2.25"
+      strokeLinecap="round"
       strokeLinejoin="round"
+      aria-hidden="true"
     >
-      <path d="M8 1.5l1.93 3.91 4.32.63-3.13 3.05.74 4.3L8 11.36l-3.86 2.03.74-4.3L1.75 6.04l4.32-.63L8 1.5z" />
+      <polyline points="3 8 7 12 13 4" />
     </svg>
   );
 }

@@ -387,6 +387,12 @@ function AddGalleryDialog({
   const [query, setQuery] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // In diesem Dialog hinzugefügte Galerien lassen sich hier direkt wieder
+  // abwählen (#89) — für den Fall, dass man sich verklickt hat. Galerien,
+  // die schon vorher auf der Seite waren, entfernt man weiter in der
+  // Liste: dort hängen Titel und Einstellungen dran, und dort fragt
+  // Lumio vorher nach.
+  const [addedHere, setAddedHere] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     let alive = true;
@@ -410,6 +416,25 @@ function AddGalleryDialog({
     setError(null);
     try {
       await api.addPageGallery(pageId, galleryId);
+      setAddedHere((prev) => new Set(prev).add(galleryId));
+      await onChanged();
+    } catch (err) {
+      setError(errText(err, t("pages.saveFailed")));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function undoAdd(galleryId: string) {
+    setBusyId(galleryId);
+    setError(null);
+    try {
+      await api.removePageGallery(pageId, galleryId);
+      setAddedHere((prev) => {
+        const next = new Set(prev);
+        next.delete(galleryId);
+        return next;
+      });
       await onChanged();
     } catch (err) {
       setError(errText(err, t("pages.saveFailed")));
@@ -446,6 +471,7 @@ function AddGalleryDialog({
           <ul className="divide-y divide-line-subtle">
             {shown.map((g) => {
               const already = onPage.has(g.id);
+              const undoable = already && addedHere.has(g.id);
               return (
                 <li key={g.id} className="flex items-center gap-3 py-2">
                   <div className="min-w-0 flex-1">
@@ -454,13 +480,29 @@ function AddGalleryDialog({
                       {t(STATUS_KEY[g.status])}
                     </div>
                   </div>
-                  <Button
-                    size="sm"
-                    onClick={() => add(g.id)}
-                    disabled={already || full || busyId !== null}
-                  >
-                    {already ? t("pages.alreadyAdded") : t("pages.add")}
-                  </Button>
+                  {undoable ? (
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-ink-tertiary">
+                        ✓ {t("pages.alreadyAdded")}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => undoAdd(g.id)}
+                        disabled={busyId !== null}
+                      >
+                        {t("pages.remove")}
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button
+                      size="sm"
+                      onClick={() => add(g.id)}
+                      disabled={already || full || busyId !== null}
+                    >
+                      {already ? t("pages.alreadyAdded") : t("pages.add")}
+                    </Button>
+                  )}
                 </li>
               );
             })}

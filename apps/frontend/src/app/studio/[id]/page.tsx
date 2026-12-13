@@ -2109,6 +2109,8 @@ export default function GalleryDetailPage() {
           showFilename={showFilenames}
           onClose={() => setLightboxId(null)}
           onImageError={() => void refreshUrls(ERROR_MIN_AGE_MS)}
+          selected={selected}
+          onToggleSelect={toggleSelected}
         />
       )}
 
@@ -2592,9 +2594,15 @@ function Lightbox({
   showFilename,
   onClose,
   onImageError,
+  selected,
+  onToggleSelect,
 }: {
   files: GalleryFile[];
   currentId: string;
+  /** Auswahl des Rasters — in der Einzelansicht umschaltbar (#87),
+   *  damit man beim Sichten Bild für Bild auswählen kann. */
+  selected: Set<string>;
+  onToggleSelect: (fileId: string) => void;
   /** Bild lädt nicht (z. B. abgelaufene presigned URL, #95). */
   onImageError?: () => void;
   /** Dateiname unter dem Bild anzeigen? Geraete-Praeferenz des
@@ -2616,6 +2624,10 @@ function Lightbox({
     () => setI((x) => (x < files.length - 1 ? x + 1 : x)),
     [files.length]
   );
+  // Aktueller Index für den Tasten-Handler, ohne ihn bei jedem Blättern
+  // neu zu registrieren.
+  const iRef = useRef(i);
+  iRef.current = i;
 
   // Zoom + Pan (Mausrad, Pinch, Doppelklick) — identischer Hook wie in
   // der Kundengalerie. Bei jedem Bildwechsel zurücksetzen, sonst landet
@@ -2632,7 +2644,13 @@ function Lightbox({
       if (e.key === "Escape") onClose();
       else if (e.key === "ArrowLeft") prev();
       else if (e.key === "ArrowRight") next();
-      else if (e.key === "+" || e.key === "=") {
+      else if (e.key === " ") {
+        // Leertaste = aktuelles Bild aus-/abwählen, wie in der
+        // Kundengalerie.
+        e.preventDefault();
+        const f = files[iRef.current];
+        if (f) onToggleSelect(f.id);
+      } else if (e.key === "+" || e.key === "=") {
         e.preventDefault();
         zoom.zoomIn();
       } else if (e.key === "-" || e.key === "_") {
@@ -2645,7 +2663,7 @@ function Lightbox({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, prev, next, zoom]);
+  }, [onClose, prev, next, zoom, files, onToggleSelect]);
 
   const file = files[i];
   if (!file) return null;
@@ -2663,6 +2681,45 @@ function Lightbox({
       </button>
       <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30 text-white/60 text-ui-sm tabular-nums">
         {i + 1} / {files.length}
+      </div>
+
+      {/* Auswählen in der Einzelansicht (#87): derselbe Zustand wie die
+          Checkboxen im Raster. Daneben, wie viele insgesamt ausgewählt
+          sind — die Bulk-Aktionen stehen nach dem Schließen bereit. */}
+      <div className="absolute top-2.5 right-4 z-30 flex items-center gap-3">
+        {selected.size > 0 && (
+          <span className="text-white/60 text-ui-sm tabular-nums">
+            {t("studio.lbSelectedCount", { count: selected.size })}
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleSelect(file.id);
+          }}
+          aria-pressed={selected.has(file.id)}
+          title={t("studio.lbSelectTitle")}
+          className={`h-8 px-3 rounded-full border inline-flex items-center gap-2 text-ui-sm transition-colors ${
+            selected.has(file.id)
+              ? "bg-accent border-accent text-accent-contrast"
+              : "border-white/30 text-white/85 hover:text-white hover:border-white/60"
+          }`}
+        >
+          <svg
+            viewBox="0 0 16 16"
+            className="w-4 h-4"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.25"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <polyline points="3 8 7 12 13 4" />
+          </svg>
+          {selected.has(file.id) ? t("studio.lbSelected") : t("studio.lbSelect")}
+        </button>
       </div>
 
       {i > 0 && (

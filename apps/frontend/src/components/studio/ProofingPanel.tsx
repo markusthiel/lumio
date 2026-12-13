@@ -432,7 +432,7 @@ export function ProofingPanel({
                   </td>
                   <td className="text-center px-4 py-2">
                     {f.liked ? (
-                      <span className="text-amber-400">★</span>
+                      <span className="text-accent">✓</span>
                     ) : (
                       "—"
                     )}
