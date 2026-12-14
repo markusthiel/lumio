@@ -39,6 +39,7 @@ from app import app
 from db import apply_keyword_tags, get_conn, set_camera_meta
 from exif_meta import extract_all
 from storage import download_to_file
+from celery.exceptions import SoftTimeLimitExceeded
 
 log = structlog.get_logger(__name__)
 
@@ -67,6 +68,12 @@ def _run(files: list[dict]) -> dict:
             has_camera, n_tags = _backfill_one(f)
             with_camera += 1 if has_camera else 0
             tagged += 1 if n_tags else 0
+        except SoftTimeLimitExceeded:
+            # Zeitlimit erreicht: Lauf beenden statt die übrigen Dateien
+            # bis zum harten Limit weiterzuschieben (#82). Was fertig ist,
+            # bleibt fertig; ein neuer Lauf macht beim Rest weiter.
+            log.warning("backfill_photo_meta.time_limit")
+            raise
         except Exception as err:
             log.warning("backfill_photo_meta.file_failed",
                         file_id=f["id"], err=str(err))

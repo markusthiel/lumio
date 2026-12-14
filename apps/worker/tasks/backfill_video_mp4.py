@@ -42,6 +42,7 @@ import structlog
 from app import app
 from db import get_conn, upsert_rendition
 from storage import download_to_file, upload_file, rendition_key
+from celery.exceptions import SoftTimeLimitExceeded
 
 log = structlog.get_logger(__name__)
 
@@ -65,6 +66,12 @@ def run_for_gallery(self, gallery_id: str) -> dict:
                 continue
             _backfill_one(f)
             ok += 1
+        except SoftTimeLimitExceeded:
+            # Zeitlimit erreicht: Lauf beenden statt die übrigen Dateien
+            # bis zum harten Limit weiterzuschieben (#82). Was fertig ist,
+            # bleibt fertig; ein neuer Lauf macht beim Rest weiter.
+            log.warning("backfill_video_mp4.time_limit")
+            raise
         except Exception as err:
             log.warning("backfill_video_mp4.file_failed",
                         file_id=f["id"], err=str(err))
@@ -103,6 +110,12 @@ def run_global(self, limit: int = 100) -> dict:
                 continue
             _backfill_one(f)
             ok += 1
+        except SoftTimeLimitExceeded:
+            # Zeitlimit erreicht: Lauf beenden statt die übrigen Dateien
+            # bis zum harten Limit weiterzuschieben (#82). Was fertig ist,
+            # bleibt fertig; ein neuer Lauf macht beim Rest weiter.
+            log.warning("backfill_video_mp4.time_limit")
+            raise
         except Exception as err:
             log.warning("backfill_video_mp4.file_failed",
                         file_id=f["id"], err=str(err))

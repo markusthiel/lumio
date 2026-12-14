@@ -44,6 +44,7 @@ from app import app
 from db import get_conn, set_taken_at
 from exif_meta import extract_taken_at
 from storage import download_to_file
+from celery.exceptions import SoftTimeLimitExceeded
 
 log = structlog.get_logger(__name__)
 
@@ -80,6 +81,12 @@ def _run(files: list[dict]) -> dict:
                 no_exif += 1
             else:
                 ok += 1
+        except SoftTimeLimitExceeded:
+            # Zeitlimit erreicht: Lauf beenden statt die übrigen Dateien
+            # bis zum harten Limit weiterzuschieben (#82). Was fertig ist,
+            # bleibt fertig; ein neuer Lauf macht beim Rest weiter.
+            log.warning("backfill_taken_at.time_limit")
+            raise
         except Exception as err:
             log.warning("backfill_taken_at.file_failed",
                         file_id=f["id"], err=str(err))

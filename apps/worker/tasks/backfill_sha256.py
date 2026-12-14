@@ -38,6 +38,7 @@ from app import app
 from db import get_conn, update_file_sha256
 from hashing import sha256_file
 from storage import download_to_file
+from celery.exceptions import SoftTimeLimitExceeded
 
 
 log = structlog.get_logger(__name__)
@@ -95,6 +96,12 @@ def run_for_gallery(self, gallery_id: str) -> dict:
         try:
             _hash_one(f)
             ok += 1
+        except SoftTimeLimitExceeded:
+            # Zeitlimit erreicht: Lauf beenden statt die übrigen Dateien
+            # bis zum harten Limit weiterzuschieben (#82). Was fertig ist,
+            # bleibt fertig; ein neuer Lauf macht beim Rest weiter.
+            log.warning("backfill_sha256.time_limit")
+            raise
         except Exception as err:
             log.exception("backfill_sha256.file_failed",
                           file_id=f["id"], err=str(err))
