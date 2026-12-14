@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [0.110.0] - 2026-12-14
+
+A pull and a rebuild are enough for a standard setup (`docker compose up -d --build`). No database migration, no required setting. Manual steps only for hardware video encoding with Intel/AMD or a host-mounted worker temp directory, see the upgrade notes. The worker changed: update the main server first, then every worker node.
+
 ### Fixed
 - **Email changes could not be confirmed.** The confirmation link mailed to the new address (Studio → Account) pointed at `/auth/confirm-email`, a page the frontend does not have, so it showed "404 – This page could not be found". The link now goes to `/api/v1/auth/confirm-email`, where the API confirms the change. Links mailed before the update still use the old path: request the change again, or put `/api/v1` in front of `/auth/` while the link is valid (24 hours). Opening the broken link did not use up the token. (#81, thanks to leosareyka)
 - **Long videos were transcoded twice, and a hung ffmpeg blocked a worker slot forever.** With the Redis broker, Celery hands a task that is still unacknowledged after one hour to a second worker, so a transcode running longer than that ran twice in parallel, both writing the same HLS files. Tasks now have a time limit (`WORKER_TASK_TIME_LIMIT_S`, default 4 h) and Redis waits longer than that before redelivering. Every ffmpeg/ffprobe call has a timeout (encodes: `WORKER_FFMPEG_TIMEOUT_S`, default 3 h). A video that runs out of time is marked as failed with the reason instead of staying in "processing", and is not retried automatically. Trade-off: a task lost together with its worker (container killed mid-task) is now redelivered after about five hours instead of one. Multi-node setups: use the same values on every worker node. (#82, thanks to leosareyka)
