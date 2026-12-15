@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [0.111.2] - 2026-12-15
+
+A pull is enough. No database migration, no configuration change. Only the main server is affected (frontend).
+
 ### Changed
 - **Customer single view: Select at the top** (#97, feedback by rawdlite). The Select button now sits in the top bar of the single view, as in the studio, instead of in the pill at the bottom. The bottom pill keeps only the colour marks (red, yellow, green) and is hidden while the customer draws on the image, so the pen colours and the colour marks no longer appear as two identical traffic lights at the same time.
 - **Presentation galleries: the download pick list says what it is** (#93, feedback by rawdlite). The button reads "Pick for download" instead of "Pick". Once switched on, the bar at the bottom explains that the list stays in the visitor's browser and is not sent to the studio; for a selection the studio sees, use a proofing gallery. Also fixed the French wording of this button.
