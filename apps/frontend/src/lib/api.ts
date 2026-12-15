@@ -1422,7 +1422,13 @@ export const api = {
       body: JSON.stringify({ folderId, galleryIds }),
     }),
 
-  listTags: () => request<{ tags: TagSummary[] }>("/tags"),
+  /** Alle Tags des Studios. Mit `folder` (Ordner-ID oder "none") nur die
+   *  Tags der Galerien direkt in diesem Ordner samt Ober-Tags, Zahlen auf
+   *  diese Galerien begrenzt (#102). */
+  listTags: (opts?: { folder?: string }) =>
+    request<{ tags: TagSummary[] }>(
+      opts?.folder ? `/tags?folder=${encodeURIComponent(opts.folder)}` : "/tags"
+    ),
   createTag: (input: {
     name: string;
     color?: string;

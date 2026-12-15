@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Fixed
+- **Tag filter in the gallery overview** (#102, reported by rawdlite). Inside a folder the "Filter by tag" bar offered every tag of the studio, including tags no gallery in the folder uses. It now offers only tags of the galleries directly in the open folder (the same galleries the folder view shows), plus their parent tags, since a parent tag also filters its sub-tags. Tags used only on images are no longer offered anywhere in this bar: it filters galleries by their gallery tags, so those always led to an empty result. Tags you have selected stay visible so you can deselect them.
+- `GET /api/v1/tags` accepts `?folder=<id>` (or `none`): only the tags of galleries in that folder and their parent tags, with counts limited to those galleries. Without the parameter the answer is unchanged.
+
 ## [0.111.0] - 2026-12-15
 
 A pull is enough. No database migration; the new settings are optional and default to today's behaviour. Only the main server is affected (API, frontend, Caddy configuration).

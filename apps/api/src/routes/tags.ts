@@ -106,8 +106,22 @@ export async function registerTagRoutes(app: FastifyInstance) {
   // Wir liefern die Liste flach + parentId, damit das Frontend selber den
   // Baum zusammenbauen kann (oder als flache Liste rendern). Counts
   // helfen beim Aufräum-Workflow ("welche Tags sind ungenutzt?").
-  app.get("/tags", async (req) => {
-    req.requireAuth();
+  //
+  // ?folder=<uuid>|none (#102): only the tags used by galleries directly in
+  // that folder (or without a folder), plus their parent tags, because a
+  // parent tag filters its sub-tags too. Counts are limited to those
+  // galleries and their files, and to galleries the user may see. Same
+  // "direct only" rule as GET /galleries?folder= and the folder view.
+  app.get<{ Querystring: { folder?: string } }>("/tags", async (req) => {
+    const s = req.requireAuth();
+    const folderParam = req.query.folder;
+    const folderFilter =
+      folderParam === "none"
+        ? { folderId: null }
+        : folderParam && /^[0-9a-f-]{36}$/i.test(folderParam)
+          ? { folderId: folderParam }
+          : null;
+
     const tags = await prisma.tag.findMany({
       where: { tenantId: req.tenantId },
       orderBy: [{ parentId: { sort: "asc", nulls: "first" } }, { name: "asc" }],
@@ -115,15 +129,63 @@ export async function registerTagRoutes(app: FastifyInstance) {
         _count: { select: { galleries: true, files: true } },
       },
     });
+
+    if (!folderFilter) {
+      return {
+        tags: tags.map((t) => ({
+          id: t.id,
+          name: t.name,
+          color: t.color,
+          parentId: t.parentId,
+          galleryCount: t._count.galleries,
+          fileCount: t._count.files,
+        })),
+      };
+    }
+
+    const galleries = await prisma.gallery.findMany({
+      where: { tenantId: req.tenantId, ...galleryAccessWhere(s), ...folderFilter },
+      select: { id: true },
+    });
+    const galleryIds = galleries.map((g) => g.id);
+    const [galleryCounts, fileCounts] = galleryIds.length
+      ? await Promise.all([
+          prisma.galleryTag.groupBy({
+            by: ["tagId"],
+            where: { galleryId: { in: galleryIds } },
+            _count: { _all: true },
+          }),
+          prisma.fileTag.groupBy({
+            by: ["tagId"],
+            where: { file: { galleryId: { in: galleryIds } } },
+            _count: { _all: true },
+          }),
+        ])
+      : [[], []];
+    const gCount = new Map(galleryCounts.map((c) => [c.tagId, c._count._all]));
+    const fCount = new Map(fileCounts.map((c) => [c.tagId, c._count._all]));
+
+    // Used by a gallery here, or parent of such a tag.
+    const parentOf = new Map(tags.map((t) => [t.id, t.parentId]));
+    const keep = new Set<string>();
+    for (const id of gCount.keys()) {
+      let cur: string | null | undefined = id;
+      for (let depth = 0; cur && !keep.has(cur) && depth < 32; depth++) {
+        keep.add(cur);
+        cur = parentOf.get(cur);
+      }
+    }
     return {
-      tags: tags.map((t) => ({
-        id: t.id,
-        name: t.name,
-        color: t.color,
-        parentId: t.parentId,
-        galleryCount: t._count.galleries,
-        fileCount: t._count.files,
-      })),
+      tags: tags
+        .filter((t) => keep.has(t.id))
+        .map((t) => ({
+          id: t.id,
+          name: t.name,
+          color: t.color,
+          parentId: t.parentId,
+          galleryCount: gCount.get(t.id) ?? 0,
+          fileCount: fCount.get(t.id) ?? 0,
+        })),
     };
   });
 

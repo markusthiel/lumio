@@ -64,6 +64,8 @@ function StudioPage() {
   const [galleries, setGalleries] = useState<Gallery[]>([]);
   const [allTags, setAllTags] = useState<TagSummary[]>([]);
   const [tagFilter, setTagFilter] = useState<Set<string>>(new Set());
+  // Tags der Galerien im geöffneten Ordner (#102); null = kein Ordner offen.
+  const [folderTags, setFolderTags] = useState<TagSummary[] | null>(null);
   // Erweiterte Filter (mode/status). Datums-Range kommt später, wenn
   // wir einen Datepicker integriert haben — der Backend-Endpoint
   // akzeptiert die seit/until-Params schon.
@@ -283,6 +285,43 @@ function StudioPage() {
     modeFilter,
     statusFilter,
   ]);
+
+  // Ordner offen: Tag-Leiste auf dessen Galerien begrenzen (#102). Neu
+  // laden, wenn sich die Galerien ändern (Tags zugewiesen, verschoben).
+  useEffect(() => {
+    if (!folderParam) {
+      setFolderTags(null);
+      return;
+    }
+    let cancelled = false;
+    api
+      .listTags({ folder: folderParam })
+      .then((r) => !cancelled && setFolderTags(r.tags))
+      .catch(() => !cancelled && setFolderTags(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [folderParam, galleries]);
+
+  // Die Leiste filtert Galerien, und zwar nach Galerie-Tags (ein Ober-Tag
+  // schließt seine Unter-Tags ein). Angeboten wird deshalb nur, was an
+  // einer Galerie hängt, plus die Ober-Tags davon; reine Bild-Tags führten
+  // immer ins Leere (#102). Gewählte Tags bleiben sichtbar, damit man sie
+  // wieder abwählen kann.
+  const barTags = useMemo(() => {
+    const source = folderTags ?? allTags;
+    const parentOf = new Map(allTags.map((t) => [t.id, t.parentId]));
+    const keep = new Set<string>(tagFilter);
+    for (const t of source) {
+      if (t.galleryCount <= 0) continue;
+      let cur: string | null | undefined = t.id;
+      for (let depth = 0; cur && !keep.has(cur) && depth < 32; depth++) {
+        keep.add(cur);
+        cur = parentOf.get(cur);
+      }
+    }
+    return allTags.filter((t) => keep.has(t.id));
+  }, [allTags, folderTags, tagFilter]);
 
   useEffect(() => {
     (async () => {
@@ -739,12 +778,12 @@ function StudioPage() {
           )}
         </div>
 
-        {allTags.length > 0 && (
+        {barTags.length > 0 && (
           <div className="mb-4 flex flex-wrap gap-1.5 items-center">
             <span className="text-ui-xs uppercase tracking-[0.12em] text-ink-tertiary mr-2">
               {t("studio.tagsFilterBy")}
             </span>
-            {allTags.map((tag) => {
+            {barTags.map((tag) => {
               const active = tagFilter.has(tag.id);
               return (
                 <button
