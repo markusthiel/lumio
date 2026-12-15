@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [0.111.0] - 2026-12-15
+
+A pull is enough. No database migration; the new settings are optional and default to today's behaviour. Only the main server is affected (API, frontend, Caddy configuration).
+
 ### Added
 - **Upload links can be switched off** (#84, suggested by leosareyka). New feature flag `upload_links`, on by default, so nothing changes until an operator turns it off for a studio in the super admin UI. Switched off, every `/u/…` link answers like an unknown link (nobody can tell whether it existed), and the studio no longer lists, creates or changes upload links; the section disappears from the gallery's Share tab. Existing links are kept and work again once the flag is back on. Uploads that already came in can still be approved or rejected.
 - **Configurable trusted proxies** (#86, suggested by leosareyka). `LUMIO_TRUSTED_PROXIES` sets which addresses Caddy accepts forwarded headers from (default `private_ranges`, as before), and `LUMIO_API_TRUST_PROXY` does the same for the API (default `true`, as before; also `false`, a hop count or addresses/ranges). Both defaults keep existing setups exactly as they are. An invalid API value stops the API at start-up instead of trusting the wrong thing. docs/SELFHOSTING.md has a new section "Behind a proxy or CDN" on which value fits which setup and how to check that Lumio sees real visitor addresses.
