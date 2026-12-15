@@ -1715,7 +1715,9 @@ export default function GalleryDetailPage() {
           </>
         )}
 
-        {tab === "share" && (
+        {/* Upload-Links nur, solange das Feature fürs Studio an ist
+            (#84, Standard an). Bis /auth/me geladen ist: ausgeblendet. */}
+        {tab === "share" && tenantFeatures?.includes("upload_links") && (
           <UploadLinksSection galleryId={gallery.id} />
         )}
 

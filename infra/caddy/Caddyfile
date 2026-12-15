@@ -37,12 +37,16 @@
 # diese Domains auf separate Container.
 #
 # trusted_proxies sorgt dafür, dass X-Forwarded-Proto eines externen
-# Reverse-Proxies respektiert wird (siehe Kommentar dort).
+# Reverse-Proxies respektiert wird (siehe Kommentar dort). Welche Adressen
+# als Proxy gelten, steuert LUMIO_TRUSTED_PROXIES (#86): Standard
+# private_ranges (externer Proxy im lokalen Netz, z. B. Synology DSM);
+# hinter einem CDN dessen Bereiche, durch Leerzeichen getrennt. Siehe
+# docs/SELFHOSTING.md, "Behind a proxy or CDN".
 
 {
 	admin off
 	servers {
-		trusted_proxies static private_ranges
+		trusted_proxies static {$LUMIO_TRUSTED_PROXIES:private_ranges}
 	}
 
 	# On-Demand-TLS für Custom-Domains der Kunden (siehe Block

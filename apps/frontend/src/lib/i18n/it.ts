@@ -1125,6 +1125,9 @@ export const it: LocaleDict = {
     catalogFlagLandingPagesName: "Pagine",
     catalogFlagLandingPagesDesc:
       "Pagine curate con un proprio link che elencano più gallerie; facoltativamente come pagina iniziale dello studio su /.",
+    catalogFlagUploadLinksName: "Link di caricamento",
+    catalogFlagUploadLinksDesc:
+      "Link pubblici con cui gli ospiti caricano in una galleria senza account (ad es. matrimonio, evento).",
     catalogFlagVideoStreaming4kName: "Streaming video 4K",
     catalogFlagVideoStreaming4kDesc:
       "Rendition HLS fino a 2160p anziché solo 1080p. Aumenta il fabbisogno di spazio e banda.",

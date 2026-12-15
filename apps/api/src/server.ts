@@ -12,6 +12,7 @@ import rateLimit from "@fastify/rate-limit";
 import { ZodError } from "zod";
 
 import { config } from "./config.js";
+import { parseTrustProxy } from "./lib/trust-proxy.js";
 import { logger, loggerOptions } from "./logger.js";
 import { bootstrap } from "./bootstrap.js";
 import { prisma } from "./db.js";
@@ -87,7 +88,8 @@ async function buildServer() {
   const app = Fastify({
     logger: loggerOptions,
     bodyLimit: 50 * 1024 * 1024,
-    trustProxy: true,
+    // Default true: every hop is trusted, as Lumio always did (#86).
+    trustProxy: parseTrustProxy(config.LUMIO_API_TRUST_PROXY),
   });
 
   // Request-Kontext (AsyncLocalStorage) — muss VOR allen Routen hängen,

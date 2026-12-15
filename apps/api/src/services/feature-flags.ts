@@ -82,6 +82,18 @@ export const FEATURE_FLAG_DEFS: FeatureFlagDef[] = [
     defaultValue: true,
   },
   {
+    // On by default (#84): upload links are created per gallery anyway, so
+    // nothing changes until a studio makes one. Switched off for a tenant,
+    // every /u route answers 404 like an unknown link, the studio can no
+    // longer create or change links, and existing links are kept for when
+    // it is switched back on.
+    key: "upload_links",
+    name: "Upload-Links",
+    description:
+      "Öffentliche Links, über die Gäste ohne Konto in eine Galerie hochladen (z. B. Hochzeit, Event).",
+    defaultValue: true,
+  },
+  {
     key: "video_streaming_4k",
     name: "4K-Video-Streaming",
     description:

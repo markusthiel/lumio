@@ -1122,6 +1122,9 @@ export const fi = {
     catalogFlagLandingPagesName: "Sivut",
     catalogFlagLandingPagesDesc:
       "Kuratoidut sivut, joilla on oma linkki ja jotka listaavat useita gallerioita; valinnaisesti studion etusivuna osoitteessa /.",
+    catalogFlagUploadLinksName: "Latauslinkit",
+    catalogFlagUploadLinksDesc:
+      "Julkiset linkit, joilla vieraat lataavat kuvia galleriaan ilman tiliä (esim. häät, tapahtuma).",
     catalogFlagVideoStreaming4kName: "4K-videosuoratoisto",
     catalogFlagVideoStreaming4kDesc:
       "HLS-laatuversiot jopa 2160p:hen asti pelkän 1080p:n sijaan. Kasvattaa tallennustilan ja kaistanleveyden tarvetta.",

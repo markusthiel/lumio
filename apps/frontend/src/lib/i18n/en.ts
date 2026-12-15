@@ -1122,6 +1122,9 @@ export const en = {
     catalogFlagLandingPagesName: "Landing pages",
     catalogFlagLandingPagesDesc:
       "Curated pages with their own link that list several galleries; optionally the studio's start page at /.",
+    catalogFlagUploadLinksName: "Upload links",
+    catalogFlagUploadLinksDesc:
+      "Public links through which guests upload into a gallery without an account (e.g. a wedding or event).",
     catalogFlagVideoStreaming4kName: "4K video streaming",
     catalogFlagVideoStreaming4kDesc:
       "HLS renditions up to 2160p instead of 1080p only. Increases storage and bandwidth needs.",

@@ -1122,6 +1122,9 @@ export const fr = {
     catalogFlagLandingPagesName: "Pages de destination",
     catalogFlagLandingPagesDesc:
       "Pages organisées avec leur propre lien répertoriant plusieurs galeries ; éventuellement la page d'accueil du studio à l'adresse /.",
+    catalogFlagUploadLinksName: "Liens de dépôt",
+    catalogFlagUploadLinksDesc:
+      "Liens publics permettant aux invités de déposer des fichiers dans une galerie sans compte (p. ex. mariage, événement).",
     catalogFlagVideoStreaming4kName: "Diffusion vidéo 4K",
     catalogFlagVideoStreaming4kDesc:
       "Rendus HLS jusqu'à 2160p au lieu de 1080p uniquement. Augmente les besoins en stockage et en bande passante.",

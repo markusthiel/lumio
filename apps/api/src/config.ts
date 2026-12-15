@@ -64,6 +64,10 @@ const envSchema = z.object({
   // Deaktivieren. Unbekannte Keys werden beim Start mit Warnung
   // ignoriert. Verfügbare Keys: siehe services/feature-flags.ts.
   FEATURES_ENABLED: z.string().default(""),
+  // Which proxies the API trusts for the visitor address (#86): "true"
+  // (default, as always), "false", a hop count or IP addresses/ranges.
+  // Parsed and checked in lib/trust-proxy.ts; an invalid value stops start.
+  LUMIO_API_TRUST_PROXY: z.string().default("true"),
   // Kommaseparierte Print-Provider-Keys, die GLOBAL aktiviert werden
   // (z.B. "prodigi,gelato"). Self-Hosting-Pendant zum Super-Admin-UI
   // /super/print-providers. Ein expliziter DB-Eintrag (Super-Admin)

@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Added
+- **Upload links can be switched off** (#84, suggested by leosareyka). New feature flag `upload_links`, on by default, so nothing changes until an operator turns it off for a studio in the super admin UI. Switched off, every `/u/…` link answers like an unknown link (nobody can tell whether it existed), and the studio no longer lists, creates or changes upload links; the section disappears from the gallery's Share tab. Existing links are kept and work again once the flag is back on. Uploads that already came in can still be approved or rejected.
+- **Configurable trusted proxies** (#86, suggested by leosareyka). `LUMIO_TRUSTED_PROXIES` sets which addresses Caddy accepts forwarded headers from (default `private_ranges`, as before), and `LUMIO_API_TRUST_PROXY` does the same for the API (default `true`, as before; also `false`, a hop count or addresses/ranges). Both defaults keep existing setups exactly as they are. An invalid API value stops the API at start-up instead of trusting the wrong thing. docs/SELFHOSTING.md has a new section "Behind a proxy or CDN" on which value fits which setup and how to check that Lumio sees real visitor addresses.
+
 ## [0.110.0] - 2026-12-14
 
 A pull and a rebuild are enough for a standard setup (`docker compose up -d --build`). No database migration, no required setting. Manual steps only for hardware video encoding with Intel/AMD or a host-mounted worker temp directory, see the upgrade notes. The worker changed: update the main server first, then every worker node.

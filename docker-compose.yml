@@ -26,6 +26,9 @@ services:
       # Caddys {$VAR:default} greift nur bei UNGESETZTER Variable; eine
       # leere ergäbe einen Site-Block ohne Key und Caddy startet nicht.
       - LUMIO_HOST=${LUMIO_HOST:-127.0.0.1:9}
+      # Adressen/Bereiche, deren X-Forwarded-*-Header Caddy übernimmt (#86).
+      # Leer zählt wie ungesetzt, darum der Default schon hier.
+      - LUMIO_TRUSTED_PROXIES=${LUMIO_TRUSTED_PROXIES:-private_ranges}
       - LUMIO_S3_HOST=${LUMIO_S3_HOST:-:81}
       # Optional: Wildcard-Hostname für Tenant-Subdomains. Default ist
       # ein internes Pseudo-Host (127.0.0.1:9), das niemals von außen
@@ -137,6 +140,9 @@ services:
       # Feature-Flags global aktivieren (Self-Hosting ohne Super-Admin),
       # z.B. FEATURES_ENABLED=print_shop,advanced_analytics
       - FEATURES_ENABLED=${FEATURES_ENABLED:-}
+      # Welche Proxys die API für die Besucher-Adresse vertraut (#86):
+      # true (Default, wie bisher), false, Hop-Anzahl oder Adressen/Bereiche.
+      - LUMIO_API_TRUST_PROXY=${LUMIO_API_TRUST_PROXY:-true}
       # Zwei-Faktor fuer Super-Admins erzwingen (true/false). Default false.
       - SUPER_ADMIN_REQUIRE_2FA=${SUPER_ADMIN_REQUIRE_2FA:-false}
       # Print-Provider global aktivieren (Self-Hosting), z.B.

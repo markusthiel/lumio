@@ -146,6 +146,14 @@ Verfügbare Keys: `print_shop`, `lightroom_plugin`, `advanced_analytics`,
 `docker compose up -d api`. Im Multi-Mode gewinnen Per-Tenant-Overrides
 aus dem Super-Admin-UI — auch zum Deaktivieren.
 
+Zwei Flags sind **standardmäßig an** und dienen als Schalter zum Abschalten:
+`landing_pages` (siehe [LANDING_PAGES.de.md](LANDING_PAGES.de.md)) und
+`upload_links` (öffentliche Links, über die Gäste ohne Konto in eine Galerie
+hochladen). Im Multi-Mode schaltet der Betreiber sie pro Studio im
+Super-Admin-UI ab. Ist `upload_links` aus, antwortet jeder `/u/…`-Link wie ein
+unbekannter Link und das Studio bietet keine Upload-Links mehr an; vorhandene
+Links bleiben erhalten und funktionieren wieder, sobald das Flag an ist.
+
 Der Print-Shop hat zusätzlich eine **Provider-Ebene** (normalerweise im
 Super-Admin-UI geschaltet). Self-Print funktioniert immer; für die
 Labor-Anbindungen setzt du:
@@ -225,6 +233,34 @@ Setup-Schritte: siehe [STORAGE.md](STORAGE.de.md).
 Bei Hetzner Object Storage zusätzlich `S3_FORCE_PATH_STYLE=true` und `S3_REGION=fsn1` (oder dein Bucket-Standort).
 
 ---
+
+## Hinter einem Proxy oder CDN
+
+Rate-Limits pro Besucher, das Audit-Log und sichere Cookies hängen davon ab, dass Lumio die echte Besucher-Adresse sieht. Es liest sie aus den Headern `X-Forwarded-For` und `X-Forwarded-Proto`, die der Proxy davor setzt, aber nur von Proxys, denen es vertraut. Zwei Einstellungen in der `.env` steuern das; beide verhalten sich standardmäßig wie bisher, ohne Eintrag ändert sich also nichts.
+
+| Einstellung | Ebene | Standard | Bedeutung |
+|---|---|---|---|
+| `LUMIO_TRUSTED_PROXIES` | Caddy | `private_ranges` | Adressen oder Bereiche, durch Leerzeichen getrennt, deren Weiterleitungs-Header Caddy übernimmt |
+| `LUMIO_API_TRUST_PROXY` | API | `true` | `true` (alle Hops), `false`, eine Anzahl Hops oder Adressen/Bereiche, durch Kommas getrennt |
+
+Welcher Wert passt:
+
+- **Caddy steht direkt im Internet** (der Standardaufbau): Standardwerte lassen. Besucher aus dem Internet kommen nie aus einem privaten Bereich, `private_ranges` vertraut also nur deinem eigenen Netz.
+- **Hinter einem Router- oder NAS-Proxy im lokalen Netz** (z. B. Synology DSM, siehe [SELFHOSTING-SYNOLOGY.de.md](SELFHOSTING-SYNOLOGY.de.md)): Standardwerte lassen, `private_ranges` deckt das ab. Strenger geht es mit nur der Adresse des Proxys, z. B. `LUMIO_TRUSTED_PROXIES=192.168.1.10/32`.
+- **Hinter einem CDN** (Cloudflare, Bunny …): die veröffentlichten IP-Bereiche des CDN eintragen, z. B. `LUMIO_TRUSTED_PROXIES=173.245.48.0/20 103.21.244.0/22 …`. Ohne sie erscheint jeder Besucher mit der Adresse des CDN und alle teilen sich ein Rate-Limit.
+- **Ohne den mitgelieferten Caddy** (dein eigener Proxy spricht direkt mit der API): `LUMIO_API_TRUST_PROXY` auf die Adresse deines Proxys setzen, oder `1` für genau einen Hop.
+
+Hinter dem mitgelieferten Caddy lässt sich die API mit `LUMIO_API_TRUST_PROXY=1` auf diesen einen Hop beschränken. Der Standard bleibt `true`, weil bestehende Aufbauten mit mehr als einem Proxy davor darauf angewiesen sind.
+
+Nach einer Änderung mit `docker compose up -d` neu starten (Caddy und API lesen den Wert beim Start). Ein ungültiger Wert für `LUMIO_API_TRUST_PROXY` hält die API mit einer Meldung im Log an, statt dem Falschen zu vertrauen.
+
+**Prüfen:** eine Galerie vom Handy im Mobilfunknetz öffnen (nicht im WLAN), dann
+
+```bash
+docker compose logs api --since 2m | grep -o '"remoteAddress":"[^"]*"' | sort | uniq -c
+```
+
+Die öffentliche Adresse des Handys sollte auftauchen. Siehst du nur private Adressen (`172.…`, `10.…`, `192.168.…`) oder die deines CDN, wird ein Proxy dazwischen noch nicht vertraut.
 
 ## Sicherheit
 

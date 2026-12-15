@@ -11,6 +11,11 @@
  *   PATCH  /galleries/:id/upload-links/:linkId
  *   DELETE /galleries/:id/upload-links/:linkId
  *
+ * All of it sits behind the upload_links feature flag (#84, on by default).
+ * Switched off: public routes answer 404 like an unknown token, the studio
+ * routes refuse to list, create or change links. Deleting a link and
+ * approving or rejecting uploads that already came in keep working.
+ *
  * Public-Routes (Token-basiert, kein Login):
  *   GET    /u/:token              → Meta für die Upload-Page
  *   POST   /u/:token/unlock       → Passwort prüfen, Session-Cookie setzen
@@ -51,6 +56,7 @@ import { logEvent } from "../services/audit.js";
 import { checkUploadedSize, rejectUpload } from "../services/upload-verify.js";
 import { galleryAccessWhere } from "../lib/gallery-access.js";
 import { nextFileSortIndex } from "../services/file-order.js";
+import { isFeatureEnabled } from "../services/feature-flags.js";
 
 const MAX_FILES_PER_INIT = 100; // bewusst niedriger als bei /uploads/init
                                  // weil die UX einer Drag-Drop-Page anders ist
@@ -181,6 +187,9 @@ async function loadLink(token: string) {
   if (!isTenantPubliclyVisible(link.gallery.tenant.status)) return null;
   if (link.gallery.status === "archived") return null;
   if (link.expiresAt && link.expiresAt < new Date()) return null;
+  // Feature switched off for the studio: same answer as an unknown link,
+  // so it is not visible whether one existed.
+  if (!(await isFeatureEnabled(link.gallery.tenantId, "upload_links"))) return null;
   return link;
 }
 
@@ -207,6 +216,13 @@ async function findOwnedGallery(req: FastifyRequest, galleryId: string) {
   });
 }
 
+/** Like findOwnedGallery, for the routes that list, create or change upload
+ *  links: null as well while the upload_links feature is off (#84). */
+async function findGalleryForLinks(req: FastifyRequest, galleryId: string) {
+  if (!(await isFeatureEnabled(req.tenantId, "upload_links"))) return null;
+  return findOwnedGallery(req, galleryId);
+}
+
 // =============================================================================
 
 export async function registerUploadLinkRoutes(app: FastifyInstance) {
@@ -216,7 +232,7 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>(
     "/galleries/:id/upload-links",
     async (req, reply) => {
-      const gallery = await findOwnedGallery(req, req.params.id);
+      const gallery = await findGalleryForLinks(req, req.params.id);
       if (!gallery) return reply.status(404).send({ error: "not_found" });
 
       const links = await prisma.uploadLink.findMany({
@@ -255,7 +271,7 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string; linkId: string } }>(
     "/galleries/:id/upload-links/:linkId",
     async (req, reply) => {
-      const gallery = await findOwnedGallery(req, req.params.id);
+      const gallery = await findGalleryForLinks(req, req.params.id);
       if (!gallery) return reply.status(404).send({ error: "not_found" });
 
       const link = await prisma.uploadLink.findFirst({
@@ -295,7 +311,7 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>(
     "/galleries/:id/upload-links",
     async (req, reply) => {
-      const gallery = await findOwnedGallery(req, req.params.id);
+      const gallery = await findGalleryForLinks(req, req.params.id);
       if (!gallery) return reply.status(404).send({ error: "not_found" });
 
       const body = createSchema.parse(req.body);
@@ -377,7 +393,7 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
   app.patch<{ Params: { id: string; linkId: string } }>(
     "/galleries/:id/upload-links/:linkId",
     async (req, reply) => {
-      const gallery = await findOwnedGallery(req, req.params.id);
+      const gallery = await findGalleryForLinks(req, req.params.id);
       if (!gallery) return reply.status(404).send({ error: "not_found" });
 
       const body = patchSchema.parse(req.body);
