@@ -1019,7 +1019,10 @@ export function GalleryView({
         </div>
       )}
 
-      {pickCount > 0 && (
+      {/* Leiste der Download-Merkliste. Erscheint schon beim Einschalten
+          und sagt dann, was die Liste ist: nur für den Download, sie
+          bleibt im Browser und geht nicht ans Studio (#93). */}
+      {(pickCount > 0 || (pickingAllowed && pickMode)) && (
         <div
           className="fixed bottom-0 left-0 right-0 z-30 backdrop-blur-md"
           style={{
@@ -1032,6 +1035,12 @@ export function GalleryView({
               className="text-ui-sm flex items-center gap-3"
               style={{ color: "var(--brand-fg)" }}
             >
+              {pickCount === 0 ? (
+                <span style={{ color: "var(--brand-fg-muted)" }}>
+                  {t("gallery.pickModeHint")}
+                </span>
+              ) : (
+                <>
               <span
                 style={{
                   backgroundColor: "rgb(var(--brand-accent))",
@@ -1049,7 +1058,10 @@ export function GalleryView({
               >
                 {t("gallery.pickedClear")}
               </button>
+                </>
+              )}
             </div>
+            {pickCount > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {meta.downloadOriginalsEnabled && (
                 <ZipDownloadButton
@@ -1074,6 +1086,7 @@ export function GalleryView({
                 />
               )}
             </div>
+            )}
           </div>
         </div>
       )}
@@ -2340,6 +2353,37 @@ function Lightbox({
           </div>
         </div>
         <div className="flex items-center gap-1">
+          {/* Auswählen oben in der Kopfzeile wie im Studio (#97): die
+              wichtigste Aktion des Kunden, fest an einer Stelle, und
+              getrennt von den Farbmarkierungen unten am Bild. */}
+          {interactive && (
+            <button
+              type="button"
+              onClick={() => void toggleLike()}
+              aria-pressed={sel.liked}
+              aria-label={sel.liked ? t("gallery.selected") : t("gallery.like")}
+              title={t("gallery.likeTitle")}
+              className={`h-8 px-2.5 sm:px-3 mr-1 rounded-full border inline-flex items-center gap-1.5 text-ui-xs font-medium transition-all duration-motion ${
+                sel.liked
+                  ? ""
+                  : "border-white/25 text-white/85 hover:text-white hover:border-white/55"
+              }`}
+              style={
+                sel.liked
+                  ? {
+                      backgroundColor: "rgb(var(--brand-accent))",
+                      borderColor: "rgb(var(--brand-accent))",
+                      color: "rgb(var(--brand-accent-contrast))",
+                    }
+                  : undefined
+              }
+            >
+              <CheckIcon className="w-4 h-4" />
+              <span className="hidden sm:inline">
+                {sel.liked ? t("gallery.selected") : t("gallery.like")}
+              </span>
+            </button>
+          )}
           {commentsActive && (
             <button
               onClick={() => setShowComments((s) => !s)}
@@ -2645,18 +2689,14 @@ function Lightbox({
             </div>
           )}
 
-          {/* Schwebende Auswahl-Pille unten (Farben + Stern). Markieren
-              läuft jetzt über den Button OBEN am Bild — einheitlich mit
-              dem Video-Player. */}
-          {interactive && (
+          {/* Farbmarkierungen unten am Bild. Auswählen sitzt oben in der
+              Kopfzeile (#97). Beim Markieren ausgeblendet: dann gilt oben
+              die Stiftfarben-Leiste, und zwei gleich aussehende
+              Rot/Gelb/Grün-Leisten mit verschiedener Bedeutung
+              verwirrten (#97). */}
+          {interactive && bottomMode !== "mark" && (
             <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10">
-              <SelectionPill
-                selColor={sel.color}
-                liked={sel.liked}
-                onSetColor={setColor}
-                onToggleLike={toggleLike}
-                t={t}
-              />
+              <ColorRatingPill selColor={sel.color} onSetColor={setColor} t={t} />
             </div>
           )}
 
@@ -2834,17 +2874,13 @@ function Kbd({ children }: { children: React.ReactNode }) {
 /** Schwebende Werkzeug-Pille für den Auswahl-Modus: drei Farb-Tags +
  *  Auswahl-Stern. Sitzt über dem Bild und ersetzt die alte fest-am-
  *  Boden-Bar — der Boden ist jetzt für die Mode-Tabs reserviert. */
-function SelectionPill({
+function ColorRatingPill({
   selColor,
-  liked,
   onSetColor,
-  onToggleLike,
   t,
 }: {
   selColor: string | null;
-  liked: boolean;
   onSetColor: (c: "red" | "yellow" | "green") => void;
-  onToggleLike: () => void;
   t: ReturnType<typeof useT>;
 }) {
   return (
@@ -2870,33 +2906,6 @@ function SelectionPill({
         label={t("gallery.markGreen")}
         title={t("gallery.markGreenTitle")}
       />
-      <span className="w-px h-6 bg-white/15 mx-1" aria-hidden />
-      <button
-        onClick={onToggleLike}
-        className={`h-9 px-4 rounded-full border transition-all duration-motion ease-out flex items-center gap-2 ${
-          liked
-            ? ""
-            : "border-white/20 text-white/80 hover:text-white hover:border-white/50"
-        }`}
-        // Gleicher Haken in Akzentfarbe wie auf den Kacheln (#97).
-        style={
-          liked
-            ? {
-                backgroundColor: "rgb(var(--brand-accent))",
-                borderColor: "rgb(var(--brand-accent))",
-                color: "rgb(var(--brand-accent-contrast))",
-              }
-            : undefined
-        }
-        aria-pressed={liked}
-        aria-label={t("gallery.like")}
-        title={t("gallery.likeTitle")}
-      >
-        <CheckIcon className="w-4 h-4" />
-        <span className="text-ui-xs font-medium">
-          {liked ? t("gallery.selected") : t("gallery.like")}
-        </span>
-      </button>
     </div>
   );
 }
