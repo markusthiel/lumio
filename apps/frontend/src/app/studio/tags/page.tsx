@@ -37,6 +37,7 @@ export default function TagsPage() {
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [mergingId, setMergingId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -109,7 +110,18 @@ export default function TagsPage() {
           <ul className="rounded-md border border-line-subtle bg-surface-raised divide-y divide-line-subtle">
             {sortedTree.map(({ tag, depth }) => (
               <li key={tag.id}>
-                {editingId === tag.id ? (
+                {mergingId === tag.id ? (
+                  <MergeTagRow
+                    tag={tag}
+                    tags={tags}
+                    depth={depth}
+                    onDone={async () => {
+                      setMergingId(null);
+                      await load();
+                    }}
+                    onCancel={() => setMergingId(null)}
+                  />
+                ) : editingId === tag.id ? (
                   <EditTagRow
                     tag={tag}
                     tags={tags}
@@ -124,6 +136,7 @@ export default function TagsPage() {
                     tag={tag}
                     depth={depth}
                     onEdit={() => setEditingId(tag.id)}
+                    onMerge={tags.length > 1 ? () => setMergingId(tag.id) : undefined}
                     onDeleted={load}
                   />
                 )}
@@ -152,11 +165,13 @@ function TagRow({
   tag,
   depth,
   onEdit,
+  onMerge,
   onDeleted,
 }: {
   tag: TagSummary;
   depth: number;
   onEdit: () => void;
+  onMerge?: () => void;
   onDeleted: () => Promise<void> | void;
 }) {
   const confirm = useConfirm();
@@ -192,6 +207,11 @@ function TagRow({
       <Button size="sm" variant="ghost" onClick={onEdit} disabled={busy}>
         {t("common.edit")}
       </Button>
+      {onMerge && (
+        <Button size="sm" variant="ghost" onClick={onMerge} disabled={busy}>
+          {t("studio.tagMerge")}
+        </Button>
+      )}
       <Button size="sm" variant="danger" onClick={remove} disabled={busy}>
         {t("common.delete")}
       </Button>
@@ -385,6 +405,113 @@ function ColorPicker({
           style={{ backgroundColor: c }}
         />
       ))}
+    </div>
+  );
+}
+
+// -----------------------------------------------------------------------------
+/**
+ * #103 – Tag in einen anderen zusammenführen: alle Galerie- und Datei-
+ * Zuordnungen wandern zum Ziel, Unter-Tags werden umgehängt, Smart
+ * Collections umgeschrieben, der Quell-Tag verschwindet.
+ */
+function MergeTagRow({
+  tag,
+  tags,
+  depth,
+  onDone,
+  onCancel,
+}: {
+  tag: TagSummary;
+  tags: TagSummary[];
+  depth: number;
+  onDone: () => Promise<void> | void;
+  onCancel: () => void;
+}) {
+  const t = useT();
+  const errText = useErrorText();
+  const confirm = useConfirm();
+  const [into, setInto] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Eigene Nachfahren sind kein gültiges Ziel (würde einen Zyklus bauen).
+  const blocked = useMemo(() => {
+    const set = new Set<string>([tag.id]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const x of tags) {
+        if (x.parentId && set.has(x.parentId) && !set.has(x.id)) {
+          set.add(x.id);
+          grew = true;
+        }
+      }
+    }
+    return set;
+  }, [tag.id, tags]);
+  const options = useMemo(
+    () =>
+      tags
+        .filter((x) => !blocked.has(x.id))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [tags, blocked]
+  );
+  const target = options.find((x) => x.id === into);
+
+  async function merge() {
+    if (!target) return;
+    const ok = await confirm({
+      message: t("studio.tagMergeConfirm", { from: tag.name, into: target.name }),
+    });
+    if (!ok) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.mergeTag(tag.id, target.id);
+      await onDone();
+    } catch (err) {
+      setError(errText(err, t("common.error")));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div
+      className="flex flex-wrap items-center gap-3 px-4 py-2.5 bg-surface-sunken"
+      style={{ paddingLeft: `${16 + depth * 20}px` }}
+    >
+      <span
+        className="block w-3 h-3 rounded-full flex-shrink-0"
+        style={{ backgroundColor: tag.color }}
+        aria-hidden
+      />
+      <span className="text-ui text-ink-primary">{tag.name}</span>
+      <span className="text-ui-sm text-ink-tertiary">{t("studio.tagMergeInto")}</span>
+      <select
+        value={into}
+        onChange={(e) => setInto(e.target.value)}
+        className="h-8 px-2 rounded-sm border border-line-default bg-surface-raised text-ui min-w-[12rem]"
+        aria-label={t("studio.tagMergeInto")}
+        autoFocus
+      >
+        <option value="">{t("studio.tagMergePick")}</option>
+        {options.map((x) => (
+          <option key={x.id} value={x.id}>
+            {x.name}
+          </option>
+        ))}
+      </select>
+      <div className="flex-1" />
+      <Button size="sm" variant="ghost" onClick={onCancel} disabled={busy}>
+        {t("common.cancel")}
+      </Button>
+      <Button size="sm" onClick={merge} disabled={busy || !target}>
+        {t("studio.tagMerge")}
+      </Button>
+      <p className="basis-full text-ui-xs text-ink-tertiary">
+        {error ?? t("studio.tagMergeHint")}
+      </p>
     </div>
   );
 }

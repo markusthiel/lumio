@@ -225,6 +225,35 @@ export function GlobalSearchModal({ open, onClose }: Props) {
           )}
         </div>
 
+        {query.trim().length >= 2 && (
+          <button
+            type="button"
+            onClick={() => {
+              router.push(`/studio/files?q=${encodeURIComponent(query.trim())}`);
+              onClose();
+            }}
+            className="w-full border-t border-line-subtle px-4 py-2.5 flex items-center gap-2 text-left text-ui-sm text-ink-secondary hover:text-accent hover:bg-surface-sunken transition-colors duration-motion"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className="w-4 h-4 flex-none"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden
+            >
+              <rect x="3" y="3" width="7" height="7" rx="1.5" />
+              <rect x="14" y="3" width="7" height="7" rx="1.5" />
+              <rect x="3" y="14" width="7" height="7" rx="1.5" />
+              <rect x="14" y="14" width="7" height="7" rx="1.5" />
+            </svg>
+            <span className="flex-1">{t("studio.searchShowAll")}</span>
+            <span aria-hidden>→</span>
+          </button>
+        )}
+
         <div className="border-t border-line-subtle px-4 py-2 text-ui-xs text-ink-tertiary flex items-center justify-between">
           <span>
             <Kbd>↑</Kbd> <Kbd>↓</Kbd> {t("studio.searchHintNavigate")} ·{" "}

@@ -36,6 +36,10 @@ interface Props {
   allowCreate?: boolean;
   /** Popover nach oben öffnen (z. B. am unteren Bildschirmrand). */
   placement?: "bottom" | "top";
+  /** Beschriftung des Auslösers (Default „Tag hinzufügen"). */
+  label?: string;
+  /** Bereits zugeordnete Tags nicht als Chips anzeigen (z. B. Bulk-Aktionen). */
+  hideChips?: boolean;
 }
 
 type Option =
@@ -48,6 +52,8 @@ export function TagPicker({
   onRemove,
   allowCreate = false,
   placement = "bottom",
+  label,
+  hideChips = false,
 }: Props) {
   const t = useT();
   const [allTags, setAllTags] = useState<TagSummary[] | null>(null);
@@ -172,7 +178,7 @@ export function TagPicker({
       ref={containerRef}
       className="relative inline-flex flex-wrap gap-1 items-center"
     >
-      {current.map((tag) => (
+      {!hideChips && current.map((tag) => (
         <Chip key={tag.id} tag={tag} onRemove={() => onRemove(tag.id)} />
       ))}
       <button
@@ -182,7 +188,7 @@ export function TagPicker({
         className="inline-flex items-center gap-1 h-6 px-2 rounded-xs text-ui-xs text-ink-tertiary hover:text-ink-secondary border border-dashed border-line-subtle hover:border-line-strong transition-colors duration-motion"
       >
         <PlusIcon />
-        {t("studio.tagAdd")}
+        {label ?? t("studio.tagAdd")}
       </button>
 
       {open && (

@@ -38,7 +38,7 @@ import {
   PendingDeletionBanner,
   useDeletionStatus,
 } from "@/components/studio/DangerZone";
-import { FolderTree } from "@/components/studio/FolderTree";
+import { AllFilesLink, FolderTree } from "@/components/studio/FolderTree";
 import { useFolders } from "@/lib/folders";
 
 type NavIconName =
@@ -427,6 +427,13 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
                         onNavigate={() => setMobileOpen(false)}
                       />
                     </Suspense>
+                  )}
+                  {item.href === "/studio" && !hasTree && (
+                    <li>
+                      <ul className="ml-4 pl-2 mt-0.5 mb-1.5 border-l border-line-subtle">
+                        <AllFilesLink standalone onNavigate={() => setMobileOpen(false)} />
+                      </ul>
+                    </li>
                   )}
                 </Fragment>
               );

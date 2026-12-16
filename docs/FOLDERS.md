@@ -24,6 +24,14 @@ Folders put a tree on top of your galleries, for example *customer › country �
 
 The tree appears in the navigation under *Galleries* as soon as there is at least one folder. The arrow next to *Galleries* collapses it. Studios without folders look exactly as before.
 
+## All files
+
+**Galleries › All files** lists files across every gallery you can see. Search by file name and/or tag name; `*` is a wildcard (`4711*air*` finds `4711_air_001.jpg`, several words must all match). Filter by tags (a file needs all chosen tags; a parent tag includes its sub-tags), upload date, type and folder (galleries directly in it), and sort by any column. Select rows or **all matches** and add or remove a tag in one step, across galleries. The ⌘K search links here via *Show all file matches*.
+
+Under **Settings › Tags**, **Merge** moves all gallery and file assignments of one tag to another, re-parents its sub-tags, updates smart collections and then deletes it.
+
+API: `GET /files` (`q`, `in=filename|tags|both`, `tags`, `from`, `to`, `kind`, `folder`, `gallery`, `sort`, `dir`, `offset`, `limit` ≤ 200), `GET /files/ids` (same filters, up to 10 000 ids), `POST /files/bulk-tags {fileIds, add, remove}`, `POST /tags/:id/merge {into}`.
+
 ## API
 
 Every studio endpoint also accepts an API token. Create one under **Settings › API tokens**; it has the same rights as your studio account. All paths are relative to `https://<your-studio-domain>/api/v1`.

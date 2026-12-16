@@ -26,6 +26,7 @@ import { z } from "zod";
 
 import { prisma } from "../db.js";
 import { galleryAccessWhere } from "../lib/gallery-access.js";
+import { logEvent } from "../services/audit.js";
 
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
@@ -310,6 +311,88 @@ export async function registerTagRoutes(app: FastifyInstance) {
     await prisma.tag.delete({ where: { id: existing.id } });
     return reply.status(204).send();
   });
+
+  // -------------------------------------------------------------------------
+  // POST /tags/:id/merge  { into: <tag id> }   (#103)
+  // -------------------------------------------------------------------------
+  // Merges this tag into another one: every gallery and file that carries it
+  // gets the target tag instead, its sub-tags move under the target, smart
+  // collections that filter by it filter by the target, then the tag is
+  // deleted. One transaction, so a failure leaves both tags as they were.
+  // Merging into one of its own sub-tags is refused (the tree would loop).
+  app.post<{ Params: { id: string }; Body: { into?: string } }>(
+    "/tags/:id/merge",
+    async (req, reply) => {
+      const s = req.requireAuth();
+      const into = z.string().uuid().safeParse(req.body?.into);
+      if (!into.success) return reply.status(400).send({ error: "bad_request" });
+      if (into.data === req.params.id) return reply.status(400).send({ error: "same_tag" });
+
+      const all = await prisma.tag.findMany({
+        where: { tenantId: req.tenantId },
+        select: { id: true, parentId: true, name: true },
+      });
+      const source = all.find((t) => t.id === req.params.id);
+      const target = all.find((t) => t.id === into.data);
+      if (!source || !target) return reply.status(404).send({ error: "not_found" });
+      // Is the target below the source?
+      const parentOf = new Map(all.map((t) => [t.id, t.parentId]));
+      let cur: string | null | undefined = target.parentId;
+      for (let depth = 0; cur && depth < 64; depth++) {
+        if (cur === source.id) {
+          return reply.status(400).send({ error: "merge_into_descendant" });
+        }
+        cur = parentOf.get(cur);
+      }
+
+      const result = await prisma.$transaction(async (tx) => {
+        const galleries = await tx.$executeRaw`
+          INSERT INTO gallery_tags ("galleryId", "tagId")
+          SELECT "galleryId", ${target.id}::uuid FROM gallery_tags WHERE "tagId" = ${source.id}::uuid
+          ON CONFLICT DO NOTHING`;
+        const files = await tx.$executeRaw`
+          INSERT INTO file_tags ("fileId", "tagId")
+          SELECT "fileId", ${target.id}::uuid FROM file_tags WHERE "tagId" = ${source.id}::uuid
+          ON CONFLICT DO NOTHING`;
+        await tx.tag.updateMany({
+          where: { tenantId: req.tenantId, parentId: source.id },
+          data: { parentId: target.id },
+        });
+        // Smart collections store tag ids in their filter JSON.
+        const collections = await tx.smartCollection.findMany({
+          where: { tenantId: req.tenantId },
+          select: { id: true, filter: true },
+        });
+        let collectionsChanged = 0;
+        for (const c of collections) {
+          const f = c.filter as { tagIds?: unknown } | null;
+          if (!f || !Array.isArray(f.tagIds) || !f.tagIds.includes(source.id)) continue;
+          const tagIds = [
+            ...new Set(f.tagIds.map((id) => (id === source.id ? target.id : id))),
+          ];
+          await tx.smartCollection.update({
+            where: { id: c.id },
+            data: { filter: { ...(f as object), tagIds } },
+          });
+          collectionsChanged++;
+        }
+        await tx.tag.delete({ where: { id: source.id } });
+        return { galleries, files, collections: collectionsChanged };
+      });
+
+      await logEvent({
+        tenantId: req.tenantId,
+        actorType: "user",
+        actorId: s.user.id,
+        action: "tag.merge",
+        targetType: "tag",
+        targetId: target.id,
+        ipAddress: req.ip,
+        payload: { from: source.name, into: target.name, ...result },
+      });
+      return { into: target.id, ...result };
+    }
+  );
 
   // -------------------------------------------------------------------------
   // POST /galleries/:id/tags + DELETE /galleries/:id/tags/:tagId

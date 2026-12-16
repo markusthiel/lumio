@@ -44,6 +44,7 @@ import { registerPluginRoutes } from "./routes/plugin.js";
 import { registerWebhookRoutes } from "./routes/webhooks.js";
 import { registerSearchRoutes } from "./routes/search.js";
 import { registerTagRoutes } from "./routes/tags.js";
+import { registerFileBrowseRoutes } from "./routes/files-browse.js";
 import { registerCollectionRoutes } from "./routes/collections.js";
 import { registerFolderRoutes } from "./routes/folders.js";
 import { registerLandingPageRoutes } from "./routes/landing-pages.js";
@@ -239,6 +240,7 @@ async function buildServer() {
       await registerWebhookRoutes(api);
       await registerSearchRoutes(api);
       await registerTagRoutes(api);
+      await registerFileBrowseRoutes(api);
       await registerCollectionRoutes(api);
       await registerFolderRoutes(api);
       // Landing pages (studio side): owner/admin, behind the landing_pages flag.

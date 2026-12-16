@@ -29,6 +29,11 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Added
+- **All files** (#103): a studio view under Galleries that lists files across all galleries. Search file names and/or tag names with `*` wildcards, filter by tags, upload date, type and folder, sort by any column, page through results. Select rows or all matches and add or remove a tag in one step across galleries. The ⌘K search links to it ("Show all file matches").
+- **Merge tags** (#103): Settings › Tags › Merge moves all gallery and file assignments to another tag, re-parents sub-tags, updates smart collections and deletes the merged tag.
+- API: `GET /files`, `GET /files/ids`, `POST /files/bulk-tags`, `POST /tags/:id/merge`.
+
 ## [0.111.3] - 2026-12-16
 
 A pull is enough. No database migration, no configuration change. Only the main server is affected (frontend).

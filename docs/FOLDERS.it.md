@@ -24,6 +24,14 @@ Le cartelle mettono un albero sopra le tue gallerie, ad esempio *cliente › pae
 
 L'albero compare nella navigazione sotto *Gallerie* non appena esiste almeno una cartella. La freccia accanto a *Gallerie* lo comprime. Gli studi senza cartelle restano esattamente come prima.
 
+## Tutti i file
+
+**Gallerie › Tutti i file** elenca i file di tutte le gallerie che puoi vedere. La ricerca agisce sul nome file e/o sui nomi dei tag; `*` è un jolly (`4711*air*` trova `4711_air_001.jpg`, più parole devono corrispondere tutte). Filtri per tag (un file deve avere tutti i tag scelti; un tag padre include i sotto-tag), data di caricamento, tipo e cartella (gallerie direttamente al suo interno); ogni colonna è ordinabile. Seleziona righe o **tutti i risultati** e aggiungi o rimuovi un tag in un solo passaggio, su più gallerie. La ricerca ⌘K rimanda qui con *Mostra tutti i file trovati*.
+
+In **Impostazioni › Tag**, **Unisci** sposta tutte le assegnazioni di un tag a gallerie e file su un altro, ne ricollega i sotto-tag, aggiorna le raccolte smart e poi lo elimina.
+
+API: `GET /files` (`q`, `in=filename|tags|both`, `tags`, `from`, `to`, `kind`, `folder`, `gallery`, `sort`, `dir`, `offset`, `limit` ≤ 200), `GET /files/ids` (stessi filtri, fino a 10 000 id), `POST /files/bulk-tags {fileIds, add, remove}`, `POST /tags/:id/merge {into}`.
+
 ## API
 
 Ogni endpoint dello studio accetta anche un token API. Crealo in **Impostazioni › Token API**; ha gli stessi diritti del tuo account studio. Tutti i percorsi sono relativi a `https://<il-tuo-dominio-studio>/api/v1`.

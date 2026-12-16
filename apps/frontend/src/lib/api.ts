@@ -258,6 +258,52 @@ class ApiError extends Error {
   }
 }
 
+
+/** #103 – Zeile der Studio-Dateiliste „Alle Dateien". */
+export interface BrowseFile {
+  id: string;
+  filename: string;
+  kind: string;
+  mimeType: string;
+  sizeBytes: number;
+  width: number | null;
+  height: number | null;
+  takenAt: string | null;
+  uploadedAt: string;
+  status: string;
+  hidden: boolean;
+  gallery: { id: string; title: string; slug: string; folderId: string | null; status: string };
+  tags: Tag[];
+  thumbUrl: string | null;
+}
+
+export interface FileQuery {
+  q?: string;
+  in?: "filename" | "tags" | "both";
+  tags?: string[];
+  from?: string;
+  to?: string;
+  kind?: string;
+  folder?: string;
+  gallery?: string;
+  sort?: "uploaded" | "filename" | "size" | "gallery" | "taken";
+  dir?: "asc" | "desc";
+  offset?: number;
+  limit?: number;
+}
+
+function fileQueryString(q: FileQuery): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) {
+    if (v === undefined || v === null || v === "") continue;
+    if (Array.isArray(v)) {
+      if (v.length) p.set(k, v.join(","));
+    } else p.set(k, String(v));
+  }
+  const s = p.toString();
+  return s ? `?${s}` : "";
+}
+
 async function request<T>(
   path: string,
   init: RequestInit = {}
@@ -1446,6 +1492,28 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(patch),
     }),
+  listFiles: (q: FileQuery) =>
+    request<{ total: number; offset: number; limit: number; files: BrowseFile[] }>(
+      `/files${fileQueryString(q)}`
+    ),
+
+  listFileIds: (q: FileQuery) =>
+    request<{ ids: string[]; truncated: boolean }>(
+      `/files/ids${fileQueryString({ ...q, offset: undefined, limit: undefined, sort: undefined, dir: undefined })}`
+    ),
+
+  bulkFileTags: (fileIds: string[], add: string[], remove: string[]) =>
+    request<{ files: number; added: number; removed: number }>(`/files/bulk-tags`, {
+      method: "POST",
+      body: JSON.stringify({ fileIds, add, remove }),
+    }),
+
+  mergeTag: (id: string, into: string) =>
+    request<{ into: string; galleries: number; files: number; collections: number }>(
+      `/tags/${id}/merge`,
+      { method: "POST", body: JSON.stringify({ into }) }
+    ),
+
   deleteTag: (id: string) =>
     request<void>(`/tags/${id}`, { method: "DELETE" }),
 
