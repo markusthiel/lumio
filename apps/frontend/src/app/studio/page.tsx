@@ -27,6 +27,7 @@ import { useT } from "@/lib/i18n";
 import { PageHeader } from "@/components/studio/PageHeader";
 import { Button, Input, Textarea, Select } from "@/components/ui";
 import { TagChip } from "@/components/studio/TagPicker";
+import { GalleryTagFilterBar } from "@/components/studio/GalleryTagFilterBar";
 import { useErrorText } from "@/lib/error-i18n";
 import { useConfirm, useNotify, usePrompt } from "@/components/ui/dialogs";
 import { pagesHoldingGallery } from "@/components/studio/GalleryPagesSection";
@@ -778,45 +779,16 @@ function StudioPage() {
           )}
         </div>
 
-        {barTags.length > 0 && (
-          <div className="mb-4 flex flex-wrap gap-1.5 items-center">
-            <span className="text-ui-xs uppercase tracking-[0.12em] text-ink-tertiary mr-2">
-              {t("studio.tagsFilterBy")}
-            </span>
-            {barTags.map((tag) => {
-              const active = tagFilter.has(tag.id);
-              return (
-                <button
-                  key={tag.id}
-                  type="button"
-                  onClick={() => toggleTag(tag.id)}
-                  className="inline-flex items-center gap-1 h-6 px-2 rounded-xs text-ui-xs transition-all duration-motion"
-                  style={{
-                    backgroundColor: active
-                      ? tag.color
-                      : tag.color + "22",
-                    color: active ? "#fff" : tag.color,
-                    border: `1px solid ${tag.color}${active ? "" : "44"}`,
-                  }}
-                >
-                  {tag.name}
-                </button>
-              );
-            })}
-            {tagFilter.size > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveCollection(null);
-                  setTagFilter(new Set());
-                }}
-                className="text-ui-xs text-ink-tertiary hover:text-ink-secondary ml-2"
-              >
-                {t("studio.tagsFilterClear")}
-              </button>
-            )}
-          </div>
-        )}
+        <GalleryTagFilterBar
+          tags={barTags}
+          selected={tagFilter}
+          inFolder={!!folderParam}
+          onToggle={toggleTag}
+          onClear={() => {
+            setActiveCollection(null);
+            setTagFilter(new Set());
+          }}
+        />
         {subfolders.length > 0 && !searchQuery.trim() && (
           <div className="mb-6">
             <h2 className="text-ui-xs uppercase tracking-[0.12em] text-ink-tertiary mb-2.5">
