@@ -18,6 +18,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
+import { galleryFilesWhere } from "../lib/gallery-files.js";
 import { prisma } from "../db.js";
 import { presignGet } from "../services/storage.js";
 import { requestZipDownload } from "../services/zip.js";
@@ -167,7 +168,7 @@ export async function registerZipRoutes(app: FastifyInstance) {
         where: {
           accessId: visitor.accessId,
           OR: [{ liked: true }, { status: "pick" }],
-          file: { galleryId: gallery.id, status: "ready" },
+          file: { ...galleryFilesWhere(gallery.id), status: "ready" },
         },
         select: { fileId: true },
       });
@@ -270,7 +271,7 @@ export async function registerZipRoutes(app: FastifyInstance) {
       const valid = await prisma.file.findMany({
         where: {
           id: { in: body.data.fileIds },
-          galleryId: gallery.id,
+          ...galleryFilesWhere(gallery.id),
           status: "ready",
         },
         select: { id: true },
@@ -385,7 +386,7 @@ export async function registerZipRoutes(app: FastifyInstance) {
       // (Upload-Link-Uploads ohne Studio-Freigabe) draussen bleiben.
       const files = await prisma.file.findMany({
         where: {
-          galleryId: gallery.id,
+          ...galleryFilesWhere(gallery.id),
           status: "ready",
           publicVisibility: "visible",
           AND: body.data.tagIds.map((tagId) => ({
@@ -639,7 +640,7 @@ export async function registerZipRoutes(app: FastifyInstance) {
       if (body.tagIds && body.tagIds.length > 0) {
         const files = await prisma.file.findMany({
           where: {
-            galleryId: gallery.id,
+            ...galleryFilesWhere(gallery.id),
             status: "ready",
             publicVisibility: "visible",
             AND: body.tagIds.map((tagId) => ({

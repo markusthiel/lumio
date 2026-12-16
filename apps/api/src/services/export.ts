@@ -18,6 +18,7 @@
  *     bewusst simpel; ein nuancierter Studio-Workflow filtert eh per
  *     Token in der UI.
  */
+import { applyCollectionOrder, collectionOrder, galleryFilesWhere } from "../lib/gallery-files.js";
 import { prisma } from "../db.js";
 import { FILE_ORDER_BY } from "./file-order.js";
 
@@ -48,14 +49,18 @@ export interface FileExportRow {
 export async function loadProofingExport(
   galleryId: string
 ): Promise<FileExportRow[]> {
-  const files = await prisma.file.findMany({
-    where: { galleryId, status: "ready" },
+  // Auch verknüpfte Dateien einer Sammelgalerie (#104), in deren Reihenfolge.
+  // Nur Auswahlen über Freigabe-Links DIESER Galerie.
+  const order = await collectionOrder(galleryId);
+  const fileRows = await prisma.file.findMany({
+    where: { ...galleryFilesWhere(galleryId), status: "ready" },
     orderBy: FILE_ORDER_BY,
     select: {
       id: true,
       originalFilename: true,
       takenAt: true,
       selections: {
+        where: { access: { galleryId } },
         select: {
           color: true,
           rating: true,
@@ -67,6 +72,7 @@ export async function loadProofingExport(
     },
   });
 
+  const files = applyCollectionOrder(fileRows, order);
   return files.map((f) => {
     const sels = f.selections;
     const ratings = sels.map((s) => s.rating).filter((r): r is number => r !== null);

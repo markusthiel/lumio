@@ -15,6 +15,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
+import { galleryFileWhere } from "../lib/gallery-files.js";
 import { prisma } from "../db.js";
 import { loadVisitor } from "./galleries.js";
 import { notifyNewComment, notifySelectionFinished } from "../services/notifier.js";
@@ -85,7 +86,7 @@ export async function registerProofingRoutes(app: FastifyInstance) {
 
       // File muss zur Galerie gehören
       const file = await prisma.file.findFirst({
-        where: { id: req.params.fileId, galleryId: visitor.galleryId },
+        where: galleryFileWhere(visitor.galleryId, req.params.fileId),
         select: { id: true },
       });
       if (!file) return reply.status(404).send({ error: "not_found" });
@@ -230,7 +231,7 @@ export async function registerProofingRoutes(app: FastifyInstance) {
       }
 
       const file = await prisma.file.findFirst({
-        where: { id: req.params.fileId, galleryId: visitor.galleryId },
+        where: galleryFileWhere(visitor.galleryId, req.params.fileId),
         select: { id: true },
       });
       if (!file) return reply.status(404).send({ error: "not_found" });
@@ -240,6 +241,7 @@ export async function registerProofingRoutes(app: FastifyInstance) {
       const comment = await prisma.comment.create({
         data: {
           fileId: file.id,
+          galleryId: visitor.galleryId,
           accessId: visitor.accessId,
           authorLabel: body.authorLabel ?? access.label,
           authorIsStudio: false,
@@ -319,6 +321,9 @@ export async function registerProofingRoutes(app: FastifyInstance) {
       const comments = await prisma.comment.findMany({
         where: {
           fileId: req.params.fileId,
+          // Nur Kommentare aus dieser Galerie (#104: eine Datei kann in
+          // mehreren Sammelgalerien stecken).
+          galleryId: visitor.galleryId,
           OR: canSeeOthers
             ? undefined
             : [
@@ -377,7 +382,7 @@ export async function registerProofingRoutes(app: FastifyInstance) {
       // der Customer die Studio-Annotationen einfach nicht ausgeliefert.
 
       const file = await prisma.file.findFirst({
-        where: { id: req.params.fileId, galleryId: gallery.id },
+        where: galleryFileWhere(gallery.id, req.params.fileId),
         select: { id: true },
       });
       if (!file) return reply.status(404).send({ error: "not_found" });
@@ -387,6 +392,7 @@ export async function registerProofingRoutes(app: FastifyInstance) {
       const comment = await prisma.comment.create({
         data: {
           fileId: file.id,
+          galleryId: gallery.id,
           accessId: null,
           // Studio-Label: User-Name + " (Studio)" — sonst sieht der
           // Customer einen anonymen Avatar. Wir nehmen den
@@ -423,13 +429,13 @@ export async function registerProofingRoutes(app: FastifyInstance) {
       if (!gallery) return reply.status(404).send({ error: "not_found" });
 
       const file = await prisma.file.findFirst({
-        where: { id: req.params.fileId, galleryId: gallery.id },
+        where: galleryFileWhere(gallery.id, req.params.fileId),
         select: { id: true },
       });
       if (!file) return reply.status(404).send({ error: "not_found" });
 
       const comments = await prisma.comment.findMany({
-        where: { fileId: file.id },
+        where: { fileId: file.id, galleryId: gallery.id },
         orderBy: { createdAt: "asc" },
         select: {
           id: true,
@@ -555,7 +561,9 @@ export async function registerProofingRoutes(app: FastifyInstance) {
 
       // Pro File: alle Selektionen aggregieren
       const selections = await prisma.selection.findMany({
-        where: { file: { galleryId: gallery.id } },
+        // Über den Freigabe-Link der Galerie – nicht über die Datei, sonst
+        // käme Feedback aus Sammelgalerien mit (#104).
+        where: { access: { galleryId: gallery.id } },
         select: {
           fileId: true,
           color: true,
@@ -570,7 +578,7 @@ export async function registerProofingRoutes(app: FastifyInstance) {
       // dann pro File über den Comments-Endpoint laden)
       const commentCounts = await prisma.comment.groupBy({
         by: ["fileId"],
-        where: { file: { galleryId: gallery.id } },
+        where: { galleryId: gallery.id },
         _count: { _all: true },
       });
       const commentMap = Object.fromEntries(

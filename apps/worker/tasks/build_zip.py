@@ -556,7 +556,7 @@ def _fetch_files(gallery_id: str,
                     '  r.kind AS rkind, r.format AS rformat '
                     'FROM files f '
                     'JOIN renditions r ON r."fileId" = f.id '
-                    'WHERE f."galleryId" = %s AND f.id = ANY(%s) '
+                    'WHERE (f."galleryId" = %s OR EXISTS (SELECT 1 FROM gallery_file_links l WHERE l."fileId" = f.id AND l."galleryId" = %s)) AND f.id = ANY(%s) '
                     '  AND f.status = %s '
                     '  AND f."publicVisibility" = %s '
                     '  AND ( '
@@ -570,7 +570,7 @@ def _fetch_files(gallery_id: str,
                     '    ELSE 1 '
                     '  END, '
                     '  f."sortIndex"',
-                    (gallery_id, file_ids, "ready", "visible",
+                    (gallery_id, gallery_id, file_ids, "ready", "visible",
                      "video", "video_mp4",
                      "video", "web_jpeg", "web",
                      "video_mp4", "web_jpeg"),
@@ -585,7 +585,7 @@ def _fetch_files(gallery_id: str,
                     '  r.kind AS rkind, r.format AS rformat '
                     'FROM files f '
                     'JOIN renditions r ON r."fileId" = f.id '
-                    'WHERE f."galleryId" = %s AND f.status = %s '
+                    'WHERE (f."galleryId" = %s OR EXISTS (SELECT 1 FROM gallery_file_links l WHERE l."fileId" = f.id AND l."galleryId" = %s)) AND f.status = %s '
                     '  AND f."publicVisibility" = %s '
                     '  AND ( '
                     '    (f.kind = %s AND r.kind = %s) '
@@ -598,7 +598,7 @@ def _fetch_files(gallery_id: str,
                     '    ELSE 1 '
                     '  END, '
                     '  f."sortIndex"',
-                    (gallery_id, "ready", "visible",
+                    (gallery_id, gallery_id, "ready", "visible",
                      "video", "video_mp4",
                      "video", "web_jpeg", "web",
                      "video_mp4", "web_jpeg"),
@@ -627,20 +627,20 @@ def _fetch_files(gallery_id: str,
                 'SELECT id, "originalFilename" AS original_filename, '
                 '"storageKey" AS storage_key, "sizeBytes" AS size_bytes '
                 'FROM files '
-                'WHERE "galleryId" = %s AND id = ANY(%s) AND status = %s '
+                'WHERE ("galleryId" = %s OR EXISTS (SELECT 1 FROM gallery_file_links l WHERE l."fileId" = files.id AND l."galleryId" = %s)) AND id = ANY(%s) AND status = %s '
                 '  AND "publicVisibility" = %s '
                 'ORDER BY "sortIndex", "originalFilename"',
-                (gallery_id, file_ids, "ready", "visible"),
+                (gallery_id, gallery_id, file_ids, "ready", "visible"),
             ).fetchall()
         else:
             rows = conn.execute(
                 'SELECT id, "originalFilename" AS original_filename, '
                 '"storageKey" AS storage_key, "sizeBytes" AS size_bytes '
                 'FROM files '
-                'WHERE "galleryId" = %s AND status = %s '
+                'WHERE ("galleryId" = %s OR EXISTS (SELECT 1 FROM gallery_file_links l WHERE l."fileId" = files.id AND l."galleryId" = %s)) AND status = %s '
                 '  AND "publicVisibility" = %s '
                 'ORDER BY "sortIndex", "originalFilename"',
-                (gallery_id, "ready", "visible"),
+                (gallery_id, gallery_id, "ready", "visible"),
             ).fetchall()
     return list(rows)
 

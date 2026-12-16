@@ -25,6 +25,9 @@ interface Props {
    *   - load() neu laden
    *   - exitSelectionMode() ggf. */
   onApplied: () => void;
+  /** Sammelgalerie (#104): Tags über den galerieübergreifenden Endpoint
+   *  setzen (die Dateien gehören anderen Galerien), keine Abschnitte. */
+  collection?: boolean;
 }
 
 export function BulkSelectionActions({
@@ -32,6 +35,7 @@ export function BulkSelectionActions({
   selectedFileIds,
   disabled,
   onApplied,
+  collection = false,
 }: Props) {
   const t = useT();
   const [open, setOpen] = useState<"tag" | "section" | null>(null);
@@ -79,9 +83,18 @@ export function BulkSelectionActions({
     try {
       const CHUNK = 500;
       for (let i = 0; i < selectedFileIds.length; i += CHUNK) {
+        const chunk = selectedFileIds.slice(i, i + CHUNK);
+        if (collection) {
+          await api.bulkFileTags(
+            chunk,
+            mode === "assign" ? [tag.id] : [],
+            mode === "remove" ? [tag.id] : []
+          );
+          continue;
+        }
         await api.bulkFileAction({
           galleryId,
-          fileIds: selectedFileIds.slice(i, i + CHUNK),
+          fileIds: chunk,
           action: mode === "assign" ? "assign_tag" : "remove_tag",
           tagId: tag.id,
         });
@@ -126,17 +139,19 @@ export function BulkSelectionActions({
       >
         {t("bulkSel.tagBtn")}
       </Button>
-      <Button
-        size="sm"
-        variant="secondary"
-        disabled={disabled || selectedFileIds.length === 0 || busy}
-        onClick={() => {
-          setOpen(open === "section" ? null : "section");
-          void loadSections();
-        }}
-      >
-        {t("bulkSel.sectionBtn")}
-      </Button>
+      {!collection && (
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={disabled || selectedFileIds.length === 0 || busy}
+          onClick={() => {
+            setOpen(open === "section" ? null : "section");
+            void loadSections();
+          }}
+        >
+          {t("bulkSel.sectionBtn")}
+        </Button>
+      )}
 
       {open === "tag" && (
         <div className="absolute top-full left-0 mt-1 z-50 w-72 max-h-96 overflow-auto rounded-md border border-line-subtle bg-surface-raised shadow-lg">

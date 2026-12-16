@@ -69,7 +69,7 @@ export async function registerExportRoutes(app: FastifyInstance) {
 
       const commentCounts = await prisma.comment.groupBy({
         by: ["accessId"],
-        where: { file: { galleryId: gallery.id } },
+        where: { galleryId: gallery.id },
         _count: { _all: true },
       });
       for (const cc of commentCounts) {
@@ -92,7 +92,7 @@ export async function registerExportRoutes(app: FastifyInstance) {
       // Auswahl-Übersicht (Kachel zeigt eine Sprechblase mit Anzahl).
       const commentByFile = await prisma.comment.groupBy({
         by: ["fileId"],
-        where: { file: { galleryId: gallery.id } },
+        where: { galleryId: gallery.id },
         _count: { _all: true },
       });
       const commentCountByFile = new Map<string, number>(

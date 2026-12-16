@@ -26,6 +26,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 
+import { galleryFilesWhere } from "../lib/gallery-files.js";
 import { prisma } from "../db.js";
 import { galleryAccessWhere } from "../lib/gallery-access.js";
 import { presignGet } from "../services/storage.js";
@@ -114,13 +115,15 @@ export async function buildFileWhere(
   if (query.from) and.push({ createdAt: { gte: new Date(`${query.from}T00:00:00.000Z`) } });
   if (query.to) and.push({ createdAt: { lte: new Date(`${query.to}T23:59:59.999Z`) } });
   if (query.kind) and.push({ kind: query.kind });
+  // Galerie-Filter: auch Sammelgalerien (#104) – deren Dateien sind Verweise.
+  if (query.gallery) and.push(galleryFilesWhere(query.gallery));
 
   return {
     status: { in: ["processing", "ready"] },
     gallery: {
       tenantId: req.tenantId,
       ...galleryAccessWhere(s),
-      ...(query.gallery ? { id: query.gallery } : {}),
+
       ...(query.folder === "none"
         ? { folderId: null }
         : query.folder

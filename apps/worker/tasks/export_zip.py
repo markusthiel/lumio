@@ -266,11 +266,15 @@ def _fetch_files(gallery_id: str) -> list[dict]:
             '  f."mimeType" AS mime_type, f."sizeBytes" AS size_bytes, '
             '  f.kind, f.sha256, f.width, f.height, '
             '  f."storageKey" AS storage_key, '
-            '  f."sectionId" AS section_id, f."createdAt" AS created_at '
+            # Abschnitte gehören zur eigenen Galerie; verknüpfte Dateien
+            # einer Sammelgalerie (#104) haben hier keinen.
+            '  CASE WHEN f."galleryId" = %s THEN f."sectionId" END AS section_id, '
+            '  f."createdAt" AS created_at '
             'FROM files f '
-            'WHERE f."galleryId" = %s AND f.status = %s '
-            'ORDER BY f."sortIndex", f."createdAt"',
-            (gallery_id, "ready"),
+            'LEFT JOIN gallery_file_links l ON l."fileId" = f.id AND l."galleryId" = %s '
+            'WHERE (f."galleryId" = %s OR l."fileId" IS NOT NULL) AND f.status = %s '
+            'ORDER BY COALESCE(l."sortIndex", f."sortIndex"), f."createdAt"',
+            (gallery_id, gallery_id, gallery_id, "ready"),
         ).fetchall()
         files = [dict(r) for r in rows]
 
@@ -327,8 +331,8 @@ def _fetch_comments(gallery_id: str) -> list[dict]:
             '  c.annotation, c."parentId" AS parent_id, '
             '  c."createdAt" AS created_at '
             'FROM comments c '
-            'JOIN files f ON f.id = c."fileId" '
-            'WHERE f."galleryId" = %s '
+            # Kommentare gehören zur Galerie, in der sie geschrieben wurden (#104).
+            'WHERE c."galleryId" = %s '
             'ORDER BY c."createdAt"',
             (gallery_id,),
         ).fetchall()
@@ -356,9 +360,9 @@ def _fetch_selections(gallery_id: str) -> list[dict]:
             '  s.color, s.rating, s.liked, s.status, '
             '  s."createdAt" AS created_at, ga.label AS access_label '
             'FROM selections s '
-            'JOIN files f ON f.id = s."fileId" '
-            'LEFT JOIN gallery_access ga ON ga.id = s."accessId" '
-            'WHERE f."galleryId" = %s '
+            # Auswahlen über die Freigabe-Links dieser Galerie (#104).
+            'JOIN gallery_access ga ON ga.id = s."accessId" '
+            'WHERE ga."galleryId" = %s '
             'ORDER BY s."accessId", s."createdAt"',
             (gallery_id,),
         ).fetchall()

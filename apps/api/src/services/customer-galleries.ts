@@ -135,11 +135,20 @@ async function galleryCards(
   const galleryIds = allGalleries.map((g) => g.id);
   const accessIds = rows.map((r) => r.id);
 
-  const [covers, fileCounts, picks] = await Promise.all([
+  const [covers, fileCounts, linkCounts, picks] = await Promise.all([
     resolveCoverThumbs(allGalleries, { publicOnly: true }),
     prisma.file.groupBy({
       by: ["galleryId"],
       where: { galleryId: { in: galleryIds }, status: "ready", publicVisibility: "visible" },
+      _count: { _all: true },
+    }),
+    // Sammelgalerien (#104) zählen ihre verknüpften, sichtbaren Dateien.
+    prisma.galleryFileLink.groupBy({
+      by: ["galleryId"],
+      where: {
+        galleryId: { in: galleryIds },
+        file: { status: "ready", publicVisibility: "visible" },
+      },
       _count: { _all: true },
     }),
     prisma.selection.groupBy({
@@ -152,6 +161,7 @@ async function galleryCards(
     }),
   ]);
   const files = new Map(fileCounts.map((c) => [c.galleryId, c._count._all]));
+  for (const c of linkCounts) files.set(c.galleryId, (files.get(c.galleryId) ?? 0) + c._count._all);
   const picked = new Map(picks.map((c) => [c.accessId, c._count._all]));
 
   const card = (g: CardGallery, selection: SelectionState): PortalGallery => {

@@ -15,6 +15,7 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { photoMetaFromExif } from "../lib/photo-meta.js";
 import { z } from "zod";
+import type { Prisma } from "@prisma/client";
 import { randomBytes, createHash } from "node:crypto";
 
 import { prisma } from "../db.js";
@@ -52,6 +53,13 @@ import {
   resolveDownloadFlags,
 } from "../services/download-policy.js";
 import { FILE_ORDER_BY } from "../services/file-order.js";
+import {
+  applyCollectionOrder,
+  collectionOrder,
+  galleryFileWhere,
+  galleryFilesWhere,
+  isCollection,
+} from "../lib/gallery-files.js";
 import { expandTagIds } from "../services/tag-tree.js";
 
 // ---------------------------------------------------------------------------
@@ -188,13 +196,16 @@ const createGallerySchema = z.object({
   templateId: z.string().uuid().optional(),
   // Ordner im Studio (#73). null = oberste Ebene.
   folderId: z.string().uuid().nullable().optional(),
+  // Sammelgalerie (#104): verweist auf Dateien anderer Galerien. Nur beim
+  // Anlegen setzbar.
+  kind: z.enum(["standard", "collection"]).optional(),
 });
 
 const HEX_RGB = /^#[0-9a-fA-F]{6}$/;
 const HEX_RGBA = /^#[0-9a-fA-F]{8}$/;
 const HEX_RGB_OR_RGBA = /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 
-const updateGallerySchema = createGallerySchema.partial().extend({
+const updateGallerySchema = createGallerySchema.omit({ kind: true }).partial().extend({
   status: z.enum(["draft", "live", "archived"]).optional(),
   // Custom gallery slug (the /g/<slug> path segment). Max length matches
   // GALLERY_SLUG_MAX_LENGTH so the schema fails fast on oversized input;
@@ -478,7 +489,8 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
           updatedAt: true,
           ownerId: true,
           folderId: true,
-          _count: { select: { files: true } },
+          kind: true,
+          _count: { select: { files: true, fileLinks: true } },
           tags: {
             select: {
               tag: {
@@ -553,7 +565,8 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
           watermarkEnabled: g.watermarkEnabled,
           createdAt: g.createdAt,
           updatedAt: g.updatedAt,
-          fileCount: g._count.files,
+          fileCount: g._count.files + g._count.fileLinks,
+          kind: g.kind,
           folderId: g.folderId,
           canDelete: canDeleteGallery(s),
           tags: g.tags.map((gt) => gt.tag),
@@ -688,6 +701,7 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
         selectionLimit: body.selectionLimit ?? null,
         expiresAt: eff.expiresAt,
         folderId: body.folderId ?? null,
+        kind: body.kind ?? "standard",
       },
     });
 
@@ -717,6 +731,56 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
     return reply.status(201).send({ gallery });
   });
 
+  // Felder einer Datei in der Studio-Detailansicht. Für Sammelgalerien
+  // (#104) zusätzlich die Quellgalerie, für Standard-Galerien die Zahl der
+  // Sammelgalerien, die auf die Datei verweisen (Hinweis im Studio).
+  const STUDIO_FILE_SELECT = {
+    id: true,
+    // Quellgalerie (für Sammelgalerien) und Zahl der Sammelgalerien,
+    // die auf die Datei verweisen (#104).
+    gallery: { select: { id: true, title: true } },
+    _count: { select: { collectionLinks: true } },
+    originalFilename: true,
+    mimeType: true,
+    sizeBytes: true,
+    kind: true,
+    status: true,
+    errorMessage: true,
+    width: true,
+    height: true,
+    pageCount: true,
+    sortIndex: true,
+    sectionId: true,
+    createdAt: true,
+    // Original-Key für Video-Fallback (s.u.): wenn keine
+    // video_mp4-Rendition existiert (z.B. Altbestand oder
+    // kompaktes Quellvideo), spielt das Studio das Original.
+    storageKey: true,
+    // Upload-Link-Metadaten — Studio kann pending-Files filtern
+    // und markieren, woher sie kommen.
+    uploadedVia: true,
+    uploadLinkId: true,
+    publicVisibility: true,
+    rejectedAt: true,
+    rejectedReason: true,
+    // Kameradaten für den Metadaten-Filter (#91).
+    exif: true,
+    renditions: {
+      select: {
+        kind: true,
+        storageKey: true,
+        format: true,
+        page: true,
+        metadata: true,
+      },
+    },
+    tags: {
+      select: {
+        tag: { select: { id: true, name: true, color: true } },
+      },
+    },
+  } satisfies Prisma.FileSelect;
+
   // -------------------------------------------------------------------------
   // GET /galleries/:id — Details inkl. Files
   // -------------------------------------------------------------------------
@@ -733,48 +797,7 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
         include: {
           files: {
             orderBy: FILE_ORDER_BY,
-            select: {
-              id: true,
-              originalFilename: true,
-              mimeType: true,
-              sizeBytes: true,
-              kind: true,
-              status: true,
-              errorMessage: true,
-              width: true,
-              height: true,
-              pageCount: true,
-              sortIndex: true,
-              sectionId: true,
-              createdAt: true,
-              // Original-Key für Video-Fallback (s.u.): wenn keine
-              // video_mp4-Rendition existiert (z.B. Altbestand oder
-              // kompaktes Quellvideo), spielt das Studio das Original.
-              storageKey: true,
-              // Upload-Link-Metadaten — Studio kann pending-Files filtern
-              // und markieren, woher sie kommen.
-              uploadedVia: true,
-              uploadLinkId: true,
-              publicVisibility: true,
-              rejectedAt: true,
-              rejectedReason: true,
-              // Kameradaten für den Metadaten-Filter (#91).
-              exif: true,
-              renditions: {
-                select: {
-                  kind: true,
-                  storageKey: true,
-                  format: true,
-                  page: true,
-                  metadata: true,
-                },
-              },
-              tags: {
-                select: {
-                  tag: { select: { id: true, name: true, color: true } },
-                },
-              },
-            },
+            select: STUDIO_FILE_SELECT,
           },
           tags: {
             select: {
@@ -788,12 +811,24 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
         return reply.status(404).send({ error: "not_found" });
       }
 
+      // Sammelgalerie (#104): keine eigenen Dateien, sondern Verweise –
+      // in der Reihenfolge der Verknüpfungen.
+      const sourceFiles = isCollection(gallery)
+        ? applyCollectionOrder(
+            await prisma.file.findMany({
+              where: { collectionLinks: { some: { galleryId: gallery.id } } },
+              select: STUDIO_FILE_SELECT,
+            }),
+            await collectionOrder(gallery.id)
+          )
+        : gallery.files;
+
       // BigInt → number + thumbUrl + webUrl optional auflösen.
       // webUrl wird gebraucht für die Annotation-Detail-Ansicht im
       // Proofing-Tab — höhere Auflösung als der Thumb, ohne dass wir
       // ein Original ausliefern müssen.
       const files = await Promise.all(
-        gallery.files.map(async (f) => {
+        sourceFiles.map(async (f) => {
           const thumb = f.renditions.find(
             (r) => r.kind === "thumb" && r.page === 0
           );
@@ -903,15 +938,34 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
             rejectedAt: f.rejectedAt,
             rejectedReason: f.rejectedReason,
             photo: photoMetaFromExif(f.exif),
+            // #104: Quelle einer verknüpften Datei bzw. Zahl der
+            // Sammelgalerien, in denen eine eigene Datei steckt.
+            sourceGallery:
+              f.gallery.id !== gallery.id ? { id: f.gallery.id, title: f.gallery.title } : null,
+            collectionCount: isCollection(gallery) ? 0 : f._count.collectionLinks,
           };
         })
       );
+
+      // #104: Sammelgalerien, die auf Dateien dieser Galerie verweisen –
+      // für den Hinweis im Studio und die Warnung vor dem Löschen.
+      const usedIn = isCollection(gallery)
+        ? []
+        : await prisma.gallery.findMany({
+            where: {
+              tenantId: req.tenantId,
+              fileLinks: { some: { file: { galleryId: gallery.id } } },
+            },
+            select: { id: true, title: true },
+            orderBy: { title: "asc" },
+          });
 
       return {
         gallery: {
           ...gallery,
           files,
-          fileCount: gallery._count.files,
+          usedInCollections: usedIn,
+          fileCount: isCollection(gallery) ? files.length : gallery._count.files,
           tags: gallery.tags.map((gt) => gt.tag),
           hasPassword: !!gallery.passwordHash,
           passwordHash: undefined,
@@ -1162,16 +1216,18 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
       // Watermark gerade eingeschaltet → für alle Files Watermark-Rendition
       // generieren (fire-and-forget — der Worker macht den Rest)
       if (turningOnWatermark) {
+        // Auch verknüpfte Dateien einer Sammelgalerie (#104). Die Rendition
+        // gehört zur Datei, also zur Quellgalerie – deshalb deren ID.
         const files = await prisma.file.findMany({
-          where: { galleryId: gallery.id, status: "ready" },
-          select: { id: true },
+          where: { ...galleryFilesWhere(gallery.id), status: "ready" },
+          select: { id: true, galleryId: true },
         });
         for (const f of files) {
           await enqueue(Queues.FILE_PROCESSING, {
             type: "process_watermark",
             fileId: f.id,
             tenantId: req.tenantId,
-            galleryId: gallery.id,
+            galleryId: f.galleryId,
           }).catch(() => {});
         }
         app.log.info(
@@ -1356,7 +1412,7 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
     const s = req.requireAuth();
     return prisma.gallery.findFirst({
       where: { id: galleryId, tenantId: req.tenantId, ...galleryAccessWhere(s) },
-      select: { id: true },
+      select: { id: true, kind: true },
     });
   }
 
@@ -1404,6 +1460,10 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
     async (req, reply) => {
       const gallery = await findAccessibleGallery(req, req.params.id);
       if (!gallery) return reply.status(404).send({ error: "not_found" });
+      // Abschnitte gibt es in Sammelgalerien (#104) vorerst nicht.
+      if (gallery.kind === "collection") {
+        return reply.status(409).send({ error: "collection_gallery" });
+      }
       const body = sectionCreateSchema.parse(req.body);
 
       // coverFileId muss zur selben Galerie gehören (anwendungsseitiger
@@ -1773,7 +1833,8 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
         by: ["fileId"],
         where: {
           liked: true,
-          file: { galleryId: gallery.id },
+          // über die Freigabe-Links dieser Galerie (#104)
+          access: { galleryId: gallery.id },
         },
         _count: true,
         orderBy: { _count: { fileId: "desc" } },
@@ -2066,7 +2127,7 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
     let heroFileUrl: string | null = null;
     if (gallery.heroFileId) {
       const heroFile = await prisma.file.findFirst({
-        where: { id: gallery.heroFileId, galleryId: gallery.id },
+        where: galleryFileWhere(gallery.id, gallery.heroFileId),
         select: {
           id: true,
           renditions: {
@@ -2386,9 +2447,11 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
           .send({ error: "unlock_required" });
       }
 
-      const files = await prisma.file.findMany({
+      // Sammelgalerie (#104): verknüpfte Dateien, in Link-Reihenfolge.
+      const order = await collectionOrder(visitor.galleryId);
+      const fileRows = await prisma.file.findMany({
         where: {
-          galleryId: visitor.galleryId,
+          ...galleryFilesWhere(visitor.galleryId),
           status: "ready",
           // Pending-Approval-Files (hochgeladen via UploadLink, vom
           // Studio-User noch nicht freigegeben) bleiben aus der
@@ -2420,6 +2483,7 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
           },
         },
       });
+      const files = applyCollectionOrder(fileRows, order);
 
       const galleryRow = await prisma.gallery.findUnique({
         where: { id: visitor.galleryId },
@@ -2542,7 +2606,8 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
             kind: f.kind,
             width: f.width,
             height: f.height,
-            sectionId: f.sectionId,
+            // Abschnitte gehören zur Quellgalerie, nicht zur Sammelgalerie.
+            sectionId: order ? null : f.sectionId,
             // Aufnahmezeitpunkt aus EXIF (oder null, wenn keine EXIF-Daten /
             // noch nicht extrahiert). Nur fürs kundenseitige Sortieren nach
             // Aufnahmedatum — beeinflusst die gespeicherte Reihenfolge nicht.
@@ -2606,7 +2671,7 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
           ])
         );
         const myComments = await prisma.comment.findMany({
-          where: { accessId: visitor.accessId },
+          where: { accessId: visitor.accessId, galleryId: visitor.galleryId },
           select: { fileId: true },
           distinct: ["fileId"],
         });
@@ -2683,7 +2748,12 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
       if (refusal) return reply.status(403).send({ error: refusal });
 
       const file = await prisma.file.findFirst({
-        where: { id: req.params.fileId, galleryId: gallery.id },
+        // Auch Dateien, auf die eine Sammelgalerie verweist (#104); nur
+        // freigegebene, wie in der Dateiliste.
+        where: {
+          ...galleryFileWhere(gallery.id, req.params.fileId),
+          publicVisibility: "visible",
+        },
         select: {
           id: true,
           kind: true,
@@ -2798,7 +2868,12 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
       if (refusal) return reply.status(403).send({ error: refusal });
 
       const file = await prisma.file.findFirst({
-        where: { id: req.params.fileId, galleryId: gallery.id },
+        // Auch Dateien, auf die eine Sammelgalerie verweist (#104); nur
+        // freigegebene, wie in der Dateiliste.
+        where: {
+          ...galleryFileWhere(gallery.id, req.params.fileId),
+          publicVisibility: "visible",
+        },
         select: {
           id: true,
           kind: true,

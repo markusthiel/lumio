@@ -132,6 +132,7 @@ export async function registerFileRoutes(app: FastifyInstance) {
       },
       select: {
         id: true,
+        kind: true,
         tenant: { select: { maxUploadMib: true, uploadAllowedKinds: true } },
       },
     });
@@ -139,6 +140,13 @@ export async function registerFileRoutes(app: FastifyInstance) {
       return reply
         .status(404)
         .send({ error: "gallery_not_found", message: "Gallery not found" });
+    }
+    // Sammelgalerien (#104) haben keine eigenen Dateien.
+    if (gallery.kind === "collection") {
+      return reply.status(409).send({
+        error: "collection_gallery",
+        message: "Collection galleries reference files from other galleries; upload there.",
+      });
     }
 
     // Effektives Pro-File-Limit aus Tenant-Settings + ENV-Default +
@@ -981,10 +989,31 @@ export async function registerFileRoutes(app: FastifyInstance) {
         tenantId: req.tenantId,
         ...galleryAccessWhere(s),
       },
-      select: { id: true },
+      select: { id: true, kind: true },
     });
     if (!gallery) {
       return reply.status(404).send({ error: "not_found" });
+    }
+
+    // Sammelgalerie (#104): Reihenfolge der Verknüpfungen, nicht der Dateien
+    // (die gehören einer anderen Galerie).
+    if (gallery.kind === "collection") {
+      const ids = body.order.map((o) => o.id);
+      const linked = await prisma.galleryFileLink.count({
+        where: { galleryId: gallery.id, fileId: { in: ids } },
+      });
+      if (linked !== new Set(ids).size) {
+        return reply.status(400).send({ error: "unknown_file_id" });
+      }
+      await prisma.$transaction(
+        body.order.map((item) =>
+          prisma.galleryFileLink.update({
+            where: { galleryId_fileId: { galleryId: gallery.id, fileId: item.id } },
+            data: { sortIndex: item.sortIndex },
+          })
+        )
+      );
+      return { affected: body.order.length };
     }
 
     // Sicherstellen, dass alle IDs tatsächlich Files dieser Galerie sind.
@@ -1039,10 +1068,40 @@ export async function registerFileRoutes(app: FastifyInstance) {
         tenantId: req.tenantId,
         ...galleryAccessWhere(s),
       },
-      select: { id: true },
+      select: { id: true, kind: true },
     });
     if (!gallery) {
       return reply.status(404).send({ error: "not_found" });
+    }
+
+    // Sammelgalerie (#104): sortiert werden die Verknüpfungen.
+    if (gallery.kind === "collection") {
+      const links = await prisma.galleryFileLink.findMany({
+        where: { galleryId: gallery.id },
+        orderBy: [{ sortIndex: "asc" }, { createdAt: "asc" }],
+        select: {
+          sortIndex: true,
+          file: { select: { id: true, originalFilename: true, takenAt: true } },
+        },
+      });
+      const sortedLinks = sortFilesBy(
+        links.map((l) => ({ ...l.file, sortIndex: l.sortIndex })),
+        by
+      );
+      const changed = sortedLinks
+        .map((f, i) => ({ id: f.id, from: f.sortIndex, to: i }))
+        .filter((u) => u.from !== u.to);
+      if (changed.length > 0) {
+        await prisma.$transaction(
+          changed.map((u) =>
+            prisma.galleryFileLink.update({
+              where: { galleryId_fileId: { galleryId: gallery.id, fileId: u.id } },
+              data: { sortIndex: u.to },
+            })
+          )
+        );
+      }
+      return { affected: changed.length };
     }
 
     const files = await prisma.file.findMany({

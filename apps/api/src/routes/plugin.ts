@@ -76,7 +76,8 @@ export async function registerPluginRoutes(app: FastifyInstance) {
   app.get("/plugin/galleries", async (req) => {
     const s = req.requireAuth();
     const galleries = await prisma.gallery.findMany({
-      where: { tenantId: req.tenantId, ...galleryAccessWhere(s) },
+      // Sammelgalerien (#104) nehmen keine Uploads an – nicht zum Veröffentlichen anbieten.
+      where: { tenantId: req.tenantId, kind: "standard", ...galleryAccessWhere(s) },
       orderBy: { updatedAt: "desc" },
       select: {
         id: true,

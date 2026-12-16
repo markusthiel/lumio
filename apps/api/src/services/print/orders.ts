@@ -6,6 +6,7 @@
  *   - Studio-Routes (Status-Updates vom Fotograf)
  *   - Webhook-Handler (payment_intent.succeeded → status='paid')
  */
+import { galleryFilesWhere } from "../../lib/gallery-files.js";
 import { prisma } from "../../db.js";
 import { logger } from "../../logger.js";
 import { sendMail } from "../mail.js";
@@ -229,7 +230,8 @@ export async function priceCart(opts: {
   const files = await prisma.file.findMany({
     where: {
       id: { in: fileIds },
-      galleryId: opts.galleryId,
+      // auch Dateien, auf die eine Sammelgalerie verweist (#104)
+      ...galleryFilesWhere(opts.galleryId),
     },
     select: { id: true },
   });

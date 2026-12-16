@@ -218,6 +218,43 @@ jobs:
           [ "$code" = "401" ] || fail "Galerie nach Abmelden offen (HTTP $code)"
           echo "Kundenportal OK"
 
+      - name: Sammelgalerie (#104) — anlegen, kein Upload, Verknüpfen
+        run: |
+          set -e
+          A=http://localhost/api/v1
+          J='Content-Type: application/json'
+          GID="$(cat /tmp/gallery_id)"
+          fail() { echo "::error::Sammelgalerie: $1"; exit 1; }
+
+          # Anlegen (Migration gelaufen: kind kommt zurück).
+          curl -s -o /tmp/coll.json -b /tmp/cookies.txt -X POST $A/galleries -H "$J" \
+            -d '{"title":"Smoke Sammlung","kind":"collection"}'
+          cat /tmp/coll.json; echo
+          CID="$(python3 -c 'import json;g=json.load(open("/tmp/coll.json"))["gallery"];assert g["kind"]=="collection",g;print(g["id"])')" \
+            || fail "anlegen"
+          CSLUG="$(python3 -c 'import json;print(json.load(open("/tmp/coll.json"))["gallery"]["slug"])')"
+
+          # Uploads in eine Sammelgalerie werden abgelehnt.
+          code=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/cookies.txt -X POST $A/uploads/init -H "$J" \
+            -d "{\"galleryId\":\"$CID\",\"files\":[{\"filename\":\"x.jpg\",\"mimeType\":\"image/jpeg\",\"sizeBytes\":10}]}")
+          [ "$code" = "409" ] || fail "Upload nicht abgelehnt (HTTP $code)"
+
+          # Verknüpfen nur in Sammelgalerien; eine noch nicht fertige Datei
+          # wird übersprungen.
+          FID="$(python3 -c 'import json;print(json.load(open("/tmp/init.json"))["uploads"][0]["fileId"])')"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/cookies.txt -X POST $A/galleries/$GID/links -H "$J" \
+            -d "{\"fileIds\":[\"$FID\"]}")
+          [ "$code" = "404" ] || fail "Verknüpfen in Standard-Galerie möglich (HTTP $code)"
+          curl -s -b /tmp/cookies.txt -X POST $A/galleries/$CID/links -H "$J" -d "{\"fileIds\":[\"$FID\"]}" \
+            | python3 -c "import json,sys; d=json.load(sys.stdin); assert d=={'added':0,'skipped':1}, d"
+
+          # Kundenansicht der (leeren) Sammelgalerie antwortet.
+          curl -s -o /dev/null -b /tmp/cookies.txt -X PATCH $A/galleries/$CID -H "$J" -d '{"status":"live"}'
+          curl -s -c /tmp/v.txt -o /dev/null $A/g/$CSLUG
+          curl -s -b /tmp/v.txt $A/g/$CSLUG/files | python3 -c "
+          import json,sys; d=json.load(sys.stdin); assert d['files']==[], d"
+          echo "Sammelgalerie OK"
+
       - name: Container-Logs bei Fehler
         if: failure()
         run: |

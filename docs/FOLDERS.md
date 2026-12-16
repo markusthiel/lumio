@@ -32,6 +32,17 @@ Under **Settings › Tags**, **Merge** moves all gallery and file assignments of
 
 API: `GET /files` (`q`, `in=filename|tags|both`, `tags`, `from`, `to`, `kind`, `folder`, `gallery`, `sort`, `dir`, `offset`, `limit` ≤ 200), `GET /files/ids` (same filters, up to 10 000 ids), `POST /files/bulk-tags {fileIds, add, remove}`, `POST /tags/:id/merge {into}`.
 
+## Collection galleries
+
+A **collection gallery** is a gallery that references files from other galleries instead of holding its own. Nothing is copied and no extra storage is used. In **All files**, select files and choose **New collection gallery** (or **Add to collection gallery …**); the files keep the order of the list.
+
+- It works like any gallery: link, password, expiry, share links and their rights, branding, downloads, watermark, customer portal, pages, folders.
+- Customer selections and comments belong to the collection gallery and stay separate from the source gallery.
+- You cannot upload into a collection gallery, and it has no chapters. **Remove from collection gallery** only drops the reference.
+- Deleting a file or gallery at the source removes it from every collection gallery; the studio warns first. The source shows a hint where its files are used. Archiving or expiring the source does not affect the collection gallery.
+
+API: `POST /galleries {"kind":"collection", …}`, `POST /galleries/:id/links {fileIds}`, `POST /galleries/:id/links/remove {fileIds}`; `POST /files/reorder` and `PUT /files/sort` also order collection galleries.
+
 ## API
 
 Every studio endpoint also accepts an API token. Create one under **Settings › API tokens**; it has the same rights as your studio account. All paths are relative to `https://<your-studio-domain>/api/v1`.

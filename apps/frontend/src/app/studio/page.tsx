@@ -1220,6 +1220,14 @@ function GalleryCard({
     // An archived gallery keeps its place on the pages; deleting it removes it
     // from all of them.
     const pages = await pagesHoldingGallery(g.id);
+    // #104: Sammelgalerien, die auf Dateien dieser Galerie verweisen, verlieren sie.
+    const usedIn =
+      g.kind === "collection"
+        ? []
+        : await api
+            .getGallery(g.id)
+            .then((r) => r.gallery.usedInCollections ?? [])
+            .catch(() => []);
     const typed = await ask({
       title: t("studio.deleteConfirmTitle"),
       message:
@@ -1228,6 +1236,12 @@ function GalleryCard({
           ? "\n\n" +
             t("galleryPages.deleteNote", {
               pages: pages.map((p) => p.title).join(", "),
+            })
+          : "") +
+        (usedIn.length > 0
+          ? "\n\n" +
+            t("collection.galleryDeleteNote", {
+              titles: usedIn.map((c) => c.title).join(", "),
             })
           : ""),
       placeholder: g.title,
@@ -1261,6 +1275,27 @@ function GalleryCard({
 
   const statsRow = (
     <div className="flex items-center gap-2.5 text-ui-xs text-ink-tertiary">
+      {g.kind === "collection" && (
+        <span
+          className="inline-flex items-center gap-1 text-accent"
+          title={t("collection.badgeTitle")}
+        >
+          <svg
+            viewBox="0 0 16 16"
+            className="w-3 h-3"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+          >
+            <rect x="2" y="4.5" width="9.5" height="9.5" rx="1.5" />
+            <path d="M4.5 2h8a1.5 1.5 0 0 1 1.5 1.5v8" />
+          </svg>
+          {t("collection.badge")}
+        </span>
+      )}
       <span>{t("studio.nFiles", { n: g.fileCount ?? 0 })}</span>
       {stats && stats.visits > 0 && (
         <span className="inline-flex items-center gap-1" title={t("analytics.visits")}>

@@ -32,6 +32,17 @@ In **Impostazioni › Tag**, **Unisci** sposta tutte le assegnazioni di un tag a
 
 API: `GET /files` (`q`, `in=filename|tags|both`, `tags`, `from`, `to`, `kind`, `folder`, `gallery`, `sort`, `dir`, `offset`, `limit` ≤ 200), `GET /files/ids` (stessi filtri, fino a 10 000 id), `POST /files/bulk-tags {fileIds, add, remove}`, `POST /tags/:id/merge {into}`.
 
+## Gallerie raccolta
+
+Una **galleria raccolta** è una galleria che rimanda a file di altre gallerie invece di averne di propri. Nulla viene copiato e non si usa spazio in più. In **Tutti i file** seleziona i file e scegli **Nuova galleria raccolta** (o **Aggiungi a galleria raccolta …**); i file mantengono l’ordine dell’elenco.
+
+- Funziona come ogni galleria: link, password, scadenza, link di condivisione con i loro permessi, branding, download, filigrana, portale clienti, pagine, cartelle.
+- Selezioni e commenti dei clienti appartengono alla galleria raccolta e restano separati dalla galleria di origine.
+- In una galleria raccolta non si possono caricare file e non ci sono capitoli. **Rimuovi dalla galleria raccolta** elimina solo il rimando.
+- Se un file o una galleria viene eliminato all’origine, sparisce da tutte le gallerie raccolta; lo studio avvisa prima. L’origine mostra dove vengono usati i suoi file. Archiviare o far scadere l’origine non tocca la galleria raccolta.
+
+API: `POST /galleries {"kind":"collection", …}`, `POST /galleries/:id/links {fileIds}`, `POST /galleries/:id/links/remove {fileIds}`; anche `POST /files/reorder` e `PUT /files/sort` ordinano le gallerie raccolta.
+
 ## API
 
 Ogni endpoint dello studio accetta anche un token API. Crealo in **Impostazioni › Token API**; ha gli stessi diritti del tuo account studio. Tutti i percorsi sono relativi a `https://<il-tuo-dominio-studio>/api/v1`.

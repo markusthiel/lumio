@@ -35,6 +35,7 @@ import { Prisma } from "@prisma/client";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 
+import { galleryFilesWhere } from "../lib/gallery-files.js";
 import { prisma } from "../db.js";
 import { generateGallerySlug } from "../services/ids.js";
 import {
@@ -156,7 +157,7 @@ const ITEM_SELECT = {
       expiresAt: true,
       passwordHash: true,
       heroFileId: true,
-      _count: { select: { files: true } },
+      _count: { select: { files: true, fileLinks: true } },
     },
   },
 } satisfies Prisma.LandingPageGallerySelect;
@@ -255,7 +256,7 @@ async function itemDtos(rows: ItemRow[]) {
       publicAccess: r.gallery.publicAccess,
       expiresAt: r.gallery.expiresAt,
       protected: isGalleryProtected(r.gallery),
-      fileCount: r.gallery._count.files,
+      fileCount: r.gallery._count.files + r.gallery._count.fileLinks,
       coverThumbUrl: coverUrls.get(r.galleryId) ?? null,
     },
     ineligibleReason: galleryIneligibleReason(r.gallery, now),
@@ -695,7 +696,7 @@ export async function registerLandingPageRoutes(app: FastifyInstance) {
         const files = usable
           ? await prisma.file.findMany({
               where: {
-                galleryId: g.id,
+                ...galleryFilesWhere(g.id),
                 kind: "image",
                 status: "ready",
                 publicVisibility: "visible",

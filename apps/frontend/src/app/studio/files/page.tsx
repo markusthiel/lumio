@@ -26,6 +26,7 @@ import { useFormat, useT } from "@/lib/i18n";
 import { PageHeader } from "@/components/studio/PageHeader";
 import { TagChip, TagPicker } from "@/components/studio/TagPicker";
 import { FileViewer } from "@/components/studio/FileViewer";
+import { CollectionDialog } from "@/components/studio/CollectionDialog";
 import { Button } from "@/components/ui";
 import { useNotify } from "@/components/ui/dialogs";
 import { useErrorText } from "@/lib/error-i18n";
@@ -103,6 +104,8 @@ function FilesBrowser() {
   const [reload, setReload] = useState(0);
   // Einzelansicht (#104): ID der groß gezeigten Datei.
   const [viewId, setViewId] = useState<string | null>(null);
+  // Sammelgalerie aus der Auswahl (#104).
+  const [collectionMode, setCollectionMode] = useState<"new" | "add" | null>(null);
 
   useEffect(() => {
     void api.listTags().then((r) => setAllTags(r.tags)).catch(() => {});
@@ -158,12 +161,25 @@ function FilesBrowser() {
       return next;
     });
   }
+  // Reihenfolge für die Sammelgalerie: wie in der Liste. Aus „Alle Treffer
+  // auswählen“ kommen die IDs schon in Listenreihenfolge (Set behält die
+  // Einfügereihenfolge); einzeln angeklickte Zeilen der aktuellen Seite
+  // werden nach ihrer Position einsortiert.
+  function selectionInListOrder(): string[] {
+    const pos = new Map((files ?? []).map((f, i) => [f.id, i]));
+    const all = [...selected];
+    if (all.every((id) => pos.has(id))) {
+      return all.sort((a, b) => (pos.get(a) ?? 0) - (pos.get(b) ?? 0));
+    }
+    return all;
+  }
+
   async function selectAllMatches() {
     setBusy(true);
     try {
       const r = await api.listFileIds(query);
       setSelected(new Set(r.ids));
-      if (r.truncated) notify(t("allFiles.selectTruncated", { n: r.ids.length }));
+      if (r.truncated) notify(t("allFiles.selectTruncated", { n: r.ids.length }), "info");
     } catch (err) {
       notify(errText(err, t("common.error")));
     } finally {
@@ -180,7 +196,8 @@ function FilesBrowser() {
       notify(
         add.length
           ? t("allFiles.bulkAdded", { tag: name, n: r.added })
-          : t("allFiles.bulkRemoved", { tag: name, n: r.removed })
+          : t("allFiles.bulkRemoved", { tag: name, n: r.removed }),
+        "info"
       );
       if (tag && !allTags.some((x) => x.id === tag.id)) {
         void api.listTags().then((res) => setAllTags(res.tags));
@@ -380,6 +397,25 @@ function FilesBrowser() {
               <span className="w-px h-4 bg-line-subtle" aria-hidden />
               <button
                 type="button"
+                onClick={() => setCollectionMode("new")}
+                disabled={busy}
+                className="inline-flex items-center gap-1 h-6 px-2 rounded-xs text-ui-xs text-ink-secondary hover:text-ink-primary border border-line-subtle hover:border-line-strong transition-colors duration-motion"
+                title={t("allFiles.collectionNewHelp")}
+              >
+                <CollectionIcon />
+                {t("allFiles.collectionNewButton")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setCollectionMode("add")}
+                disabled={busy}
+                className="h-6 px-2 rounded-xs text-ui-xs text-ink-tertiary hover:text-ink-primary transition-colors duration-motion"
+              >
+                {t("allFiles.collectionAddButton")}
+              </button>
+              <span className="w-px h-4 bg-line-subtle" aria-hidden />
+              <button
+                type="button"
                 onClick={() => setSelected(new Set())}
                 className="text-ui-xs text-ink-tertiary hover:text-ink-primary"
               >
@@ -528,6 +564,21 @@ function FilesBrowser() {
             </tbody>
           </table>
         </div>
+
+        {collectionMode && (
+          <CollectionDialog
+            mode={collectionMode}
+            fileIds={selectionInListOrder()}
+            folders={folders}
+            folderPath={folderPath}
+            onClose={() => setCollectionMode(null)}
+            onDone={(g, added) => {
+              setCollectionMode(null);
+              notify(t("allFiles.collectionDone", { n: fmt.number(added), title: g.title }), "info");
+              router.push(`/studio/${g.id}`);
+            }}
+          />
+        )}
 
         {viewId && files && (
           <FileViewer
@@ -721,5 +772,23 @@ function Thumb({ file }: { file: BrowseFile }) {
         )}
       </svg>
     </div>
+  );
+}
+
+function CollectionIcon() {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      className="w-3 h-3"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <rect x="2" y="4.5" width="9.5" height="9.5" rx="1.5" />
+      <path d="M4.5 2h8a1.5 1.5 0 0 1 1.5 1.5v8" />
+    </svg>
   );
 }

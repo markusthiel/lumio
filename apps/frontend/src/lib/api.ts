@@ -53,6 +53,9 @@ export interface Gallery {
   description: string | null;
   mode: GalleryMode;
   status: GalleryStatus;
+  /** "collection" = Sammelgalerie (#104): verweist auf Dateien anderer
+   *  Galerien, hat keine eigenen. Fehlt bei älteren Antworten = standard. */
+  kind?: "standard" | "collection";
   downloadEnabled: boolean;
   downloadOriginalsEnabled: boolean;
   /** Web version offered for download (#70). At least one of the two. */
@@ -180,6 +183,10 @@ export interface GalleryFile {
   rejectedAt?: string | null;
   /** Reject-Grund (max 500 chars, Freitext oder Preset-Label). */
   rejectedReason?: string | null;
+  /** #104: In einer Sammelgalerie die Galerie, der die Datei gehört. */
+  sourceGallery?: { id: string; title: string } | null;
+  /** #104: In wie vielen Sammelgalerien die Datei steckt. */
+  collectionCount?: number;
 }
 
 /** Upload-Link: öffentlicher Drag-and-Drop-Endpunkt pro Galerie.
@@ -210,6 +217,8 @@ export interface GalleryDetail extends Gallery {
   /** Ob ein Passwortschutz gesetzt ist (der Hash selbst wird nie
    *  ans Frontend gesendet). */
   hasPassword?: boolean;
+  /** #104: Sammelgalerien, die auf Dateien dieser Galerie verweisen. */
+  usedInCollections?: Array<{ id: string; title: string }>;
 }
 
 export interface UploadInit {
@@ -1548,10 +1557,26 @@ export const api = {
     watermarkEnabled?: boolean;
     templateId?: string;
     folderId?: string | null;
+    /** #104: Sammelgalerie anlegen. */
+    kind?: "standard" | "collection";
   }) =>
     request<{ gallery: Gallery }>("/galleries", {
       method: "POST",
       body: JSON.stringify(input),
+    }),
+
+  /** #104: Dateien mit einer Sammelgalerie verknüpfen (hinten anhängen). */
+  linkFilesToCollection: (galleryId: string, fileIds: string[]) =>
+    request<{ added: number; skipped: number }>(`/galleries/${galleryId}/links`, {
+      method: "POST",
+      body: JSON.stringify({ fileIds }),
+    }),
+
+  /** #104: Verknüpfungen lösen – die Dateien bleiben in ihrer Galerie. */
+  unlinkFilesFromCollection: (galleryId: string, fileIds: string[]) =>
+    request<{ removed: number }>(`/galleries/${galleryId}/links/remove`, {
+      method: "POST",
+      body: JSON.stringify({ fileIds }),
     }),
 
   getGallery: (id: string) =>

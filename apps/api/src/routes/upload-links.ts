@@ -212,7 +212,7 @@ async function findOwnedGallery(req: FastifyRequest, galleryId: string) {
   const s = req.requireAuth();
   return prisma.gallery.findFirst({
     where: { id: galleryId, tenantId: req.tenantId, ...galleryAccessWhere(s) },
-    select: { id: true, tenantId: true },
+    select: { id: true, tenantId: true, kind: true },
   });
 }
 
@@ -220,7 +220,9 @@ async function findOwnedGallery(req: FastifyRequest, galleryId: string) {
  *  links: null as well while the upload_links feature is off (#84). */
 async function findGalleryForLinks(req: FastifyRequest, galleryId: string) {
   if (!(await isFeatureEnabled(req.tenantId, "upload_links"))) return null;
-  return findOwnedGallery(req, galleryId);
+  const gallery = await findOwnedGallery(req, galleryId);
+  // Sammelgalerien (#104) nehmen keine Uploads an.
+  return gallery && gallery.kind !== "collection" ? gallery : null;
 }
 
 // =============================================================================

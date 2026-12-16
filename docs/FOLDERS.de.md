@@ -32,6 +32,17 @@ Unter **Einstellungen › Tags** verschiebt **Zusammenführen** alle Galerie- un
 
 API: `GET /files` (`q`, `in=filename|tags|both`, `tags`, `from`, `to`, `kind`, `folder`, `gallery`, `sort`, `dir`, `offset`, `limit` ≤ 200), `GET /files/ids` (gleiche Filter, bis 10 000 IDs), `POST /files/bulk-tags {fileIds, add, remove}`, `POST /tags/:id/merge {into}`.
 
+## Sammelgalerien
+
+Eine **Sammelgalerie** ist eine Galerie, die auf Dateien anderer Galerien verweist, statt eigene zu haben. Es wird nichts kopiert, es entsteht kein zusätzlicher Speicher. In **Alle Dateien** Dateien auswählen und **Neue Sammelgalerie** (oder **Zu Sammelgalerie …**) wählen; die Reihenfolge der Liste bleibt erhalten.
+
+- Sie funktioniert wie jede Galerie: Link, Passwort, Ablauf, Freigabe-Links mit ihren Rechten, Branding, Downloads, Wasserzeichen, Kundenportal, Seiten, Ordner.
+- Auswahl und Kommentare der Kunden gehören zur Sammelgalerie und bleiben von der Quellgalerie getrennt.
+- In eine Sammelgalerie lässt sich nicht hochladen, Kapitel gibt es dort nicht. **Aus Sammelgalerie entfernen** löst nur den Verweis.
+- Wird eine Datei oder Galerie an der Quelle gelöscht, verschwindet sie aus allen Sammelgalerien; das Studio warnt vorher. Die Quelle zeigt an, wo ihre Dateien verwendet werden. Archivieren oder Ablaufen der Quelle wirkt sich nicht auf die Sammelgalerie aus.
+
+API: `POST /galleries {"kind":"collection", …}`, `POST /galleries/:id/links {fileIds}`, `POST /galleries/:id/links/remove {fileIds}`; `POST /files/reorder` und `PUT /files/sort` sortieren auch Sammelgalerien.
+
 ## API
 
 Jeder Studio-Endpunkt akzeptiert auch ein API-Token. Du legst es unter **Einstellungen › API-Tokens** an; es hat dieselben Rechte wie dein Studio-Konto. Alle Pfade sind relativ zu `https://<deine-studio-domain>/api/v1`.

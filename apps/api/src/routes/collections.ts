@@ -210,7 +210,8 @@ export async function registerCollectionRoutes(app: FastifyInstance) {
           createdAt: true,
           updatedAt: true,
           ownerId: true,
-          _count: { select: { files: true } },
+          kind: true,
+          _count: { select: { files: true, fileLinks: true } },
           tags: {
             select: {
               tag: { select: { id: true, name: true, color: true } },
@@ -231,7 +232,8 @@ export async function registerCollectionRoutes(app: FastifyInstance) {
           watermarkEnabled: g.watermarkEnabled,
           createdAt: g.createdAt,
           updatedAt: g.updatedAt,
-          fileCount: g._count.files,
+          fileCount: g._count.files + g._count.fileLinks,
+          kind: g.kind,
           canDelete: canDeleteGallery(s),
           tags: g.tags.map((gt) => gt.tag),
         })),

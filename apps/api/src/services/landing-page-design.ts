@@ -134,6 +134,15 @@ export function pageDesignData(body: PageDesignInput): Record<string, unknown> {
 
 export type HeroFileProblem = "not_found" | "not_on_page" | "gallery_hidden" | "gallery_protected";
 
+const HERO_GALLERY_SELECT = (pageId: string) =>
+  ({
+    status: true,
+    expiresAt: true,
+    publicAccess: true,
+    passwordHash: true,
+    landingPages: { where: { landingPageId: pageId }, select: { landingPageId: true } },
+  }) as const;
+
 /**
  * Checks that a file may serve as the header image of a page, and returns the
  * storage key of its web rendition. Used when the studio picks it and on every
@@ -157,15 +166,9 @@ export async function resolvePageHeroFile(page: {
       gallery: { tenantId: page.tenantId },
     },
     select: {
-      gallery: {
-        select: {
-          status: true,
-          expiresAt: true,
-          publicAccess: true,
-          passwordHash: true,
-          landingPages: { where: { landingPageId: page.id }, select: { landingPageId: true } },
-        },
-      },
+      gallery: { select: HERO_GALLERY_SELECT(page.id) },
+      // A file can also reach the page through a collection gallery (#104).
+      collectionLinks: { select: { gallery: { select: HERO_GALLERY_SELECT(page.id) } } },
       renditions: {
         where: { kind: { in: ["web_jpeg", "web"] } },
         select: { kind: true, storageKey: true, width: true, height: true },
@@ -173,10 +176,15 @@ export async function resolvePageHeroFile(page: {
     },
   });
   if (!file || file.renditions.length === 0) return { ok: false, problem: "not_found" };
-  const g = file.gallery;
-  if (g.landingPages.length === 0) return { ok: false, problem: "not_on_page" };
-  if (galleryIneligibleReason(g) !== null) return { ok: false, problem: "gallery_hidden" };
-  if (isGalleryProtected(g)) return { ok: false, problem: "gallery_protected" };
+  // The file's own gallery or a collection gallery that references it must be
+  // on this page; report the problem of the best candidate otherwise.
+  const onPage = [file.gallery, ...(file.collectionLinks ?? []).map((l) => l.gallery)].filter(
+    (g) => g.landingPages.length > 0
+  );
+  if (onPage.length === 0) return { ok: false, problem: "not_on_page" };
+  const visible = onPage.filter((g) => galleryIneligibleReason(g) === null);
+  if (visible.length === 0) return { ok: false, problem: "gallery_hidden" };
+  if (visible.every((g) => isGalleryProtected(g))) return { ok: false, problem: "gallery_protected" };
   const r = file.renditions.find((x) => x.kind === "web_jpeg") ?? file.renditions[0];
   return { ok: true, storageKey: r.storageKey, width: r.width, height: r.height };
 }

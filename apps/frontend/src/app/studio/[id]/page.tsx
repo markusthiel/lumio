@@ -1012,11 +1012,34 @@ export default function GalleryDetailPage() {
   function runBulk(action: "delete" | "hide" | "show") {
     if (!gallery || selected.size === 0) return;
     const count = selected.size;
+    if (action === "delete" && isCollection) {
+      // Sammelgalerie (#104): nur die Verknüpfung lösen.
+      openConfirm({
+        title: t("collection.removeTitle", { count }),
+        message: t("collection.removeMessage"),
+        confirmLabel: t("collection.remove"),
+        confirmVariant: "primary",
+        pendingLabel: t("studio.deleting"),
+        onConfirm: async () => {
+          await api.unlinkFilesFromCollection(gallery.id, Array.from(selected));
+          exitSelectionMode();
+          await load();
+        },
+      });
+      return;
+    }
     if (action === "delete") {
+      // #104: Dateien, auf die Sammelgalerien verweisen, verschwinden dort mit.
+      const inCollections = gallery.files.filter(
+        (f) => selected.has(f.id) && (f.collectionCount ?? 0) > 0
+      ).length;
       const message =
-        count === 1
+        (count === 1
           ? t("studio.confirmDeleteOne")
-          : t("studio.confirmDeleteMany", { count });
+          : t("studio.confirmDeleteMany", { count })) +
+        (inCollections > 0
+          ? " " + t("collection.deleteWarning", { count: inCollections })
+          : "");
       openConfirm({
         title: count === 1 ? t("studio.deleteFileTitleOne") : t("studio.deleteFileTitleMany", { count }),
         message,
@@ -1113,13 +1136,20 @@ export default function GalleryDetailPage() {
     );
   }
 
+  // Sammelgalerie (#104): verweist auf Dateien anderer Galerien.
+  const isCollection = gallery.kind === "collection";
+  const usedInCollections = gallery.usedInCollections ?? [];
+
   // Derived: Pending-Files (Upload-Link-Uploads, noch nicht freigegeben).
   // Wir zählen pro-Render aus gallery.files — günstig genug bei den
   // typischen 100-2000 Files, und der Code bleibt synchron mit dem
   // gallery-State.
-  const pendingFiles = gallery.files.filter(
-    (f) => f.uploadedVia === "upload_link" && f.publicVisibility === "hidden"
-  );
+  // In Sammelgalerien gibt es kein Freigeben – das passiert in der Quelle.
+  const pendingFiles = isCollection
+    ? []
+    : gallery.files.filter(
+        (f) => f.uploadedVia === "upload_link" && f.publicVisibility === "hidden"
+      );
   const pendingCount = pendingFiles.length;
   // Erst Pending-Filter, dann Tag-Filter (UND-Semantik: File muss ALLE
   // ausgewählten Tags haben). Wenn tagFilter leer ist: kein Effekt.
@@ -1256,6 +1286,37 @@ export default function GalleryDetailPage() {
         <span className="capitalize text-ink-secondary">{gallery.mode}</span>
         <span className="text-ink-tertiary/40">·</span>
         <span>{gallery.files.length} Files</span>
+        {isCollection && (
+          <>
+            <span className="text-ink-tertiary/40">·</span>
+            <span
+              className="inline-flex items-center gap-1 rounded-xs border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-accent"
+              title={t("collection.badgeTitle")}
+            >
+              <CollectionGlyph />
+              {t("collection.badge")}
+            </span>
+          </>
+        )}
+        {usedInCollections.length > 0 && (
+          <>
+            <span className="text-ink-tertiary/40">·</span>
+            <span className="inline-flex flex-wrap items-center gap-1">
+              <CollectionGlyph />
+              {t(usedInCollections.length === 1 ? "collection.usedInSg" : "collection.usedInPl", {
+                n: usedInCollections.length,
+              })}
+              {usedInCollections.map((c, i) => (
+                <span key={c.id}>
+                  <Link href={`/studio/${c.id}`} className="text-ink-secondary hover:text-accent underline-offset-2 hover:underline">
+                    {c.title}
+                  </Link>
+                  {i < usedInCollections.length - 1 ? "," : ""}
+                </span>
+              ))}
+            </span>
+          </>
+        )}
         {gallery.files.filter((f) => f.status === "failed").length > 0 && (
           <>
             <span className="text-ink-tertiary/40">·</span>
@@ -1313,7 +1374,24 @@ export default function GalleryDetailPage() {
       </div>
 
       <div className="px-6 sm:px-8 lg:px-12 py-6 space-y-6 max-w-7xl">
-        {tab === "images" && (
+        {tab === "images" && isCollection && (
+          <section className="rounded-md border border-line-subtle bg-surface-raised p-5 flex flex-wrap items-center gap-4">
+            <div className="w-10 h-10 rounded-md bg-accent/10 text-accent flex items-center justify-center flex-none">
+              <CollectionGlyph className="w-5 h-5" />
+            </div>
+            <div className="flex-1 min-w-[16rem]">
+              <div className="text-ui text-ink-primary font-medium">{t("collection.infoTitle")}</div>
+              <div className="text-ui-sm text-ink-tertiary mt-0.5">{t("collection.infoText")}</div>
+            </div>
+            <Link
+              href="/studio/files"
+              className="inline-flex items-center h-9 px-3 rounded-sm border border-line-default text-ui-sm text-ink-primary hover:border-line-strong hover:bg-surface-sunken transition-colors duration-motion"
+            >
+              {t("collection.infoAction")} →
+            </Link>
+          </section>
+        )}
+        {tab === "images" && !isCollection && (
           <>
         {/* Upload-Zone */}
         <section
@@ -1520,8 +1598,9 @@ export default function GalleryDetailPage() {
         {/* Team-Zugriff — granulare Freigabe an einzelne Mitglieder */}
         <GalleryShareSection galleryId={gallery.id} />
 
-        {/* Kapitel/Sections — optional, ordnet Files zu Kapiteln zu */}
-        <SectionsEditor
+        {/* Kapitel/Sections — optional, ordnet Files zu Kapiteln zu.
+            Sammelgalerien (#104) haben vorerst keine. */}
+        {!isCollection && <SectionsEditor
           galleryId={gallery.id}
           files={gallery.files.map((f) => ({
             id: f.id,
@@ -1532,7 +1611,7 @@ export default function GalleryDetailPage() {
           onChanged={async () => {
             await load();
           }}
-        />
+        />}
 
         {/* Galerie-Settings */}
         <section className="rounded-md border border-line-subtle bg-surface-raised p-5 space-y-3">
@@ -1717,7 +1796,7 @@ export default function GalleryDetailPage() {
 
         {/* Upload-Links nur, solange das Feature fürs Studio an ist
             (#84, Standard an). Bis /auth/me geladen ist: ausgeblendet. */}
-        {tab === "share" && tenantFeatures?.includes("upload_links") && (
+        {tab === "share" && !isCollection && tenantFeatures?.includes("upload_links") && (
           <UploadLinksSection galleryId={gallery.id} />
         )}
 
@@ -1862,22 +1941,26 @@ export default function GalleryDetailPage() {
                         </Button>
                       </>
                     )}
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => runBulk("hide")}
-                      disabled={bulkPending || selected.size === 0}
-                    >
-                      {t("studio.hide")}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => runBulk("show")}
-                      disabled={bulkPending || selected.size === 0}
-                    >
-                      {t("studio.show")}
-                    </Button>
+                    {!isCollection && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => runBulk("hide")}
+                          disabled={bulkPending || selected.size === 0}
+                        >
+                          {t("studio.hide")}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => runBulk("show")}
+                          disabled={bulkPending || selected.size === 0}
+                        >
+                          {t("studio.show")}
+                        </Button>
+                      </>
+                    )}
                     {/* Bulk Tag- und Section-Aktionen — Dropdowns oeffnen
                         einen Picker, Backend macht's idempotent. Nach
                         Erfolg: Selection-Mode beenden und neu laden. */}
@@ -1885,6 +1968,7 @@ export default function GalleryDetailPage() {
                       galleryId={gallery.id}
                       selectedFileIds={Array.from(selected)}
                       disabled={bulkPending}
+                      collection={isCollection}
                       onApplied={async () => {
                         exitSelectionMode();
                         await load();
@@ -1896,7 +1980,7 @@ export default function GalleryDetailPage() {
                       onClick={() => runBulk("delete")}
                       disabled={bulkPending || selected.size === 0}
                     >
-                      {t("studio.deleteAction")}
+                      {isCollection ? t("collection.remove") : t("studio.deleteAction")}
                     </Button>
                     <Button
                       size="sm"
@@ -1962,12 +2046,14 @@ export default function GalleryDetailPage() {
                         {t("studio.uploadLinks.approveAll", { count: pendingCount })}
                       </Button>
                     )}
+                    {!isCollection && (
                     <Button
                       size="sm"
                       variant="ghost"
                       onClick={() => setShowDuplicatesDialog(true)}
                       title={t("studio.findDuplicatesTitle")}
                     >{t("studio.findDuplicates")}</Button>
+                    )}
                     <Button
                       size="sm"
                       variant="ghost"
@@ -2978,6 +3064,15 @@ function Lightbox({
             ? file.originalFilename
             : t("studio.lbPosition", { n: i + 1, total: files.length })}
         </div>
+        {/* #104: In einer Sammelgalerie die Galerie, der die Datei gehört. */}
+        {file.sourceGallery && (
+          <Link
+            href={`/studio/${file.sourceGallery.id}`}
+            className="pointer-events-auto text-white/55 hover:text-white text-ui-xs underline-offset-2 hover:underline"
+          >
+            {t("collection.fromGallery", { title: file.sourceGallery.title })} ↗
+          </Link>
+        )}
       </div>
     </div>
   );
@@ -3357,6 +3452,18 @@ function _FileTile({
         </div>
       )}
 
+      {/* #104: Hinweis, dass Sammelgalerien auf diese Datei verweisen –
+          unten links, neben dem Video-Symbol. */}
+      {(file.collectionCount ?? 0) > 0 && (
+        <div
+          className={`absolute bottom-1.5 ${file.kind === "video" ? "left-8" : "left-1.5"} h-5 px-1.5 rounded-full bg-black/45 backdrop-blur-sm flex items-center gap-1 text-white/90 text-[10px] tabular-nums ring-1 ring-white/25`}
+          title={t("collection.tileHint", { count: file.collectionCount ?? 0 })}
+        >
+          <CollectionGlyph className="w-2.5 h-2.5" />
+          {file.collectionCount}
+        </div>
+      )}
+
       {/* Filename-Overlay erscheint auf Hover — nur wenn der Studio-User
           Dateinamen eingeschaltet hat (Toolbar-Toggle). */}
       {showFilename && (
@@ -3365,5 +3472,24 @@ function _FileTile({
         </div>
       )}
     </li>
+  );
+}
+
+/** Symbol für Sammelgalerien (#104): zwei gestapelte Rahmen. */
+function CollectionGlyph({ className = "w-3 h-3" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <rect x="2" y="4.5" width="9.5" height="9.5" rx="1.5" />
+      <path d="M4.5 2h8a1.5 1.5 0 0 1 1.5 1.5v8" />
+    </svg>
   );
 }

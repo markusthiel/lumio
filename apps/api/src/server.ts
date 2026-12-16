@@ -23,6 +23,7 @@ import { registerTlsAskRoute } from "./routes/tls-ask.js";
 import { registerAuthRoutes } from "./routes/auth.js";
 import { registerGalleryRoutes } from "./routes/galleries.js";
 import { registerAccessRoutes } from "./routes/access.js";
+import { registerCollectionLinkRoutes } from "./routes/collection-links.js";
 import { registerFileRoutes } from "./routes/files.js";
 import { registerProofingRoutes } from "./routes/proofing.js";
 import { registerBillingRoutes, registerMarketingOptOutRoutes } from "./routes/billing.js";
@@ -241,6 +242,7 @@ async function buildServer() {
       await registerSearchRoutes(api);
       await registerTagRoutes(api);
       await registerFileBrowseRoutes(api);
+      await registerCollectionLinkRoutes(api);
       await registerCollectionRoutes(api);
       await registerFolderRoutes(api);
       // Landing pages (studio side): owner/admin, behind the landing_pages flag.

@@ -50,12 +50,20 @@ export async function resolveCoverThumbs(
       height: number | null;
     }>
   >`
-    SELECT DISTINCT ON (f."galleryId")
-           f."galleryId" AS gid, r."storageKey" AS key, r.width AS width, r.height AS height
-    FROM files f
+    SELECT DISTINCT ON (x.gid)
+           x.gid AS gid, r."storageKey" AS key, r.width AS width, r.height AS height
+    FROM (
+      -- own files, plus files a collection gallery references (#104)
+      SELECT f."galleryId" AS gid, f.id AS fid, f."sortIndex" AS ord, f."createdAt" AS c
+      FROM files f WHERE f."galleryId" = ANY(${ids}::uuid[])
+      UNION ALL
+      SELECT l."galleryId", l."fileId", l."sortIndex", l."createdAt"
+      FROM gallery_file_links l WHERE l."galleryId" = ANY(${ids}::uuid[])
+    ) x
+    JOIN files f ON f.id = x.fid
     JOIN renditions r ON r."fileId" = f.id AND r.kind = 'thumb'
-    WHERE f."galleryId" = ANY(${ids}::uuid[]) AND f.kind = 'image' ${publicFilter}
-    ORDER BY f."galleryId", f."sortIndex" ASC, f."createdAt" ASC
+    WHERE f.kind = 'image' ${publicFilter}
+    ORDER BY x.gid, x.ord ASC, x.c ASC
   `;
   for (const row of firstThumbs) {
     covers.set(row.gid, {
@@ -67,26 +75,36 @@ export async function resolveCoverThumbs(
 
   // 2) Hero file override, where set. The file must belong to the gallery that
   //    names it as its hero.
-  const galleryByHeroFile = new Map(
-    galleries.filter((g) => g.heroFileId).map((g) => [g.heroFileId as string, g.id])
-  );
-  if (galleryByHeroFile.size > 0) {
+  // A file can be the hero of its own gallery and of collection galleries
+  // that reference it (#104), so one file may map to several galleries.
+  const galleriesByHeroFile = new Map<string, string[]>();
+  for (const g of galleries) {
+    if (!g.heroFileId) continue;
+    galleriesByHeroFile.set(g.heroFileId, [...(galleriesByHeroFile.get(g.heroFileId) ?? []), g.id]);
+  }
+  if (galleriesByHeroFile.size > 0) {
     const heroThumbs = await prisma.rendition.findMany({
-      where: { fileId: { in: [...galleryByHeroFile.keys()] }, kind: "thumb" },
+      where: { fileId: { in: [...galleriesByHeroFile.keys()] }, kind: "thumb" },
       select: {
         storageKey: true,
         width: true,
         height: true,
-        file: { select: { id: true, galleryId: true } },
+        file: {
+          select: {
+            id: true,
+            galleryId: true,
+            collectionLinks: { select: { galleryId: true } },
+          },
+        },
       },
     });
     for (const r of heroThumbs) {
-      if (galleryByHeroFile.get(r.file.id) !== r.file.galleryId) continue;
-      covers.set(r.file.galleryId, {
-        storageKey: r.storageKey,
-        width: r.width,
-        height: r.height,
-      });
+      for (const gid of galleriesByHeroFile.get(r.file.id) ?? []) {
+        const belongs =
+          r.file.galleryId === gid || r.file.collectionLinks.some((l) => l.galleryId === gid);
+        if (!belongs) continue;
+        covers.set(gid, { storageKey: r.storageKey, width: r.width, height: r.height });
+      }
     }
   }
 

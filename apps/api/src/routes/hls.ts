@@ -15,6 +15,7 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 
+import { galleryFileWhere } from "../lib/gallery-files.js";
 import { prisma } from "../db.js";
 import { getS3Client, getBucket } from "../services/storage.js";
 import { loadVisitor } from "./galleries.js";
@@ -81,10 +82,10 @@ async function streamHls(
   // File muss zur Galerie gehören und ein Video sein
   const file = await prisma.file.findFirst({
     where: {
-      id: fileId,
-      galleryId: visitor.galleryId,
+      ...galleryFileWhere(visitor.galleryId, fileId),
       kind: "video",
       status: "ready",
+      publicVisibility: "visible",
     },
     include: {
       gallery: { select: { tenantId: true } },
@@ -92,7 +93,9 @@ async function streamHls(
   });
   if (!file) return reply.status(404).send({ error: "not_found" });
 
-  const base = `t/${file.gallery.tenantId}/g/${visitor.galleryId}/r/${fileId}/hls`;
+  // Die HLS-Segmente liegen unter der Galerie, der die Datei gehört – bei
+  // einer Sammelgalerie (#104) ist das die Quellgalerie.
+  const base = `t/${file.gallery.tenantId}/g/${file.galleryId}/r/${fileId}/hls`;
   const key = variant ? `${base}/${variant}/${filename}` : `${base}/${filename}`;
 
   try {

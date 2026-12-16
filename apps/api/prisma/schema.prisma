@@ -446,6 +446,12 @@ model Gallery {
   
   mode            String   @default("collaboration") // collaboration | presentation
   status          String   @default("draft")          // draft | live | archived
+  // Art der Galerie (#104):
+  //   "standard"   = hat eigene Dateien (File.galleryId)
+  //   "collection" = Sammelgalerie, hat KEINE eigenen Dateien, sondern
+  //                  verweist über gallery_file_links auf Dateien anderer
+  //                  Galerien. Keine Kopien, kein zusätzlicher Speicher.
+  kind            String   @default("standard")
   
   // Zugangskontrolle
   passwordHash    String?
@@ -615,6 +621,8 @@ model Gallery {
   settings        Json     @default("{}")
   
   files           File[]
+  fileLinks       GalleryFileLink[]
+  comments        Comment[]
   accessTokens    GalleryAccess[]
   uploadLinks     UploadLink[]
   downloadLogs    DownloadLog[]
@@ -676,6 +684,23 @@ model GalleryFolder {
 /// Freigabe einer Galerie für ein Team-Mitglied (granulare Sichtbarkeit).
 /// Wer hier eingetragen ist, hat volle Rechte auf die Galerie (sehen,
 /// bearbeiten, löschen, weiter freigeben) — siehe lib/gallery-access.ts.
+/// Verweis einer Sammelgalerie (Gallery.kind = "collection") auf eine Datei
+/// einer anderen Galerie (#104). Reihenfolge pro Sammelgalerie. Wird die
+/// Datei oder die Sammelgalerie gelöscht, verschwindet der Verweis.
+model GalleryFileLink {
+  galleryId String   @db.Uuid
+  gallery   Gallery  @relation(fields: [galleryId], references: [id], onDelete: Cascade)
+  fileId    String   @db.Uuid
+  file      File     @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  sortIndex Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@id([galleryId, fileId])
+  @@index([fileId])
+  @@index([galleryId, sortIndex])
+  @@map("gallery_file_links")
+}
+
 model GalleryCollaborator {
   id          String   @id @default(uuid()) @db.Uuid
   galleryId   String   @db.Uuid
@@ -1020,6 +1045,7 @@ model File {
   section         GallerySection? @relation(fields: [sectionId], references: [id], onDelete: SetNull)
   
   renditions      Rendition[]
+  collectionLinks GalleryFileLink[]
   selections      Selection[]
   comments        Comment[]
   downloadLogs    DownloadLog[]
@@ -1101,6 +1127,12 @@ model Comment {
   
   accessId      String?  @db.Uuid
   access        GalleryAccess? @relation(fields: [accessId], references: [id], onDelete: Cascade)
+
+  // Galerie, in der der Kommentar geschrieben wurde (#104). Eine Datei kann
+  // über Sammelgalerien in mehreren Galerien stecken; Kommentare bleiben
+  // getrennt. Bestand per Migration aus der Datei befüllt.
+  galleryId     String?  @db.Uuid
+  gallery       Gallery? @relation(fields: [galleryId], references: [id], onDelete: Cascade)
   
   authorLabel   String   // "Anna (Brautpaar)" oder "Studio"
   authorIsStudio Boolean @default(false)
@@ -1118,6 +1150,7 @@ model Comment {
   
   @@index([fileId])
   @@index([accessId])
+  @@index([galleryId])
   @@map("comments")
 }
 

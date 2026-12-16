@@ -199,6 +199,16 @@ async function visibleGalleries(page: PublicPage) {
       _count: { _all: true },
     });
     for (const g of grouped) counts.set(g.galleryId, g._count._all);
+    // Sammelgalerien (#104): verknüpfte, sichtbare Dateien.
+    const linked = await prisma.galleryFileLink.groupBy({
+      by: ["galleryId"],
+      where: {
+        galleryId: { in: withPreview.map((r) => r.gallery.id) },
+        file: { status: "ready", publicVisibility: "visible" },
+      },
+      _count: { _all: true },
+    });
+    for (const g of linked) counts.set(g.galleryId, (counts.get(g.galleryId) ?? 0) + g._count._all);
   }
   const previewIds = new Set(withPreview.map((r) => r.gallery.id));
 

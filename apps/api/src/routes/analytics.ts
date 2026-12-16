@@ -169,9 +169,11 @@ export async function registerAnalyticsRoutes(app: FastifyInstance) {
         >`
           SELECT g.id AS "galleryId", g.title, g.slug, COUNT(s.id)::bigint AS likes
           FROM galleries g
-          LEFT JOIN files f ON f."galleryId" = g.id
+          -- über die Freigabe-Links der Galerie, damit Likes in Sammel-
+          -- galerien (#104) dort zählen und nicht bei der Quellgalerie
+          LEFT JOIN gallery_access ga ON ga."galleryId" = g.id
           LEFT JOIN selections s
-            ON s."fileId" = f.id AND s.liked = true
+            ON s."accessId" = ga.id AND s.liked = true
             AND s."createdAt" >= ${since}
           WHERE g."tenantId" = ${tenantId}::uuid
           GROUP BY g.id, g.title, g.slug
@@ -306,15 +308,14 @@ export async function registerAnalyticsRoutes(app: FastifyInstance) {
             FROM (
               SELECT s."accessId" AS engaged_actor
               FROM selections s
-              JOIN files f ON f.id = s."fileId"
-              WHERE f."galleryId" = ${galleryId}::uuid
+              JOIN gallery_access ga ON ga.id = s."accessId"
+              WHERE ga."galleryId" = ${galleryId}::uuid
                 AND s."createdAt" >= ${since}
                 AND (s.liked = true OR s.status = 'pick')
               UNION
               SELECT c."accessId" AS engaged_actor
               FROM comments c
-              JOIN files f ON f.id = c."fileId"
-              WHERE f."galleryId" = ${galleryId}::uuid
+              WHERE c."galleryId" = ${galleryId}::uuid
                 AND c."createdAt" >= ${since}
             ) sub
             WHERE engaged_actor IS NOT NULL

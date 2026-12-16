@@ -29,6 +29,18 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Added
+- **Collection galleries** (#104): in All files, select files and create a collection gallery (or add to an existing one). It references the files instead of copying them, so no extra storage is used, and works like any gallery: link, password, expiry, share links, branding, downloads, watermark, customer portal and pages. Customer selections and comments stay separate from the source gallery. Uploads and chapters are not available there; removing a file only drops the reference. Deleting at the source removes the file from collection galleries, with a warning first; source galleries show where their files are used.
+- API: `kind: "collection"` on `POST /galleries`, `POST /galleries/:id/links`, `POST /galleries/:id/links/remove`.
+
+### Changed
+- Comments now remember the gallery they were written in; the database migration fills this in for existing comments automatically.
+- Gallery statistics and "top galleries by likes" count selections through the gallery's share links.
+- Audit log labels for tag merges, bulk file tags and collection gallery changes.
+
+### Fixed
+- Customer single-file downloads and video streams only serve files that are visible in the gallery.
+
 ## [0.113.0] - 2026-12-16
 
 A pull is enough. No database migration, no configuration change. Only the main server is affected (API and frontend).
