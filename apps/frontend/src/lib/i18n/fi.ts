@@ -174,6 +174,7 @@ export const fi = {
     design: "Ulkoasu",
     accountGroup: "Tili",
     galleries: "Galleriat",
+    allFiles: "Kaikki tiedostot",
     pages: "Sivut",
     customers: "Asiakkaat",
     branding: "Ilme",
@@ -3752,6 +3753,9 @@ export const fi = {
     dismiss: "Sulje ilmoitus",
   },
   allFiles: {
+    openFile: "Avaa tiedosto {name}",
+    viewTaken: "otettu {date}",
+    viewUploaded: "ladattu {date}",
     title: "Kaikki tiedostot",
     description: "Etsi, suodata ja tunnisteita tiedostoja kaikista gallerioista.",
     searchPlaceholder: "Tiedostonimi tai tunniste – * jokerimerkkinä, esim. 4711*air*",
@@ -3801,7 +3805,6 @@ export const fi = {
   folders: {
     treeLabel: "Kansiot",
     allGalleries: "Kaikki galleriat",
-    allFiles: "Kaikki tiedostot",
     noFolder: "Ei kansiota",
     newFolder: "Uusi kansio",
     newSubfolder: "Uusi alikansio",

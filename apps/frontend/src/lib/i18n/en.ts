@@ -174,6 +174,7 @@ export const en = {
     design: "Design",
     accountGroup: "Account",
     galleries: "Galleries",
+    allFiles: "All files",
     pages: "Pages",
     customers: "Customers",
     branding: "Branding",
@@ -3750,6 +3751,9 @@ export const en = {
     dismiss: "Dismiss banner",
   },
   allFiles: {
+    openFile: "Open file {name}",
+    viewTaken: "taken {date}",
+    viewUploaded: "uploaded {date}",
     title: "All files",
     description: "Find, filter and tag files across all galleries.",
     searchPlaceholder: "File name or tag – * as wildcard, e.g. 4711*air*",
@@ -3799,7 +3803,6 @@ export const en = {
   folders: {
     treeLabel: "Folders",
     allGalleries: "All galleries",
-    allFiles: "All files",
     noFolder: "No folder",
     newFolder: "New folder",
     newSubfolder: "New subfolder",

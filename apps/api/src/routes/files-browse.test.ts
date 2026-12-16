@@ -130,3 +130,29 @@ describe("POST /files/bulk-tags", () => {
     expect(createMany).not.toHaveBeenCalled();
   });
 });
+
+describe("GET /files single-view URLs (#104)", () => {
+  it("signs web (or preview) for images and mp4 (or original) for videos", async () => {
+    fileCount.mockReset().mockResolvedValue(2);
+    fileFindMany.mockReset().mockResolvedValue([
+      {
+        id: F1, originalFilename: "a.jpg", kind: "image", mimeType: "image/jpeg", sizeBytes: 10n,
+        width: 1, height: 1, takenAt: null, createdAt: new Date(), status: "ready", publicVisibility: "visible",
+        gallery: { id: "g", title: "G", slug: "g", folderId: null, status: "live" }, tags: [],
+        storageKey: "orig/a.jpg",
+        renditions: [{ kind: "thumb", storageKey: "t/a" }, { kind: "preview", storageKey: "p/a" }],
+      },
+      {
+        id: F2, originalFilename: "b.mp4", kind: "video", mimeType: "video/mp4", sizeBytes: 10n,
+        width: 1, height: 1, takenAt: null, createdAt: new Date(), status: "ready", publicVisibility: "visible",
+        gallery: { id: "g", title: "G", slug: "g", folderId: null, status: "live" }, tags: [],
+        storageKey: "orig/b.mp4", renditions: [],
+      },
+    ]);
+    const app = await buildApp();
+    const res = await app.inject({ url: "/files" });
+    const [img, vid] = res.json().files;
+    expect(img).toMatchObject({ thumbUrl: "https://s3/thumb", webUrl: "https://s3/thumb", videoUrl: null });
+    expect(vid).toMatchObject({ thumbUrl: null, webUrl: null, videoUrl: "https://s3/thumb" });
+  });
+});

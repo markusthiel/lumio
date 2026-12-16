@@ -174,6 +174,7 @@ export const it: LocaleDict = {
     design: "Design",
     accountGroup: "Account",
     galleries: "Gallerie",
+    allFiles: "Tutti i file",
     pages: "Pagine",
     customers: "Clienti",
     branding: "Branding",
@@ -3762,6 +3763,9 @@ export const it: LocaleDict = {
     dismiss: "Ignora banner",
   },
   allFiles: {
+    openFile: "Apri il file {name}",
+    viewTaken: "scattata il {date}",
+    viewUploaded: "caricato il {date}",
     title: "Tutti i file",
     description: "Trova, filtra e tagga i file di tutte le gallerie.",
     searchPlaceholder: "Nome file o tag – * come jolly, ad es. 4711*air*",
@@ -3811,7 +3815,6 @@ export const it: LocaleDict = {
   folders: {
     treeLabel: "Cartelle",
     allGalleries: "Tutte le gallerie",
-    allFiles: "Tutti i file",
     noFolder: "Senza cartella",
     newFolder: "Nuova cartella",
     newSubfolder: "Nuova sottocartella",

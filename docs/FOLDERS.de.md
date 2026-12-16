@@ -26,7 +26,7 @@ Der Baum erscheint in der Navigation unter *Galerien*, sobald es mindestens eine
 
 ## Alle Dateien
 
-**Galerien › Alle Dateien** listet Dateien über alle Galerien, die du sehen darfst. Gesucht wird in Dateiname und/oder Tag-Namen; `*` ist ein Platzhalter (`4711*air*` findet `4711_air_001.jpg`, mehrere Wörter müssen alle passen). Filtern lässt sich nach Tags (eine Datei braucht alle gewählten Tags; ein Eltern-Tag schließt seine Unter-Tags ein), Upload-Datum, Art und Ordner (Galerien direkt darin); jede Spalte ist sortierbar. Zeilen oder **alle Treffer** auswählen und einen Tag in einem Schritt hinzufügen oder entfernen – galerieübergreifend. Die ⌘K-Suche verlinkt hierher über *Alle Dateitreffer anzeigen*.
+**Alle Dateien** (Seitenleiste, unter Galerien) listet Dateien über alle Galerien, die du sehen darfst. Gesucht wird in Dateiname und/oder Tag-Namen; `*` ist ein Platzhalter (`4711*air*` findet `4711_air_001.jpg`, mehrere Wörter müssen alle passen). Filtern lässt sich nach Tags (eine Datei braucht alle gewählten Tags; ein Eltern-Tag schließt seine Unter-Tags ein), Upload-Datum, Art und Ordner (Galerien direkt darin); jede Spalte ist sortierbar. Zeilen oder **alle Treffer** auswählen und einen Tag in einem Schritt hinzufügen oder entfernen – galerieübergreifend. Ein Klick auf eine Datei öffnet eine Vollbild-Einzelansicht mit Zoom, Tags und Link zur Galerie. Die ⌘K-Suche verlinkt hierher über *Alle Dateitreffer anzeigen*.
 
 Unter **Einstellungen › Tags** verschiebt **Zusammenführen** alle Galerie- und Datei-Zuordnungen eines Tags auf einen anderen, hängt seine Unter-Tags um, passt Smart Collections an und löscht ihn danach.
 

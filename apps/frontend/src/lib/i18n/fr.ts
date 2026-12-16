@@ -174,6 +174,7 @@ export const fr = {
     design: "Conception",
     accountGroup: "Compte",
     galleries: "Galeries",
+    allFiles: "Tous les fichiers",
     pages: "Pages",
     customers: "Clients",
     branding: "Image de marque",
@@ -3750,6 +3751,9 @@ export const fr = {
     dismiss: "Ignorer la bannière",
   },
   allFiles: {
+    openFile: "Ouvrir le fichier {name}",
+    viewTaken: "prise le {date}",
+    viewUploaded: "importé le {date}",
     title: "Tous les fichiers",
     description: "Trouver, filtrer et taguer des fichiers dans toutes les galeries.",
     searchPlaceholder: "Nom de fichier ou tag – * comme joker, p. ex. 4711*air*",
@@ -3799,7 +3803,6 @@ export const fr = {
   folders: {
     treeLabel: "Dossiers",
     allGalleries: "Toutes les galeries",
-    allFiles: "Tous les fichiers",
     noFolder: "Sans dossier",
     newFolder: "Nouveau dossier",
     newSubfolder: "Nouveau sous-dossier",

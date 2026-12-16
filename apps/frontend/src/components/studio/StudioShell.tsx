@@ -38,11 +38,12 @@ import {
   PendingDeletionBanner,
   useDeletionStatus,
 } from "@/components/studio/DangerZone";
-import { AllFilesLink, FolderTree } from "@/components/studio/FolderTree";
+import { FolderTree } from "@/components/studio/FolderTree";
 import { useFolders } from "@/lib/folders";
 
 type NavIconName =
   | "galleries"
+  | "files"
   | "pages"
   | "customers"
   | "analytics"
@@ -70,6 +71,15 @@ function NavIcon({ name }: { name: NavIconName }) {
           <rect x="3" y="3" width="18" height="18" rx="2" />
           <circle cx="8.5" cy="8.5" r="1.5" />
           <path d="m21 15-4.5-4.5L6 21" />
+        </svg>
+      );
+    case "files":
+      return (
+        <svg {...common}>
+          <rect x="3" y="3" width="7" height="7" rx="1.5" />
+          <rect x="14" y="3" width="7" height="7" rx="1.5" />
+          <rect x="3" y="14" width="7" height="7" rx="1.5" />
+          <rect x="14" y="14" width="7" height="7" rx="1.5" />
         </svg>
       );
     case "pages":
@@ -154,6 +164,7 @@ interface NavItem {
 
 const NAV: NavItem[] = [
   { href: "/studio",            labelKey: "nav.galleries",  fallback: "Galerien",      icon: "galleries",  prefix: "/studio" },
+  { href: "/studio/files",      labelKey: "nav.allFiles",   fallback: "Alle Dateien",  icon: "files",      prefix: "/studio/files" },
   { href: "/studio/pages",      labelKey: "nav.pages",      fallback: "Pages",         icon: "pages",      prefix: "/studio/pages",      rolesAllowed: ["owner", "admin"], requiresFeature: "landing_pages" },
   { href: "/studio/customers",  labelKey: "nav.customers",  fallback: "Kunden",        icon: "customers",  prefix: "/studio/customers",  rolesAllowed: ["owner", "admin"] },
   { href: "/studio/analytics",  labelKey: "nav.analytics",  fallback: "Analytics",     icon: "analytics",  prefix: "/studio/analytics",  rolesAllowed: ["owner", "admin"], requiresFeature: "advanced_analytics" },
@@ -172,7 +183,7 @@ const NAV: NavItem[] = [
 // Top-Level-Segmente, die KEINE Galerie sind — damit der „Galerien"-
 // Eintrag bei /studio/<bekanntes-segment> nicht fälschlich aktiv wird.
 const RESERVED_SEGMENTS = new Set([
-  "analytics", "pages", "customers", "print-shop", "brandings", "templates", "tags",
+  "files", "analytics", "pages", "customers", "print-shop", "brandings", "templates", "tags",
   "settings", "team", "webhooks", "exports", "audit", "avv",
   "account", "billing",
 ]);
@@ -427,13 +438,6 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
                         onNavigate={() => setMobileOpen(false)}
                       />
                     </Suspense>
-                  )}
-                  {item.href === "/studio" && !hasTree && (
-                    <li>
-                      <ul className="ml-4 pl-2 mt-0.5 mb-1.5 border-l border-line-subtle">
-                        <AllFilesLink standalone onNavigate={() => setMobileOpen(false)} />
-                      </ul>
-                    </li>
                   )}
                 </Fragment>
               );

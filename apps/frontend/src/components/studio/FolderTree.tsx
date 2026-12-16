@@ -209,7 +209,6 @@ export function FolderTree({
           </Drop>
         </li>
         {renderLevel(null, 0)}
-        <AllFilesLink onNavigate={onNavigate} />
         <li>
           <button
             type="button"
@@ -261,50 +260,3 @@ function Drop({
   );
 }
 
-/**
- * #103 – Einstieg in die galerieübergreifende Dateiliste. Hängt im
- * Ordnerbaum unter den Ordnern; ohne Ordner rendert StudioShell sie allein.
- */
-export function AllFilesLink({
-  onNavigate,
-  standalone = false,
-}: {
-  onNavigate?: () => void;
-  standalone?: boolean;
-}) {
-  const t = useT();
-  const pathname = usePathname();
-  const on = pathname === "/studio/files";
-  return (
-    <li className={standalone ? "" : "pt-1 mt-1 border-t border-line-subtle"}>
-      <Link
-        href="/studio/files"
-        onClick={onNavigate}
-        className={`flex items-center gap-2 h-7 rounded-md text-ui-sm transition-colors duration-motion pl-2 pr-2 ${
-          on
-            ? "bg-accent/10 text-accent font-medium"
-            : "text-ink-secondary hover:text-ink-primary hover:bg-surface-raised"
-        }`}
-      >
-        <svg
-          width="14"
-          height="14"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="flex-none"
-          aria-hidden
-        >
-          <rect x="3" y="3" width="7" height="7" rx="1.5" />
-          <rect x="14" y="3" width="7" height="7" rx="1.5" />
-          <rect x="3" y="14" width="7" height="7" rx="1.5" />
-          <rect x="14" y="14" width="7" height="7" rx="1.5" />
-        </svg>
-        <span className="flex-1 truncate">{t("folders.allFiles")}</span>
-      </Link>
-    </li>
-  );
-}

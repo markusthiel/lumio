@@ -25,6 +25,7 @@ import {
 import { useFormat, useT } from "@/lib/i18n";
 import { PageHeader } from "@/components/studio/PageHeader";
 import { TagChip, TagPicker } from "@/components/studio/TagPicker";
+import { FileViewer } from "@/components/studio/FileViewer";
 import { Button } from "@/components/ui";
 import { useNotify } from "@/components/ui/dialogs";
 import { useErrorText } from "@/lib/error-i18n";
@@ -100,6 +101,8 @@ function FilesBrowser() {
   const [allTags, setAllTags] = useState<TagSummary[]>([]);
   const [folders, setFolders] = useState<GalleryFolder[]>([]);
   const [reload, setReload] = useState(0);
+  // Einzelansicht (#104): ID der groß gezeigten Datei.
+  const [viewId, setViewId] = useState<string | null>(null);
 
   useEffect(() => {
     void api.listTags().then((r) => setAllTags(r.tags)).catch(() => {});
@@ -454,12 +457,24 @@ function FilesBrowser() {
                         />
                       </td>
                       <td className="px-1 py-1.5">
-                        <Thumb file={f} />
+                        <button
+                          type="button"
+                          onClick={() => setViewId(f.id)}
+                          aria-label={t("allFiles.openFile", { name: f.filename })}
+                          className="block rounded-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        >
+                          <Thumb file={f} />
+                        </button>
                       </td>
                       <td className="px-3 py-1.5 max-w-[22rem]">
-                        <div className="truncate text-ink-primary" title={f.filename}>
+                        <button
+                          type="button"
+                          onClick={() => setViewId(f.id)}
+                          className="block max-w-full truncate text-left text-ink-primary hover:text-accent"
+                          title={f.filename}
+                        >
                           {f.filename}
-                        </div>
+                        </button>
                         <div className="text-ui-xs text-ink-tertiary">
                           {t(`allFiles.kind${f.kind === "image" ? "Image" : f.kind === "raw" ? "Raw" : f.kind === "video" ? "Video" : "Other"}`)}
                           {f.width && f.height ? ` · ${f.width}×${f.height}` : ""}
@@ -513,6 +528,19 @@ function FilesBrowser() {
             </tbody>
           </table>
         </div>
+
+        {viewId && files && (
+          <FileViewer
+            files={files}
+            currentId={viewId}
+            selected={selected}
+            onToggleSelect={toggle}
+            onTagsChange={(fileId, tags) =>
+              setFiles((prev) => prev?.map((x) => (x.id === fileId ? { ...x, tags } : x)) ?? prev)
+            }
+            onClose={() => setViewId(null)}
+          />
+        )}
 
         {pages > 1 && (
           <nav className="flex items-center justify-end gap-2 text-ui-sm" aria-label={t("allFiles.paging")}>

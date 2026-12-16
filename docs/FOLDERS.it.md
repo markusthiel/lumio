@@ -26,7 +26,7 @@ L'albero compare nella navigazione sotto *Gallerie* non appena esiste almeno una
 
 ## Tutti i file
 
-**Gallerie › Tutti i file** elenca i file di tutte le gallerie che puoi vedere. La ricerca agisce sul nome file e/o sui nomi dei tag; `*` è un jolly (`4711*air*` trova `4711_air_001.jpg`, più parole devono corrispondere tutte). Filtri per tag (un file deve avere tutti i tag scelti; un tag padre include i sotto-tag), data di caricamento, tipo e cartella (gallerie direttamente al suo interno); ogni colonna è ordinabile. Seleziona righe o **tutti i risultati** e aggiungi o rimuovi un tag in un solo passaggio, su più gallerie. La ricerca ⌘K rimanda qui con *Mostra tutti i file trovati*.
+**Tutti i file** (barra laterale, sotto Gallerie) elenca i file di tutte le gallerie che puoi vedere. La ricerca agisce sul nome file e/o sui nomi dei tag; `*` è un jolly (`4711*air*` trova `4711_air_001.jpg`, più parole devono corrispondere tutte). Filtri per tag (un file deve avere tutti i tag scelti; un tag padre include i sotto-tag), data di caricamento, tipo e cartella (gallerie direttamente al suo interno); ogni colonna è ordinabile. Seleziona righe o **tutti i risultati** e aggiungi o rimuovi un tag in un solo passaggio, su più gallerie. Un clic su un file apre una vista singola a schermo intero con zoom, tag e link alla galleria. La ricerca ⌘K rimanda qui con *Mostra tutti i file trovati*.
 
 In **Impostazioni › Tag**, **Unisci** sposta tutte le assegnazioni di un tag a gallerie e file su un altro, ne ricollega i sotto-tag, aggiorna le raccolte smart e poi lo elimina.
 

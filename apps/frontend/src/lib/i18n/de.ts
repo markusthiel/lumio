@@ -174,6 +174,7 @@ export const de: LocaleDict = {
     design: "Gestaltung",
     accountGroup: "Konto",
     galleries: "Galerien",
+    allFiles: "Alle Dateien",
     pages: "Seiten",
     customers: "Kunden",
     branding: "Branding",
@@ -3764,6 +3765,9 @@ export const de: LocaleDict = {
     dismiss: "Banner ausblenden",
   },
   allFiles: {
+    openFile: "Datei {name} öffnen",
+    viewTaken: "aufgenommen {date}",
+    viewUploaded: "hochgeladen {date}",
     title: "Alle Dateien",
     description: "Dateien über alle Galerien hinweg finden, filtern und gemeinsam taggen.",
     searchPlaceholder: "Dateiname oder Tag – * als Platzhalter, z. B. 4711*air*",
@@ -3813,7 +3817,6 @@ export const de: LocaleDict = {
   folders: {
     treeLabel: "Ordner",
     allGalleries: "Alle Galerien",
-    allFiles: "Alle Dateien",
     noFolder: "Ohne Ordner",
     newFolder: "Neuer Ordner",
     newSubfolder: "Neuer Unterordner",

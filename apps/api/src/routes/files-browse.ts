@@ -131,6 +131,26 @@ export async function buildFileWhere(
   };
 }
 
+/**
+ * Presigned URLs for one row: thumbnail for the table, web/preview for the
+ * single view (#104), and for videos the mp4 rendition or — studio only,
+ * authenticated — the original, as in the gallery detail view.
+ */
+async function viewUrls(f: {
+  kind: string;
+  storageKey: string;
+  renditions: { kind: string; storageKey: string }[];
+}) {
+  const key = (k: string) => f.renditions.find((r) => r.kind === k)?.storageKey;
+  const sign = (k: string | undefined) => (k ? presignGet({ key: k }) : Promise.resolve(null));
+  const [thumbUrl, webUrl, videoUrl] = await Promise.all([
+    sign(key("thumb")),
+    sign(key("web") ?? key("preview")),
+    f.kind === "video" ? sign(key("video_mp4") ?? f.storageKey) : Promise.resolve(null),
+  ]);
+  return { thumbUrl, webUrl, videoUrl };
+}
+
 function orderBy(query: FileQuery): Prisma.FileOrderByWithRelationInput[] {
   const dir = query.dir;
   // Stable tie-breaker so paging never repeats or skips a file.
@@ -189,10 +209,10 @@ export async function registerFileBrowseRoutes(app: FastifyInstance) {
           publicVisibility: true,
           gallery: { select: { id: true, title: true, slug: true, folderId: true, status: true } },
           tags: { select: { tag: { select: { id: true, name: true, color: true } } } },
+          storageKey: true,
           renditions: {
-            where: { kind: "thumb", page: 0 },
-            select: { storageKey: true },
-            take: 1,
+            where: { kind: { in: ["thumb", "web", "preview", "video_mp4"] }, page: 0 },
+            select: { kind: true, storageKey: true },
           },
         },
       }),
@@ -213,7 +233,7 @@ export async function registerFileBrowseRoutes(app: FastifyInstance) {
         hidden: f.publicVisibility !== "visible",
         gallery: f.gallery,
         tags: f.tags.map((t) => t.tag),
-        thumbUrl: f.renditions[0] ? await presignGet({ key: f.renditions[0].storageKey }) : null,
+        ...(await viewUrls(f)),
       }))
     );
     return { total, offset: query.offset, limit: query.limit, files };

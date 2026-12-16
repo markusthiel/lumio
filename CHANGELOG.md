@@ -29,6 +29,12 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Added
+- **Single view in All files** (#104): clicking a file name or thumbnail opens it full screen, with zoom, arrow-key navigation through the current page, selection (space), tag editing, and a link to its gallery. Videos play in place.
+
+### Changed
+- **All files** is now its own entry in the studio sidebar, directly below Galleries, instead of sitting inside the folder tree (#104).
+
 ## [0.112.0] - 2026-12-16
 
 A pull is enough. No database migration, no configuration change. Only the main server is affected (API and frontend).

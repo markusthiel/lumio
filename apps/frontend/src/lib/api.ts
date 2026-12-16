@@ -275,6 +275,10 @@ export interface BrowseFile {
   gallery: { id: string; title: string; slug: string; folderId: string | null; status: string };
   tags: Tag[];
   thumbUrl: string | null;
+  /** Große Ansicht (web, sonst preview) für die Einzelansicht (#104). */
+  webUrl: string | null;
+  /** Videos: mp4-Rendition, sonst das Original. */
+  videoUrl: string | null;
 }
 
 export interface FileQuery {
