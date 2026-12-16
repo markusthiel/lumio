@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [0.111.3] - 2026-12-16
+
+A pull is enough. No database migration, no configuration change. Only the main server is affected (frontend).
+
 ### Changed
 - **Gallery tag bar can be collapsed** (#102, follow-up by rawdlite). The tag bar in the gallery overview works like the file tag filter inside a gallery: ✕ collapses it to one line ("22 gallery tags · Show tag filter →"), and from 15 tags on the rest sits behind "+N more". The browser remembers whether it is collapsed. It stays open by default, as before. Collapsing clears an active tag filter, so no galleries stay filtered out without a visible filter. Hovering a tag shows how many galleries carry it.
 
