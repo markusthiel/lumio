@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [0.114.0] - 2026-12-16
+
+A pull is enough: the database migration runs automatically on start (new table for collection galleries, one new column on comments, filled in for existing comments). Update the main server and the worker nodes (ZIP and export now include collection galleries).
+
 ### Added
 - **Collection galleries** (#104): in All files, select files and create a collection gallery (or add to an existing one). It references the files instead of copying them, so no extra storage is used, and works like any gallery: link, password, expiry, share links, branding, downloads, watermark, customer portal and pages. Customer selections and comments stay separate from the source gallery. Uploads and chapters are not available there; removing a file only drops the reference. Deleting at the source removes the file from collection galleries, with a warning first; source galleries show where their files are used.
 - API: `kind: "collection"` on `POST /galleries`, `POST /galleries/:id/links`, `POST /galleries/:id/links/remove`.
