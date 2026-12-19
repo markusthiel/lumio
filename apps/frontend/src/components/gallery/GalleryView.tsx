@@ -33,14 +33,20 @@ import { useImageZoom } from "@/lib/useImageZoom";
 import {
   AnnotationOverlay,
   AnnotationToolbar,
-  AnnotationJumpButton,
   annotationInfo,
   extractImageStrokes,
   type AnnotationStroke,
   type AnnotationTool,
   type AnnotationColor,
-  type AnnotationData,
 } from "@/components/annotation/AnnotationOverlay";
+import {
+  CommentCard,
+  MarkupDraftCard,
+  draftHasContent,
+  draftToCommentInput,
+  emptyDraft,
+  type MarkupDraft,
+} from "@/components/annotation/MarkupComments";
 import { shouldIgnoreShortcut } from "@/lib/keyboard";
 import { ERROR_MIN_AGE_MS, useRefreshUrls } from "@/lib/presignRefresh";
 import { CheckIcon } from "@/components/ui/CheckIcon";
@@ -2009,30 +2015,45 @@ function Lightbox({
     setPdfPage(0);
   }, [file.id]);
 
-  // Annotation-Editor — eigene Strokes pro Bild im State. Wird beim
-  // Bild-Wechsel gespült (siehe useEffect unten) und vorher als
-  // Comment persistiert wenn was gemalt wurde.
-  //
-  // Default-Tool ist 'freehand', sobald der User die Lightbox öffnet —
-  // sonst hat er die Toolbar im Blick aber wundert sich warum Klicks
-  // aufs Bild nichts tun. Er kann jederzeit zu Pfeil wechseln oder
-  // das Tool wieder ausschalten durch nochmaligen Klick auf das aktive.
+  // Markieren: ein Entwurf (Zeichnung + optionaler Text) pro Bild. Er
+  // wird erst mit „Speichern" in der Entwurfskarte der Kommentarleiste
+  // zu EINEM Kommentar. Foto-Entwurf: draft.t === null; Video-Entwurf:
+  // draft.t = markierte Sekunde (siehe VideoMarkup).
   const [annotationTool, setAnnotationTool] =
     useState<AnnotationTool | null>("freehand");
-
-  // Zwei Bedienmodi am unteren Rand: 'pick' = Farb-Tags + Auswahl-Stern,
-  // 'mark' = Annotation-Werkzeuge (Stift/Pfeil + 3 Farben). Default
-  // 'pick' weil das der häufigere Workflow ist (Kunde wählt Bilder),
-  // 'mark' ist für detailliertes Feedback.
-  const [bottomMode, setBottomMode] = useState<"pick" | "mark">("pick");
   const [annotationColor, setAnnotationColor] =
     useState<AnnotationColor>("red");
-  const [myStrokes, setMyStrokes] = useState<AnnotationStroke[]>([]);
+  const [draft, setDraft] = useState<MarkupDraft | null>(null);
   // Ref-Mirror für Cleanup-Effect (state ist beim Cleanup-Run schon stale)
-  const myStrokesRef = useRef<AnnotationStroke[]>([]);
+  const draftRef = useRef<MarkupDraft | null>(null);
   useEffect(() => {
-    myStrokesRef.current = myStrokes;
-  }, [myStrokes]);
+    draftRef.current = draft;
+  }, [draft]);
+  const [draftSaving, setDraftSaving] = useState(false);
+  const [draftError, setDraftError] = useState<string | null>(null);
+  // Gerade gespeicherter Kommentar — leuchtet kurz in der Leiste auf.
+  const [flashId, setFlashId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!flashId) return;
+    const id = setTimeout(() => setFlashId(null), 2500);
+    return () => clearTimeout(id);
+  }, [flashId]);
+  // „mark" = Foto-Zeichenmodus aktiv (Zoom aus, Overlay interaktiv).
+  const bottomMode: "pick" | "mark" =
+    draft && draft.t === null ? "mark" : "pick";
+
+  function startImageMarking() {
+    setAnnotationTool("freehand");
+    setDraftError(null);
+    setDraft(emptyDraft());
+  }
+  function changeDraft(d: MarkupDraft | null) {
+    setDraftError(null);
+    setDraft(d);
+  }
+  function setDraftStrokes(strokes: AnnotationStroke[]) {
+    setDraft((d) => (d ? { ...d, strokes } : d));
+  }
 
   // Zoom + Pan. Beim Wechsel in den 'mark'-Mode deaktivieren wir den
   // Zoom-Hook komplett — sonst würde Maus-Drag versuchen zu pannen
@@ -2069,7 +2090,11 @@ function Lightbox({
     function onKey(e: KeyboardEvent) {
       // Not while typing a comment (#67): Space would like the photo.
       if (shouldIgnoreShortcut(e)) return;
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        // Erst den Entwurf verwerfen, erst beim nächsten Esc schließen.
+        if (draftRef.current) setDraft(null);
+        else onClose();
+      }
       else if (e.key === "ArrowLeft" && index > 0) onNavigate(index - 1);
       else if (e.key === "ArrowRight" && index < files.length - 1)
         onNavigate(index + 1);
@@ -2121,17 +2146,8 @@ function Lightbox({
     };
   }, [slug, file.id, commentsActive]);
 
-  // Annotationen aus den geladenen Comments extrahieren. Wir flachen
-  // alle strokes aus jedem Comment in eine einzige Liste. Wenn ein
-  // Comment ein authorIsStudio=true hat, taggen wir die strokes mit
-  // author='studio' damit der Renderer gestrichelt zeichnet; sonst
-  // 'customer'. Eigene noch nicht-persistierte strokes (myStrokes)
-  // Annotationen aus den geladenen Comments extrahieren. Wir flachen
-  // alle strokes aus jedem Comment in eine einzige Liste. Wenn ein
-  // Comment ein authorIsStudio=true hat, taggen wir die strokes mit
-  // author='studio' damit der Renderer gestrichelt zeichnet; sonst
-  // 'customer'. Eigene noch nicht-persistierte strokes (myStrokes)
-  // werden separat behandelt und gerendert.
+  // Gespeicherte Foto-Markierungen aller Comments, getaggt nach Autor
+  // (Studio = gestrichelt) und Comment-ID (für das Hervorheben).
   const existingAnnotations: AnnotationStroke[] = useMemo(
     () => extractImageStrokes(comments),
     [comments]
@@ -2162,50 +2178,66 @@ function Lightbox({
     }
   }
 
-  // Annotation-Auto-Save beim Bild-Wechsel ODER beim Schließen der
-  // Lightbox. Wir merken uns die fileId per ref, damit der Cleanup
-  // weiß zu welchem File die Strokes gehörten — beim nächsten Render
-  // ist `file.id` schon das NEUE Bild. Ein Comment wird nur erzeugt
-  // wenn tatsächlich Strokes gezeichnet wurden; leeres Annotation-
-  // Array würden wir nicht persistieren wollen.
+  // Sicherheitsnetz: ungespeicherter Entwurf wird beim Bild-Wechsel
+  // ODER beim Schließen der Lightbox automatisch gespeichert (Zeichnung
+  // + Text). Die fileId merken wir per ref, weil beim nächsten Render
+  // `file.id` schon das NEUE Bild ist.
   const savedFileIdRef = useRef<string>(file.id);
   useEffect(() => {
     const previousFileId = savedFileIdRef.current;
     if (previousFileId !== file.id) {
-      // Wir wechseln gerade vom previous-File. Strokes für das alte
-      // committen falls vorhanden.
-      const strokes = myStrokesRef.current;
-      if (strokes.length > 0 && canWriteComments) {
-        const annotation: AnnotationData = { version: 1, strokes };
+      const d = draftRef.current;
+      if (d && draftHasContent(d) && canWriteComments) {
         void api
-          .postComment(slug, previousFileId, { body: "", annotation })
+          .postComment(slug, previousFileId, draftToCommentInput(d))
           .catch(() => {
-            /* Annotation-Save-Fehler still — der User hat das Bild eh
-             * schon verlassen, ein Toast hier wäre verwirrend. */
+            /* Bild ist schon verlassen — ein Toast wäre verwirrend. */
           });
         onFeedbackSaved?.(previousFileId);
       }
-      // State für das neue File resetten
-      setMyStrokes([]);
+      draftRef.current = null;
+      setDraft(null);
+      setDraftError(null);
       savedFileIdRef.current = file.id;
     }
     return () => {
-      // Unmount: ebenfalls letzte Strokes committen
-      const strokes = myStrokesRef.current;
+      const d = draftRef.current;
       if (
-        strokes.length > 0 &&
+        d &&
+        draftHasContent(d) &&
         canWriteComments &&
         savedFileIdRef.current === file.id
       ) {
-        const annotation: AnnotationData = { version: 1, strokes };
         void api
-          .postComment(slug, file.id, { body: "", annotation })
+          .postComment(slug, file.id, draftToCommentInput(d))
           .catch(() => {});
         onFeedbackSaved?.(file.id);
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file.id]);
+
+  async function saveDraft() {
+    const d = draftRef.current;
+    if (!d || !draftHasContent(d) || draftSaving) return;
+    setDraftSaving(true);
+    setDraftError(null);
+    try {
+      const res = await api.postComment(slug, file.id, draftToCommentInput(d));
+      draftRef.current = null;
+      setDraft(null);
+      setComments((prev) => [...(prev ?? []), res.comment]);
+      setFlashId(res.comment.id);
+      if (annotationInfo(res.comment.annotation)?.kind === "image")
+        setHighlightId(res.comment.id);
+      onFeedbackSaved?.(file.id);
+    } catch (err) {
+      console.error(err);
+      setDraftError(t("annotation.draft.saveError"));
+    } finally {
+      setDraftSaving(false);
+    }
+  }
 
   const updateSelection = useCallback(
     async (patch: Partial<MySelection>) => {
@@ -2496,15 +2528,8 @@ function Lightbox({
               canAnnotate={canWriteComments}
               author="customer"
               focus={videoFocus}
-              onCreate={async ({ strokes, t: markT, body }) => {
-                await api.postComment(slug, file.id, {
-                  body,
-                  annotation: { version: 2, strokes, t: markT },
-                });
-                const res = await api.listComments(slug, file.id);
-                setComments(res.comments);
-                onFeedbackSaved?.(file.id);
-              }}
+              draft={draft}
+              onDraftChange={changeDraft}
             />
           ) : file.previewUrl || file.webUrl ? (
             /* Bild + Annotation-Overlay übereinander, eingebettet in einen
@@ -2573,10 +2598,10 @@ function Lightbox({
                   >
                     <AnnotationOverlay
                       existing={existingAnnotations}
-                      value={myStrokes}
+                      value={bottomMode === "mark" ? draft?.strokes : undefined}
                       onChange={
                         canWriteComments && bottomMode === "mark"
-                          ? setMyStrokes
+                          ? setDraftStrokes
                           : undefined
                       }
                       author={
@@ -2592,6 +2617,7 @@ function Lightbox({
                       color={annotationColor}
                       displayScale={zoom.scale}
                       highlightGroup={highlightId}
+                      dimExisting={bottomMode === "mark"}
                     />
                   </div>
                 )}
@@ -2730,7 +2756,7 @@ function Lightbox({
                 {bottomMode !== "mark" ? (
                   <button
                     type="button"
-                    onClick={() => setBottomMode("mark")}
+                    onClick={startImageMarking}
                     className="h-8 px-3 rounded-full bg-black/65 backdrop-blur text-white text-ui-xs inline-flex items-center gap-1.5 hover:bg-black/80 transition-colors duration-motion"
                   >
                     <PencilIcon />
@@ -2743,16 +2769,29 @@ function Lightbox({
                       setTool={setAnnotationTool}
                       color={annotationColor}
                       setColor={setAnnotationColor}
-                      hasMine={myStrokes.length > 0}
-                      onUndo={() => setMyStrokes((arr) => arr.slice(0, -1))}
-                      onClear={() => setMyStrokes([])}
+                      hasMine={(draft?.strokes.length ?? 0) > 0}
+                      onUndo={() =>
+                        setDraftStrokes((draft?.strokes ?? []).slice(0, -1))
+                      }
+                      onClear={() => setDraftStrokes([])}
                     />
                     <button
                       type="button"
-                      onClick={() => setBottomMode("pick")}
-                      className="h-8 px-3 rounded-full bg-white text-black text-ui-xs font-medium hover:bg-white/90 transition-colors duration-motion"
+                      onClick={() => changeDraft(null)}
+                      disabled={draftSaving}
+                      className="h-8 px-3 rounded-full bg-black/65 backdrop-blur text-white/85 text-ui-xs hover:bg-black/80 transition-colors duration-motion"
                     >
-                      {t("gallery.markDone")}
+                      {t("annotation.draft.discard")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void saveDraft()}
+                      disabled={draftSaving || !draftHasContent(draft)}
+                      className="h-8 px-3 rounded-full bg-white text-black text-ui-xs font-medium hover:bg-white/90 disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-motion"
+                    >
+                      {draftSaving
+                        ? t("annotation.draft.saving")
+                        : t("annotation.draft.save")}
                     </button>
                   </>
                 )}
@@ -2788,7 +2827,7 @@ function Lightbox({
         </div>
 
         {/* Sidebar (Kommentare) */}
-        {showComments && commentsActive && (
+        {(showComments || draft !== null) && commentsActive && (
           <aside className="w-80 border-l border-white/5 flex flex-col bg-black/50 backdrop-blur-sm text-white">
             <div className="px-4 py-3 border-b border-white/5 text-ui-sm font-medium text-white/90">
               {t("gallery.comments")}
@@ -2797,50 +2836,45 @@ function Lightbox({
               {comments === null ? (
                 <div className="text-ui-xs opacity-50">{t("gallery.commentsLoading")}</div>
               ) : comments.length === 0 ? (
-                <div className="text-ui-xs opacity-50">{t("gallery.commentsEmpty")}</div>
+                draft ? null : (
+                  <div className="text-ui-xs opacity-50">{t("gallery.commentsEmpty")}</div>
+                )
               ) : (
-                comments.map((c) => (
-                  <div key={c.id} className="text-ui text-white">
-                    <div className="text-ui-xs text-white/60 mb-0.5">
-                      {c.authorLabel}
-                      {c.authorIsStudio && (
-                        <span className="ml-1.5 text-[10px] bg-brand-accent/30 text-brand-accent px-1.5 py-0.5 rounded-xs">
-                          {t("gallery.commentStudioBadge")}
-                        </span>
-                      )}
-                    </div>
-                    {c.body && (
-                      <div className="whitespace-pre-wrap leading-relaxed">{c.body}</div>
-                    )}
-                    {(() => {
-                      const info = annotationInfo(c.annotation);
-                      if (!info) return null;
-                      return (
-                        <div className="mt-1 flex items-center gap-2">
-                          <AnnotationJumpButton
-                            tone="dark"
-                            label={t("annotation.jumpTo")}
-                            time={info.kind === "video" ? info.t : undefined}
-                            active={
-                              info.kind === "image"
-                                ? highlightId === c.id
-                                : videoFocus?.id === c.id
-                            }
-                            onClick={() => jumpToMark(c.id, info.kind)}
-                          />
-                          {!c.body && (
-                            <span className="text-ui-xs italic text-white/50">
-                              {t("annotation.markOnly")}
-                            </span>
-                          )}
-                        </div>
-                      );
-                    })()}
-                  </div>
-                ))
+                comments.map((c) => {
+                  const info = annotationInfo(c.annotation);
+                  return (
+                    <CommentCard
+                      key={c.id}
+                      tone="dark"
+                      author={c.authorLabel}
+                      isStudio={c.authorIsStudio}
+                      studioBadge={t("gallery.commentStudioBadge")}
+                      body={c.body}
+                      mark={info}
+                      active={
+                        info?.kind === "image"
+                          ? highlightId === c.id
+                          : info?.kind === "video" && videoFocus?.id === c.id
+                      }
+                      flash={flashId === c.id}
+                      onMarkClick={() => info && jumpToMark(c.id, info.kind)}
+                    />
+                  );
+                })
+              )}
+              {draft && canWriteComments && (
+                <MarkupDraftCard
+                  tone="dark"
+                  draft={draft}
+                  onText={(text) => setDraft((d) => (d ? { ...d, text } : d))}
+                  onSave={() => void saveDraft()}
+                  onCancel={() => changeDraft(null)}
+                  saving={draftSaving}
+                  error={draftError}
+                />
               )}
             </div>
-            {canWriteComments ? (
+            {draft ? null : canWriteComments ? (
             <form
               onSubmit={postComment}
               className="border-t border-white/5 p-3 space-y-2"
@@ -2852,13 +2886,31 @@ function Lightbox({
                 rows={2}
                 className="w-full bg-white/5 border border-white/15 rounded p-2 text-ui text-white placeholder:text-white/40 focus:outline-none focus:border-brand-accent transition-colors duration-motion"
               />
-              <button
-                type="submit"
-                disabled={commentPending || !newComment.trim()}
-                className="w-full text-ui-xs h-8 rounded bg-brand-accent text-brand-accent-contrast font-medium disabled:opacity-50 transition-opacity duration-motion"
-              >
-                {commentPending ? t("gallery.commentSending") : t("gallery.commentSend")}
-              </button>
+              <div className="flex gap-2">
+                {file.kind !== "video" && (file.previewUrl || file.webUrl) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      // Bereits getippten Text in den Entwurf übernehmen.
+                      startImageMarking();
+                      setDraft({ ...emptyDraft(), text: newComment });
+                      setNewComment("");
+                    }}
+                    title={t("annotation.draft.addMark")}
+                    className="shrink-0 h-8 px-3 rounded bg-white/10 text-white/85 text-ui-xs inline-flex items-center gap-1.5 hover:bg-white/20 transition-colors duration-motion"
+                  >
+                    <PencilIcon />
+                    {t("gallery.modeMark")}
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={commentPending || !newComment.trim()}
+                  className="flex-1 text-ui-xs h-8 rounded bg-brand-accent text-brand-accent-contrast font-medium disabled:opacity-50 transition-opacity duration-motion"
+                >
+                  {commentPending ? t("gallery.commentSending") : t("gallery.commentSend")}
+                </button>
+              </div>
             </form>
             ) : (
               <div className="border-t border-white/5 p-3 text-ui-xs text-white/50">

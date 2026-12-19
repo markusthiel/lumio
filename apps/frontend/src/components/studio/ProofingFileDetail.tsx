@@ -18,9 +18,14 @@
  *   - Speichern explizit via Button, nicht via Auto-Save beim
  *     Wechseln. Studio-Annotationen sind kuratierter, der User
  *     soll bewusst auf "Speichern" drücken.
+ *
+ * Markieren läuft wie in der Kundengalerie: „Markieren" → Entwurf
+ * (Zeichnung + optionaler Text) als Karte in der Kommentarleiste →
+ * „Speichern" legt EINEN Kommentar an. Kommentare mit Zeichnung haben
+ * ein Pinsel-Icon, das die Zeichnung hervorhebt.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   api,
   type Comment,
@@ -32,14 +37,21 @@ import { useShowFilenames } from "@/lib/useShowFilenames";
 import {
   AnnotationOverlay,
   AnnotationToolbar,
-  AnnotationJumpButton,
   annotationInfo,
   extractImageStrokes,
   type AnnotationStroke,
   type AnnotationTool,
   type AnnotationColor,
-  type AnnotationData,
 } from "@/components/annotation/AnnotationOverlay";
+import {
+  CommentCard,
+  MarkupDraftCard,
+  PencilIcon,
+  draftHasContent,
+  draftToCommentInput,
+  emptyDraft,
+  type MarkupDraft,
+} from "@/components/annotation/MarkupComments";
 import { AutoTagsSection } from "@/components/studio/AutoTagsSection";
 import { FileTagsSection } from "@/components/studio/FileTagsSection";
 import { VideoMarkup } from "@/components/gallery/VideoMarkup";
@@ -56,32 +68,45 @@ export function ProofingFileDetail({ galleryId, file, onClose }: Props) {
   const t = useT();
   const { showFilenames } = useShowFilenames();
   const [comments, setComments] = useState<Comment[] | null>(null);
-  const [strokes, setStrokes] = useState<AnnotationStroke[]>([]);
+  // Entwurf: Foto (t === null) oder Video (t = Sekunde). Siehe
+  // MarkupComments.tsx.
+  const [draft, setDraft] = useState<MarkupDraft | null>(null);
+  const draftRef = useRef<MarkupDraft | null>(null);
+  draftRef.current = draft;
   const [saving, setSaving] = useState(false);
-  // Kein Zeichen-Werkzeug vorausgewählt: so ist der Zoom (disabled bei
-  // aktivem Tool) beim Öffnen sofort verfügbar — konsistent mit der
-  // Kundengalerie, wo Zeichnen ebenfalls opt-in ist. Zum Annotieren
-  // wählt das Studio in der Toolbar ein Werkzeug; dann ist Zoom aus.
-  const [tool, setTool] = useState<AnnotationTool | null>(null);
+  const [draftError, setDraftError] = useState<string | null>(null);
+  const [flashId, setFlashId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!flashId) return;
+    const id = setTimeout(() => setFlashId(null), 2500);
+    return () => clearTimeout(id);
+  }, [flashId]);
+  const imageDrafting = draft !== null && draft.t === null;
+  // Werkzeug für den Zeichenmodus (Stift als Standard). Zeichnen ist
+  // opt-in über „Markieren" — bis dahin sind Zoom + Pan frei.
+  const [tool, setTool] = useState<AnnotationTool | null>("freehand");
   const [color, setColor] = useState<AnnotationColor>("red");
   const [newComment, setNewComment] = useState("");
 
   // Zoom + Pan, identisches Verhalten wie in der Customer-Lightbox.
-  // Wenn ein Zeichen-Werkzeug aktiv ist (tool !== null), wird der Zoom
-  // deaktiviert — sonst würde Maus-Drag versuchen zu pannen statt zu
-  // zeichnen. Praxis: das Studio drückt 'Esc' oder klickt das aktive
-  // Tool nochmal an um auf null zu setzen, dann ist Zoom+Pan verfügbar.
+  // Während eines Foto-Entwurfs ist der Zoom aus — sonst würde Maus-Drag
+  // pannen statt zeichnen. „Verwerfen"/„Speichern"/Esc gibt ihn frei.
   // Reset bei File-Wechsel — sonst landet das Studio nach Klick auf
   // ein anderes Foto auf einem willkürlich gezoomten neuen Bild.
-  const zoom = useImageZoom({ disabled: tool !== null });
+  const zoom = useImageZoom({ disabled: imageDrafting });
   useEffect(() => {
     zoom.reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [file.id, tool]);
+  }, [file.id, imageDrafting]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (shouldIgnoreShortcut(e)) return;
+      if (e.key === "Escape" && draftRef.current) {
+        e.preventDefault();
+        setDraft(null);
+        return;
+      }
       if (e.key === "+" || e.key === "=") {
         e.preventDefault();
         zoom.zoomIn();
@@ -125,6 +150,8 @@ export function ProofingFileDetail({ galleryId, file, onClose }: Props) {
   useEffect(() => {
     setHighlightId(null);
     setVideoFocus(null);
+    setDraft(null);
+    setDraftError(null);
   }, [file.id]);
   useEffect(() => {
     if (!highlightId) return;
@@ -140,27 +167,53 @@ export function ProofingFileDetail({ galleryId, file, onClose }: Props) {
     }
   }
 
-  async function saveAnnotation() {
-    if (strokes.length === 0 && !newComment.trim()) return;
+  function startImageMarking(initialText = "") {
+    setTool("freehand");
+    setDraftError(null);
+    setDraft({ ...emptyDraft(), text: initialText });
+  }
+  function changeDraft(d: MarkupDraft | null) {
+    setDraftError(null);
+    setDraft(d);
+  }
+  function setDraftStrokes(strokes: AnnotationStroke[]) {
+    setDraft((d) => (d ? { ...d, strokes } : d));
+  }
+
+  async function postComment(input: { body: string; annotation?: unknown }) {
+    const res = await api.studioPostComment(galleryId, file.id, input);
+    setComments((prev) => [...(prev ?? []), res.comment]);
+    setFlashId(res.comment.id);
+    if (annotationInfo(res.comment.annotation)?.kind === "image")
+      setHighlightId(res.comment.id);
+  }
+
+  async function saveDraft() {
+    const d = draftRef.current;
+    if (!d || !draftHasContent(d) || saving) return;
     setSaving(true);
+    setDraftError(null);
     try {
-      const input: { body: string; annotation?: unknown } = {
-        body: newComment.trim(),
-      };
-      if (strokes.length > 0) {
-        const annotation: AnnotationData = { version: 1, strokes };
-        input.annotation = annotation;
-      }
-      await api.studioPostComment(galleryId, file.id, input);
-      // Reload Comments + Reset
-      const res = await api.studioListComments(galleryId, file.id);
-      setComments(res.comments);
-      setStrokes([]);
+      await postComment(draftToCommentInput(d));
+      setDraft(null);
+    } catch (err) {
+      console.error("[lumio-proofing] saveDraft", err);
+      setDraftError(t("annotation.draft.saveError"));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function sendText() {
+    if (!newComment.trim() || saving) return;
+    setSaving(true);
+    setDraftError(null);
+    try {
+      await postComment({ body: newComment.trim() });
       setNewComment("");
     } catch (err) {
-      // Stillschweigender Fehler in der Konsole — Studio kriegt sonst
-      // einen toten Button, aber das ist Edge-Case
-      console.error("[lumio-proofing] saveAnnotation", err);
+      console.error("[lumio-proofing] sendText", err);
+      setDraftError(t("annotation.draft.saveError"));
     } finally {
       setSaving(false);
     }
@@ -205,17 +258,8 @@ export function ProofingFileDetail({ galleryId, file, onClose }: Props) {
                   canAnnotate
                   author="studio"
                   focus={videoFocus}
-                  onCreate={async ({ strokes: s, t: markT, body }) => {
-                    await api.studioPostComment(galleryId, file.id, {
-                      body,
-                      annotation: { version: 2, strokes: s, t: markT },
-                    });
-                    const res = await api.studioListComments(
-                      galleryId,
-                      file.id
-                    );
-                    setComments(res.comments);
-                  }}
+                  draft={draft}
+                  onDraftChange={changeDraft}
                 />
               </div>
             ) : (
@@ -260,15 +304,16 @@ export function ProofingFileDetail({ galleryId, file, onClose }: Props) {
                     position: "absolute",
                     inset: 0,
                     pointerEvents:
-                      zoom.zoomed && tool === null ? "none" : undefined,
+                      zoom.zoomed && !imageDrafting ? "none" : undefined,
                   }}
                 >
                   <AnnotationOverlay
                     existing={existingAnnotations}
-                    value={strokes}
-                    onChange={setStrokes}
-                    author="studio"
-                    tool={tool}
+                    value={imageDrafting ? draft?.strokes : undefined}
+                    onChange={imageDrafting ? setDraftStrokes : undefined}
+                    author={imageDrafting ? "studio" : null}
+                    tool={imageDrafting ? tool : null}
+                    dimExisting={imageDrafting}
                     color={color}
                     displayScale={zoom.scale}
                     highlightGroup={highlightId}
@@ -352,20 +397,48 @@ export function ProofingFileDetail({ galleryId, file, onClose }: Props) {
             </div>
           )}
 
-          {/* Toolbar unten — nur für Bilder. Zeichen-Markierungen auf
-              Videos sind (noch) nicht möglich, die Overlay-Logik ist
-              bildbasiert. */}
-          {!isVideo && (
-            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10">
-              <AnnotationToolbar
-                tool={tool}
-                setTool={setTool}
-                color={color}
-                setColor={setColor}
-                hasMine={strokes.length > 0}
-                onUndo={() => setStrokes((arr) => arr.slice(0, -1))}
-                onClear={() => setStrokes([])}
-              />
+          {/* Markieren-Steuerung oben am Bild (wie in der Kundengalerie).
+              Videos haben ihren eigenen Markieren-Button im Player. */}
+          {!isVideo && previewUrl && (
+            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2">
+              {!imageDrafting ? (
+                <button
+                  type="button"
+                  onClick={() => startImageMarking()}
+                  className="h-8 px-3 rounded-full bg-black/65 backdrop-blur text-white text-ui-xs inline-flex items-center gap-1.5 hover:bg-black/80 transition-colors duration-motion"
+                >
+                  <PencilIcon />
+                  {t("annotation.videoMarkup.annotate")}
+                </button>
+              ) : (
+                <>
+                  <AnnotationToolbar
+                    tool={tool}
+                    setTool={setTool}
+                    color={color}
+                    setColor={setColor}
+                    hasMine={(draft?.strokes.length ?? 0) > 0}
+                    onUndo={() => setDraftStrokes((draft?.strokes ?? []).slice(0, -1))}
+                    onClear={() => setDraftStrokes([])}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => changeDraft(null)}
+                    disabled={saving}
+                    className="h-8 px-3 rounded-full bg-black/65 backdrop-blur text-white/85 text-ui-xs hover:bg-black/80 transition-colors duration-motion"
+                  >
+                    {t("annotation.draft.discard")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void saveDraft()}
+                    disabled={saving || !draftHasContent(draft)}
+                    className="h-8 px-3 rounded-full bg-white text-black text-ui-xs font-medium hover:bg-white/90 disabled:opacity-40 disabled:cursor-not-allowed transition-colors duration-motion"
+                  >
+                    {saving ? t("annotation.draft.saving") : t("annotation.draft.save")}
+                  </button>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -389,101 +462,99 @@ export function ProofingFileDetail({ galleryId, file, onClose }: Props) {
               <div className="text-ui-sm text-ink-tertiary">
                 {t("annotation.studioDetail.loading")}
               </div>
-            ) : comments.length === 0 ? (
+            ) : comments.length === 0 && !draft ? (
               <div className="text-ui-sm text-ink-tertiary text-center py-8">
                 {t("annotation.studioDetail.noComments")}
               </div>
             ) : (
-              comments.map((c) => (
-                <div
-                  key={c.id}
-                  className={`rounded p-3 ${
-                    c.authorIsStudio
-                      ? "bg-accent/10 border border-accent/30"
-                      : "bg-surface-sunken border border-line-subtle"
-                  }`}
-                >
-                  <div className="flex items-center justify-between mb-1">
-                    <div className="text-ui-xs font-medium text-ink-primary">
-                      {c.authorLabel}
-                    </div>
-                    <div className="text-ui-xs text-ink-tertiary">
-                      {new Date(c.createdAt).toLocaleString(fmt.bcp47, {
-                        dateStyle: "short",
-                        timeStyle: "short",
-                      })}
-                    </div>
-                  </div>
-                  {c.body && (
-                    <div className="text-ui-sm text-ink-secondary whitespace-pre-wrap">
-                      {c.body}
-                    </div>
-                  )}
-                  {(() => {
-                    const info = annotationInfo(c.annotation);
-                    if (!info) return null;
-                    return (
-                      <div className="mt-1.5 flex items-center gap-2">
-                        <AnnotationJumpButton
-                          tone="light"
-                          label={t("annotation.jumpTo")}
-                          time={info.kind === "video" ? info.t : undefined}
-                          active={
-                            info.kind === "image"
-                              ? highlightId === c.id
-                              : videoFocus?.id === c.id
-                          }
-                          onClick={() => jumpToMark(c.id, info.kind)}
-                        />
-                        {!c.body && (
-                          <span className="text-ui-xs italic text-ink-tertiary">
-                            {t("annotation.markOnly")}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })()}
-                </div>
-              ))
+              comments.map((c) => {
+                const info = annotationInfo(c.annotation);
+                return (
+                  <CommentCard
+                    key={c.id}
+                    tone="light"
+                    author={c.authorLabel}
+                    isStudio={c.authorIsStudio}
+                    date={new Date(c.createdAt).toLocaleString(fmt.bcp47, {
+                      dateStyle: "short",
+                      timeStyle: "short",
+                    })}
+                    body={c.body}
+                    mark={info}
+                    active={
+                      info?.kind === "image"
+                        ? highlightId === c.id
+                        : info?.kind === "video" && videoFocus?.id === c.id
+                    }
+                    flash={flashId === c.id}
+                    onMarkClick={() => info && jumpToMark(c.id, info.kind)}
+                  />
+                );
+              })
+            )}
+            {draft && (
+              <MarkupDraftCard
+                tone="light"
+                draft={draft}
+                onText={(text) => setDraft((d) => (d ? { ...d, text } : d))}
+                onSave={() => void saveDraft()}
+                onCancel={() => changeDraft(null)}
+                saving={saving}
+                error={draftError}
+              />
             )}
           </div>
 
-          {/* Studio-Reply-Bereich */}
-          <div className="border-t border-line-subtle p-3 space-y-2">
-            <textarea
-              value={newComment}
-              onChange={(e) => setNewComment(e.target.value)}
-              placeholder={t("annotation.studioDetail.replyPlaceholder")}
-              rows={2}
-              maxLength={5000}
-              className="w-full px-2 py-1.5 rounded border border-line-subtle bg-surface-sunken text-ui-sm text-ink-primary focus:border-accent focus:outline-none resize-none"
-            />
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-ui-xs text-ink-tertiary">
-                {strokes.length > 0
-                  ? t(
-                      strokes.length === 1
-                        ? "annotation.studioDetail.marksReady"
-                        : "annotation.studioDetail.marksReadyPlural",
-                      { n: strokes.length }
-                    )
-                  : isVideo
-                  ? ""
-                  : t("annotation.studioDetail.drawHint")}
+          {/* Antwort-Bereich (Text). Während eines Entwurfs ausgeblendet —
+              dann schreibt man direkt in der Entwurfskarte. */}
+          {!draft && (
+            <div className="border-t border-line-subtle p-3 space-y-2">
+              <textarea
+                value={newComment}
+                onChange={(e) => setNewComment(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                    e.preventDefault();
+                    void sendText();
+                  }
+                }}
+                placeholder={t("annotation.studioDetail.replyPlaceholder")}
+                rows={2}
+                maxLength={5000}
+                className="w-full px-2 py-1.5 rounded border border-line-subtle bg-surface-sunken text-ui-sm text-ink-primary focus:border-accent focus:outline-none resize-none"
+              />
+              {draftError && (
+                <div role="alert" className="text-ui-xs text-semantic-danger">
+                  {draftError}
+                </div>
+              )}
+              <div className="flex items-center justify-end gap-2">
+                {!isVideo && previewUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      startImageMarking(newComment);
+                      setNewComment("");
+                    }}
+                    title={t("annotation.draft.addMark")}
+                    className="h-8 px-3 rounded text-ui-sm inline-flex items-center gap-1.5 text-ink-secondary hover:text-ink-primary hover:bg-surface-overlay transition-colors duration-motion"
+                  >
+                    <PencilIcon />
+                    {t("annotation.videoMarkup.annotate")}
+                  </button>
+                )}
+                <button
+                  onClick={() => void sendText()}
+                  disabled={saving || !newComment.trim()}
+                  className="h-8 px-3 rounded text-ui-sm bg-accent text-accent-contrast hover:bg-accent-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-motion"
+                >
+                  {saving
+                    ? t("annotation.studioDetail.saving")
+                    : t("annotation.studioDetail.save")}
+                </button>
               </div>
-              <button
-                onClick={saveAnnotation}
-                disabled={
-                  saving || (strokes.length === 0 && !newComment.trim())
-                }
-                className="h-8 px-3 rounded text-ui-sm bg-accent text-accent-contrast hover:bg-accent-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-motion"
-              >
-                {saving
-                  ? t("annotation.studioDetail.saving")
-                  : t("annotation.studioDetail.save")}
-              </button>
             </div>
-          </div>
+          )}
         </aside>
       </div>
     </div>

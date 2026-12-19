@@ -29,6 +29,12 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Changed
+- **Marking and commenting are now one step** (customer gallery and studio, photos and videos): "Mark" opens the comment sidebar with a draft card. Draw, optionally add text, then "Save" creates one comment with the drawing and the text. Previously, "Done" did not save anything: photo markings were only saved when switching to another photo or closing the viewer, so a second round of markings did not show up as a comment until then.
+- Comments with a drawing show a pencil button (for videos with the marked time). It highlights exactly that drawing, or jumps to the marked second. Text-only comments have no pencil. A comment that was just saved lights up briefly in the sidebar.
+- While drawing, existing markings are dimmed so the new strokes stand out. Esc discards the draft. If saving fails, the draft stays and an error is shown instead of failing silently. Text typed into the comment field carries over when you click "Mark".
+- The studio detail view now uses the same "Mark" button at the top of the photo instead of the always-visible toolbar at the bottom.
+
 ## [0.116.0] - 2026-12-19
 
 A pull is enough, no migration and no `.env` change. Update the main server **and** the worker nodes (the worker renders the preview image; it uses ffmpeg and Pillow, which are already in the worker image).

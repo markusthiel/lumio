@@ -209,6 +209,10 @@ interface Props {
    *  Kommentarleiste angesprungen). Alle anderen Strokes werden dann
    *  abgedimmt. null/undefined → alles normal. */
   highlightGroup?: string | null;
+
+  /** Beim Zeichnen: bestehende Markierungen abdimmen, damit die neuen
+   *  Striche klar erkennbar sind. */
+  dimExisting?: boolean;
 }
 
 export function AnnotationOverlay({
@@ -220,6 +224,7 @@ export function AnnotationOverlay({
   color,
   displayScale = 1,
   highlightGroup = null,
+  dimExisting = false,
 }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
 
@@ -345,9 +350,9 @@ export function AnnotationOverlay({
     setDrawing(null);
   }
 
-  const allRendered: Array<AnnotationStroke & { _idx: number }> = [
-    ...(existing ?? []).map((s, i) => ({ ...s, _idx: i })),
-    ...(value ?? []).map((s, i) => ({ ...s, _idx: 1000 + i })),
+  const allRendered: Array<AnnotationStroke & { _idx: number; _mine: boolean }> = [
+    ...(existing ?? []).map((s, i) => ({ ...s, _idx: i, _mine: false })),
+    ...(value ?? []).map((s, i) => ({ ...s, _idx: 1000 + i, _mine: true })),
   ];
 
   // Cursor-Style: crosshair während Tool aktiv, sonst default.
@@ -422,8 +427,8 @@ export function AnnotationOverlay({
         // Hervorhebung aus der Kommentarleiste: die angesprungene
         // Markierung bekommt einen pulsierenden weißen Schein, alle
         // anderen werden abgedimmt.
-        const hl = !!highlightGroup && s.group === highlightGroup;
-        const dim = !!highlightGroup && !hl;
+        const hl = !s._mine && !!highlightGroup && s.group === highlightGroup;
+        const dim = !s._mine && !hl && (!!highlightGroup || dimExisting);
         const gProps = {
           opacity: dim ? 0.2 : 1,
           className: hl ? "animate-pulse" : undefined,
@@ -711,50 +716,3 @@ function ClearIcon() {
   );
 }
 
-/** Kleiner Icon-Button in der Kommentarleiste: springt zur Markierung
- *  (Video: zum Zeitpunkt) und hebt sie im Bild hervor. */
-export function AnnotationJumpButton({
-  onClick,
-  label,
-  time,
-  active,
-  tone = "dark",
-}: {
-  onClick: () => void;
-  label: string;
-  /** Bei Video-Markierungen: Zeitpunkt, wird neben dem Icon gezeigt. */
-  time?: number;
-  active?: boolean;
-  /** dark = Kunden-Lightbox (weiß auf schwarz), light = Studio-Sidebar. */
-  tone?: "dark" | "light";
-}) {
-  const base =
-    tone === "dark"
-      ? active
-        ? "bg-white text-black"
-        : "bg-white/10 text-white/85 hover:bg-white/20"
-      : active
-      ? "bg-accent text-accent-contrast"
-      : "bg-surface-overlay text-ink-secondary hover:text-ink-primary hover:bg-surface-sunken";
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={label}
-      aria-label={label}
-      aria-pressed={active}
-      className={`inline-flex items-center gap-1 h-6 px-2 rounded-full text-ui-xs transition-colors duration-motion ${base}`}
-    >
-      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-        <circle cx="8" cy="8" r="5.5" />
-        <circle cx="8" cy="8" r="1.5" fill="currentColor" />
-        <path d="M8 0.5v2M8 13.5v2M0.5 8h2M13.5 8h2" />
-      </svg>
-      {typeof time === "number" ? (
-        <span className="font-mono">{formatMarkTime(time)}</span>
-      ) : (
-        <span>{label}</span>
-      )}
-    </button>
-  );
-}
