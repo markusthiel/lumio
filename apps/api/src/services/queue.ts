@@ -22,6 +22,12 @@ import { logger } from "../logger.js";
 
 let _redis: Redis | null = null;
 
+/** Gemeinsamer Redis-Client der Queue — auch für kurzlebige Job-
+ *  Ergebnisse (z. B. Kommentar-Vorschaubilder). */
+export function queueRedis(): Redis {
+  return redis();
+}
+
 function redis(): Redis {
   if (_redis) return _redis;
   _redis = new Redis(config.REDIS_URL, {
@@ -90,6 +96,13 @@ export type FileProcessingJob =
        *  rendern (#55). Ein Job pro Bestellung. */
       type: "render_print_item";
       orderId: string;
+    }
+  | {
+      /** Vorschaubild einer Kunden-Markierung (Standbild + Striche) für
+       *  die Kommentar-Mail. Ergebnis landet kurz in Redis, siehe
+       *  services/comment-snapshot.ts. */
+      type: "render_comment_snapshot";
+      commentId: string;
     };
 
 export interface VideoProcessingJob {

@@ -58,6 +58,14 @@ export interface MailMessage {
    *  globalen Default aus SMTP_REPLY_TO. Wenn beides fehlt, wird kein
    *  Reply-To-Header gesetzt. */
   replyTo?: string;
+  /** Optionale Anhänge. Mit `cid` gesetzt als Inline-Bild, im HTML per
+   *  <img src="cid:..."> referenziert. */
+  attachments?: Array<{
+    filename: string;
+    content: Buffer;
+    contentType: string;
+    cid?: string;
+  }>;
 }
 
 // ---------------------------------------------------------------------------
@@ -182,6 +190,7 @@ export async function sendMail(msg: MailMessage): Promise<boolean> {
       subject: msg.subject,
       text: msg.text,
       html: msg.html,
+      attachments: msg.attachments,
     });
     logger.info({ to: msg.to, subject: msg.subject }, "mail sent");
     void logMail(msg.to, msg.subject, "sent");
@@ -246,6 +255,7 @@ import {
   mailDivider,
   mailNoticeBox,
   mailQuoteBlock,
+  mailImage,
   type MailBranding,
 } from "./mail-layout.js";
 
@@ -320,6 +330,8 @@ export function tmplNewComment(opts: {
   /** Gesetzt, wenn der Kommentar eine Markierung trägt. `t` = Sekunde
    *  bei Video-Markierungen. */
   mark?: { kind: "image" } | { kind: "video"; t: number } | null;
+  /** Content-ID eines inline angehängten Vorschaubilds der Markierung. */
+  snapshotCid?: string | null;
   branding?: MailBranding;
   locale?: MailLocale;
 }): { subject: string; text: string; html: string } {
@@ -358,6 +370,9 @@ export function tmplNewComment(opts: {
         mailParagraph(intro) +
         (hasBody ? mailQuoteBlock(opts.body, opts.branding?.accentColor) : "") +
         (where ? mailParagraph(where) : "") +
+        (opts.snapshotCid
+          ? mailImage(`cid:${opts.snapshotCid}`, where ?? intro)
+          : "") +
         mailButton(
           opts.galleryUrl,
           phrase(common.openGallery, l),

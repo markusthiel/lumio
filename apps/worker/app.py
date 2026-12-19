@@ -96,6 +96,7 @@ app = Celery(
         "tasks.auto_tag",
         "tasks.process_appearance_asset",
         "tasks.render_print_item",
+        "tasks.render_comment_snapshot",
     ],
 )
 

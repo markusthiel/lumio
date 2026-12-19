@@ -316,6 +316,17 @@ export function mailBullets(items: string[]): string {
   return `<ul style="margin:0 0 16px;padding-left:20px;font-size:15px;line-height:1.6;">${lis}</ul>`;
 }
 
+/** Bild über die volle Inhaltsbreite (z. B. Inline-Anhang per cid:). */
+export function mailImage(src: string, alt: string): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:8px 0 16px;">
+  <tr>
+    <td>
+      <img src="${escapeAttr(src)}" alt="${escapeAttr(alt)}" width="520" style="display:block;width:100%;max-width:520px;height:auto;border:1px solid ${LUMIO_BORDER_COLOR};border-radius:8px;" />
+    </td>
+  </tr>
+</table>`;
+}
+
 /** Trennlinie. */
 export function mailDivider(): string {
   return `<hr style="border:none;border-top:1px solid ${LUMIO_BORDER_COLOR};margin:24px 0;" />`;

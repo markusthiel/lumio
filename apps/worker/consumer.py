@@ -216,6 +216,13 @@ def _dispatch(stream: str, payload: dict) -> None:
             "tasks.render_print_item.render_order",
             args=[payload.get("orderId")],
         )
+    elif job_type == "render_comment_snapshot":
+        # Vorschaubild einer Kunden-Markierung für die Kommentar-Mail.
+        # Die API wartet ein paar Sekunden auf das Ergebnis in Redis.
+        app.send_task(
+            "tasks.render_comment_snapshot.render",
+            args=[payload.get("commentId")],
+        )
     else:
         log.warning("consumer.unknown_job_type",
                     stream=stream, type=job_type)

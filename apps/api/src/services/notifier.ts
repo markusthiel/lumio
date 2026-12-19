@@ -28,6 +28,7 @@ import {
   tenantMailLocale,
   userMailLocale, localeTag} from "./mail-i18n.js";
 import { studioNotifyEnabled } from "./notifications.js";
+import { renderCommentSnapshot } from "./comment-snapshot.js";
 import { tenantPublicOrigin } from "./tenant.js";
 
 function studioUrl(galleryId: string): string {
@@ -116,6 +117,8 @@ export async function notifyNewComment(opts: {
   fileId?: string;
   /** Rohes annotation-JSON des Kommentars (falls vorhanden). */
   annotation?: unknown;
+  /** ID des Kommentars — nötig für das Vorschaubild der Markierung. */
+  commentId?: string;
 }): Promise<void> {
   try {
     const file = opts.fileId
@@ -133,18 +136,41 @@ export async function notifyNewComment(opts: {
     if (!gallery?.owner?.email) return;
     if (!(await studioNotifyEnabled(gallery.tenantId, "gallery_comment")))
       return;
+    const mark = commentMarkInfo(opts.annotation);
+    // Markierung → Vorschaubild vom Worker holen (wartet max. ~30 s;
+    // ohne Ergebnis geht die Mail ohne Bild raus).
+    const snapshot =
+      mark && opts.commentId
+        ? await renderCommentSnapshot(opts.commentId)
+        : null;
+    const snapshotCid = snapshot ? `mark-${opts.commentId}@lumio` : null;
     const tpl = tmplNewComment({
       galleryTitle: gallery.title,
       galleryUrl: studioUrl(gallery.id),
       authorLabel: opts.authorLabel,
       body: opts.body.slice(0, 500),
       fileName: file?.originalFilename ?? null,
-      mark: commentMarkInfo(opts.annotation),
+      mark,
+      snapshotCid,
       branding: await tenantMailBranding(gallery.tenantId),
       // Empfaenger ist das Studio selbst -> persoenliche Sprache.
       locale: normalizeLocale(gallery.owner.locale),
     });
-    await sendMail({ to: gallery.owner.email, ...tpl });
+    await sendMail({
+      to: gallery.owner.email,
+      ...tpl,
+      attachments:
+        snapshot && snapshotCid
+          ? [
+              {
+                filename: "markierung.jpg",
+                content: snapshot,
+                contentType: "image/jpeg",
+                cid: snapshotCid,
+              },
+            ]
+          : undefined,
+    });
   } catch (err) {
     logger.warn({ err }, "notifyNewComment failed");
   }
