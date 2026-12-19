@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [0.116.0] - 2026-12-19
+
+A pull is enough, no migration and no `.env` change. Update the main server **and** the worker nodes (the worker renders the preview image; it uses ffmpeg and Pillow, which are already in the worker image).
+
 ### Added
 - **Preview image in the comment mail:** when a customer saves a marking, the notification mail now shows the photo (or, for videos, the frame at the marked second) with the marking drawn on it. The worker renders the image; the mail waits up to 30 seconds for it and is sent without the image if it does not arrive in time. Nothing is stored: the image is kept in Redis for a few minutes only.
 
