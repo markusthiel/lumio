@@ -32,6 +32,9 @@ import { useShowFilenames } from "@/lib/useShowFilenames";
 import {
   AnnotationOverlay,
   AnnotationToolbar,
+  AnnotationJumpButton,
+  annotationInfo,
+  extractImageStrokes,
   type AnnotationStroke,
   type AnnotationTool,
   type AnnotationColor,
@@ -110,22 +113,32 @@ export function ProofingFileDetail({ galleryId, file, onClose }: Props) {
     };
   }, [galleryId, file.id]);
 
-  // Existierende Annotationen aus allen Comments extrahieren
-  const existingAnnotations: AnnotationStroke[] = (() => {
-    if (!comments) return [];
-    const out: AnnotationStroke[] = [];
-    for (const c of comments) {
-      const data = c.annotation as AnnotationData | null | undefined;
-      if (!data || data.version !== 1 || !Array.isArray(data.strokes)) continue;
-      const tag: "customer" | "studio" = c.authorIsStudio
-        ? "studio"
-        : "customer";
-      for (const s of data.strokes) {
-        out.push({ ...s, author: tag });
-      }
+  // Existierende Annotationen aus allen Comments extrahieren (getaggt
+  // nach Comment-ID, damit die Kommentarleiste sie hervorheben kann).
+  const existingAnnotations: AnnotationStroke[] = extractImageStrokes(comments);
+
+  // Sprung aus der Kommentarleiste (siehe GalleryView, gleiche Logik).
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+  const [videoFocus, setVideoFocus] = useState<{ id: string; n: number } | null>(
+    null
+  );
+  useEffect(() => {
+    setHighlightId(null);
+    setVideoFocus(null);
+  }, [file.id]);
+  useEffect(() => {
+    if (!highlightId) return;
+    const id = setTimeout(() => setHighlightId(null), 4000);
+    return () => clearTimeout(id);
+  }, [highlightId]);
+  function jumpToMark(commentId: string, kind: "image" | "video") {
+    if (kind === "video") {
+      setVideoFocus((f) => ({ id: commentId, n: (f?.n ?? 0) + 1 }));
+    } else {
+      zoom.reset();
+      setHighlightId(commentId);
     }
-    return out;
-  })();
+  }
 
   async function saveAnnotation() {
     if (strokes.length === 0 && !newComment.trim()) return;
@@ -191,6 +204,7 @@ export function ProofingFileDetail({ galleryId, file, onClose }: Props) {
                   comments={comments}
                   canAnnotate
                   author="studio"
+                  focus={videoFocus}
                   onCreate={async ({ strokes: s, t: markT, body }) => {
                     await api.studioPostComment(galleryId, file.id, {
                       body,
@@ -257,6 +271,7 @@ export function ProofingFileDetail({ galleryId, file, onClose }: Props) {
                     tool={tool}
                     color={color}
                     displayScale={zoom.scale}
+                    highlightGroup={highlightId}
                   />
                 </div>
               </div>
@@ -404,13 +419,30 @@ export function ProofingFileDetail({ galleryId, file, onClose }: Props) {
                       {c.body}
                     </div>
                   )}
-                  {!c.body &&
-                    !!c.annotation &&
-                    typeof c.annotation === "object" && (
-                      <div className="text-ui-xs italic text-ink-tertiary">
-                        {t("annotation.studioDetail.onlyAnnotation")}
+                  {(() => {
+                    const info = annotationInfo(c.annotation);
+                    if (!info) return null;
+                    return (
+                      <div className="mt-1.5 flex items-center gap-2">
+                        <AnnotationJumpButton
+                          tone="light"
+                          label={t("annotation.jumpTo")}
+                          time={info.kind === "video" ? info.t : undefined}
+                          active={
+                            info.kind === "image"
+                              ? highlightId === c.id
+                              : videoFocus?.id === c.id
+                          }
+                          onClick={() => jumpToMark(c.id, info.kind)}
+                        />
+                        {!c.body && (
+                          <span className="text-ui-xs italic text-ink-tertiary">
+                            {t("annotation.markOnly")}
+                          </span>
+                        )}
                       </div>
-                    )}
+                    );
+                  })()}
                 </div>
               ))
             )}

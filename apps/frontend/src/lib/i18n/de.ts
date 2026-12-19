@@ -1213,6 +1213,8 @@ export const de: LocaleDict = {
     arrow: "Pfeil",
     undo: "Letzte Markierung zurück",
     clear: "Alle eigenen Markierungen löschen",
+    jumpTo: "Markierung zeigen",
+    markOnly: "Markierung",
     color: {
       red: "Rot",
       yellow: "Gelb",

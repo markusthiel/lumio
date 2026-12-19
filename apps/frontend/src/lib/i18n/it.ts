@@ -1211,6 +1211,8 @@ export const it: LocaleDict = {
     arrow: "Freccia",
     undo: "Annulla ultimo contrassegno",
     clear: "Cancella tutti i miei contrassegni",
+    jumpTo: "Mostra segno",
+    markOnly: "Segno",
     color: {
       red: "Rosso",
       yellow: "Giallo",

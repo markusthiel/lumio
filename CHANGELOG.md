@@ -29,6 +29,16 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Added
+- **Jump to marking:** comments with a marking now show a small button in the comment sidebar (customer gallery and studio, photos and videos). It highlights that marking on the photo and dims the others; for videos it jumps to the marked second (shown on the button) and pauses there.
+- The comment notification mail now says when a comment is a marking, names the file and, for videos, the marked time. Mails for markings without a note no longer show an empty quote.
+
+### Changed
+- Video markings start with the freehand pen instead of the arrow (as photos already did).
+
+### Fixed
+- Video: when several markings sat at the same second (e.g. an arrow and later a pen stroke), only the first one was shown on the frame. All markings at that point are now visible, each with its own caption.
+
 ## [0.114.0] - 2026-12-16
 
 A pull is enough: the database migration runs automatically on start (new table for collection galleries, one new column on comments, filled in for existing comments). Update the main server and the worker nodes (ZIP and export now include collection galleries).

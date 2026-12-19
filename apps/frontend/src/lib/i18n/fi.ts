@@ -1203,6 +1203,8 @@ export const fi = {
     arrow: "Nuoli",
     undo: "Kumoa viimeisin merkintä",
     clear: "Poista kaikki merkintäni",
+    jumpTo: "Näytä merkintä",
+    markOnly: "Merkintä",
     color: {
       red: "Punainen",
       yellow: "Keltainen",

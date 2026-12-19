@@ -279,23 +279,74 @@ const newCommentPhrases = {
     it: "{author} ha lasciato un commento:",
     fi: "{author} jätti kommentin:",
   fr: "{author} a laissé un commentaire :" },
+  introMark: {
+    de: "{author} hat eine Markierung gesetzt.",
+    en: "{author} added a marking.",
+    it: "{author} ha aggiunto un segno.",
+    fi: "{author} lisäsi merkinnän.",
+    fr: "{author} a ajouté une annotation." },
+  introMarkWithText: {
+    de: "{author} hat eine Markierung mit Notiz gesetzt:",
+    en: "{author} added a marking with a note:",
+    it: "{author} ha aggiunto un segno con una nota:",
+    fi: "{author} lisäsi merkinnän ja huomautuksen:",
+    fr: "{author} a ajouté une annotation avec une note :" },
+  fileLine: {
+    de: "Datei: {file}",
+    en: "File: {file}",
+    it: "File: {file}",
+    fi: "Tiedosto: {file}",
+    fr: "Fichier : {file}" },
+  videoLine: {
+    de: "Video: {file}, bei {time}",
+    en: "Video: {file}, at {time}",
+    it: "Video: {file}, a {time}",
+    fi: "Video: {file}, kohdassa {time}",
+    fr: "Vidéo : {file}, à {time}" },
 } satisfies Record<string, Phrase>;
+
+function fmtMarkTime(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, "0")}`;
+}
 
 export function tmplNewComment(opts: {
   galleryTitle: string;
   galleryUrl: string;
   authorLabel: string;
   body: string;
+  /** Dateiname der kommentierten Datei (optional). */
+  fileName?: string | null;
+  /** Gesetzt, wenn der Kommentar eine Markierung trägt. `t` = Sekunde
+   *  bei Video-Markierungen. */
+  mark?: { kind: "image" } | { kind: "video"; t: number } | null;
   branding?: MailBranding;
   locale?: MailLocale;
 }): { subject: string; text: string; html: string } {
   const l = opts.locale ?? instanceMailLocale();
   const vars = { title: opts.galleryTitle, author: opts.authorLabel };
+  const hasBody = opts.body.trim().length > 0;
+  // Einleitung: reiner Kommentar / Markierung / Markierung + Notiz.
+  const intro = !opts.mark
+    ? phrase(newCommentPhrases.intro, l, vars)
+    : hasBody
+    ? phrase(newCommentPhrases.introMarkWithText, l, vars)
+    : phrase(newCommentPhrases.introMark, l, vars);
+  // Wo? — Dateiname, bei Video zusätzlich der Zeitpunkt.
+  const where = opts.fileName
+    ? opts.mark?.kind === "video"
+      ? phrase(newCommentPhrases.videoLine, l, {
+          file: opts.fileName,
+          time: fmtMarkTime(opts.mark.t),
+        })
+      : phrase(newCommentPhrases.fileLine, l, { file: opts.fileName })
+    : null;
   return {
     subject: phrase(newCommentPhrases.subject, l, vars),
     text:
-      `${phrase(newCommentPhrases.intro, l, vars)}\n\n` +
-      `"${opts.body}"\n\n` +
+      `${intro}\n\n` +
+      (hasBody ? `"${opts.body}"\n\n` : "") +
+      (where ? `${where}\n\n` : "") +
       `${phrase(common.viewGallery, l)}: ${opts.galleryUrl}\n\n` +
       `${phrase(common.signature, l)}`,
     html: renderMailLayout({
@@ -304,8 +355,9 @@ export function tmplNewComment(opts: {
       preheader: phrase(newCommentPhrases.preheader, l, vars),
       bodyHtml:
         mailHeading(phrase(newCommentPhrases.heading, l, vars)) +
-        mailParagraph(phrase(newCommentPhrases.intro, l, vars)) +
-        mailQuoteBlock(opts.body, opts.branding?.accentColor) +
+        mailParagraph(intro) +
+        (hasBody ? mailQuoteBlock(opts.body, opts.branding?.accentColor) : "") +
+        (where ? mailParagraph(where) : "") +
         mailButton(
           opts.galleryUrl,
           phrase(common.openGallery, l),

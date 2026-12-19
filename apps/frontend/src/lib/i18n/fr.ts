@@ -1202,6 +1202,8 @@ export const fr = {
     arrow: "Flèche",
     undo: "Annuler la dernière marque",
     clear: "Effacer toutes mes marques",
+    jumpTo: "Afficher l’annotation",
+    markOnly: "Annotation",
     color: {
       red: "Rouge",
       yellow: "Jaune",

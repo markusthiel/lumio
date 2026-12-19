@@ -33,6 +33,9 @@ import { useImageZoom } from "@/lib/useImageZoom";
 import {
   AnnotationOverlay,
   AnnotationToolbar,
+  AnnotationJumpButton,
+  annotationInfo,
+  extractImageStrokes,
   type AnnotationStroke,
   type AnnotationTool,
   type AnnotationColor,
@@ -2129,21 +2132,35 @@ function Lightbox({
   // author='studio' damit der Renderer gestrichelt zeichnet; sonst
   // 'customer'. Eigene noch nicht-persistierte strokes (myStrokes)
   // werden separat behandelt und gerendert.
-  const existingAnnotations: AnnotationStroke[] = useMemo(() => {
-    if (!comments) return [];
-    const out: AnnotationStroke[] = [];
-    for (const c of comments) {
-      const data = c.annotation as AnnotationData | null | undefined;
-      if (!data || data.version !== 1 || !Array.isArray(data.strokes)) continue;
-      const tag: "customer" | "studio" = c.authorIsStudio
-        ? "studio"
-        : "customer";
-      for (const s of data.strokes) {
-        out.push({ ...s, author: tag });
-      }
+  const existingAnnotations: AnnotationStroke[] = useMemo(
+    () => extractImageStrokes(comments),
+    [comments]
+  );
+
+  // Aus der Kommentarleiste angesprungene Markierung. Bild: Strokes
+  // dieses Comments hervorheben (4 s). Video: VideoMarkup springt via
+  // `focus` an die Sekunde.
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+  const [videoFocus, setVideoFocus] = useState<{ id: string; n: number } | null>(
+    null
+  );
+  useEffect(() => {
+    setHighlightId(null);
+    setVideoFocus(null);
+  }, [file.id]);
+  useEffect(() => {
+    if (!highlightId) return;
+    const id = setTimeout(() => setHighlightId(null), 4000);
+    return () => clearTimeout(id);
+  }, [highlightId]);
+  function jumpToMark(commentId: string, kind: "image" | "video") {
+    if (kind === "video") {
+      setVideoFocus((f) => ({ id: commentId, n: (f?.n ?? 0) + 1 }));
+    } else {
+      zoom.reset();
+      setHighlightId(commentId);
     }
-    return out;
-  }, [comments]);
+  }
 
   // Annotation-Auto-Save beim Bild-Wechsel ODER beim Schließen der
   // Lightbox. Wir merken uns die fileId per ref, damit der Cleanup
@@ -2478,6 +2495,7 @@ function Lightbox({
               comments={comments}
               canAnnotate={canWriteComments}
               author="customer"
+              focus={videoFocus}
               onCreate={async ({ strokes, t: markT, body }) => {
                 await api.postComment(slug, file.id, {
                   body,
@@ -2573,6 +2591,7 @@ function Lightbox({
                       }
                       color={annotationColor}
                       displayScale={zoom.scale}
+                      highlightGroup={highlightId}
                     />
                   </div>
                 )}
@@ -2790,7 +2809,33 @@ function Lightbox({
                         </span>
                       )}
                     </div>
-                    <div className="whitespace-pre-wrap leading-relaxed">{c.body}</div>
+                    {c.body && (
+                      <div className="whitespace-pre-wrap leading-relaxed">{c.body}</div>
+                    )}
+                    {(() => {
+                      const info = annotationInfo(c.annotation);
+                      if (!info) return null;
+                      return (
+                        <div className="mt-1 flex items-center gap-2">
+                          <AnnotationJumpButton
+                            tone="dark"
+                            label={t("annotation.jumpTo")}
+                            time={info.kind === "video" ? info.t : undefined}
+                            active={
+                              info.kind === "image"
+                                ? highlightId === c.id
+                                : videoFocus?.id === c.id
+                            }
+                            onClick={() => jumpToMark(c.id, info.kind)}
+                          />
+                          {!c.body && (
+                            <span className="text-ui-xs italic text-white/50">
+                              {t("annotation.markOnly")}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 ))
               )}

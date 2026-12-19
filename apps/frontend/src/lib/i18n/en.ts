@@ -1202,6 +1202,8 @@ export const en = {
     arrow: "Arrow",
     undo: "Undo last mark",
     clear: "Clear all my marks",
+    jumpTo: "Show marking",
+    markOnly: "Marking",
     color: {
       red: "Red",
       yellow: "Yellow",

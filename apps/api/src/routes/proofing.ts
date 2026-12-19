@@ -256,6 +256,8 @@ export async function registerProofingRoutes(app: FastifyInstance) {
         galleryId: visitor.galleryId,
         authorLabel: comment.authorLabel,
         body: comment.body,
+        fileId: file.id,
+        annotation: comment.annotation,
       });
 
       // Realtime ans Studio (WS)

@@ -38,6 +38,10 @@ export type AnnotationStroke =
       kind: "freehand";
       color: AnnotationColor;
       author?: "customer" | "studio";
+      /** Nur zur Laufzeit: ID des Comments, aus dem der Stroke stammt.
+       *  Wird nicht persistiert; dient dem Hervorheben aus der
+       *  Kommentarleiste heraus. */
+      group?: string;
       /** Punkte als [x, y]-Tupel, normalisiert auf [0..1]. Mindestens
        *  2 Punkte, sonst wird der Stroke verworfen. */
       points: Array<[number, number]>;
@@ -46,6 +50,7 @@ export type AnnotationStroke =
       kind: "arrow";
       color: AnnotationColor;
       author?: "customer" | "studio";
+      group?: string;
       from: [number, number];
       to: [number, number];
     };
@@ -102,11 +107,52 @@ export function extractVideoMarkers(
       t: data.t,
       authorIsStudio: !!c.authorIsStudio,
       body: c.body ?? "",
-      strokes: data.strokes.map((s) => ({ ...s, author })),
+      strokes: data.strokes.map((s) => ({ ...s, author, group: c.id })),
     });
   }
   out.sort((a, b) => a.t - b.t);
   return out;
+}
+
+/** Sammelt die Bild-Annotationen (version 1) aller Comments in eine
+ *  flache Stroke-Liste, getaggt nach Autor und Comment-ID (`group`). */
+export function extractImageStrokes(
+  comments:
+    | Array<{ id: string; annotation?: unknown; authorIsStudio?: boolean }>
+    | null
+    | undefined
+): AnnotationStroke[] {
+  if (!comments) return [];
+  const out: AnnotationStroke[] = [];
+  for (const c of comments) {
+    const data = c.annotation as AnnotationData | null | undefined;
+    if (!data || data.version !== 1 || !Array.isArray(data.strokes)) continue;
+    const author: "customer" | "studio" = c.authorIsStudio
+      ? "studio"
+      : "customer";
+    for (const s of data.strokes) out.push({ ...s, author, group: c.id });
+  }
+  return out;
+}
+
+/** Hat dieser Comment eine (nicht-leere) Markierung? Liefert bei Video-
+ *  Markierungen zusätzlich die Sekunde. */
+export function annotationInfo(
+  annotation: unknown
+): { kind: "image" } | { kind: "video"; t: number } | null {
+  const data = annotation as AnnotationData | null | undefined;
+  if (!data || typeof data !== "object" || !Array.isArray(data.strokes))
+    return null;
+  if (data.version === 2 && typeof data.t === "number")
+    return { kind: "video", t: data.t };
+  if (data.version === 1 && data.strokes.length > 0) return { kind: "image" };
+  return null;
+}
+
+/** m:ss für Video-Zeitpunkte. */
+export function formatMarkTime(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, "0")}`;
 }
 
 /** Hex-Farben pro Annotation-Color. Bewusst kräftig, weil sie auf
@@ -158,6 +204,11 @@ interface Props {
    *  Default 1 (kein Skalieren) hält das bisherige Verhalten an allen
    *  anderen Verwendungsstellen (Studio-Proofing-Detail) unverändert. */
   displayScale?: number;
+
+  /** Comment-ID, deren Strokes hervorgehoben werden (aus der
+   *  Kommentarleiste angesprungen). Alle anderen Strokes werden dann
+   *  abgedimmt. null/undefined → alles normal. */
+  highlightGroup?: string | null;
 }
 
 export function AnnotationOverlay({
@@ -168,6 +219,7 @@ export function AnnotationOverlay({
   tool,
   color,
   displayScale = 1,
+  highlightGroup = null,
 }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
 
@@ -367,10 +419,30 @@ export function AnnotationOverlay({
         // strokeDasharray in Pixel-Einheiten (passend zu non-scaling-stroke).
         // 8 Pixel Strich / 5 Pixel Lücke = gut sichtbares Gestrichelt.
         const dash = s.author === "studio" ? "8 5" : undefined;
+        // Hervorhebung aus der Kommentarleiste: die angesprungene
+        // Markierung bekommt einen pulsierenden weißen Schein, alle
+        // anderen werden abgedimmt.
+        const hl = !!highlightGroup && s.group === highlightGroup;
+        const dim = !!highlightGroup && !hl;
+        const gProps = {
+          opacity: dim ? 0.2 : 1,
+          className: hl ? "animate-pulse" : undefined,
+        };
         if (s.kind === "freehand") {
           const d = strokeToPath(s.points);
           return (
-            <g key={s._idx}>
+            <g key={s._idx} {...gProps}>
+              {hl && (
+                <path
+                  d={d}
+                  fill="none"
+                  stroke="rgba(255,255,255,0.9)"
+                  strokeWidth={swHalo * 2.2}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  vectorEffect="non-scaling-stroke"
+                />
+              )}
               {/* Halo für Lesbarkeit auf hellen Bildflächen */}
               <path
                 d={d}
@@ -395,7 +467,19 @@ export function AnnotationOverlay({
           );
         }
         return (
-          <g key={s._idx}>
+          <g key={s._idx} {...gProps}>
+            {hl && (
+              <line
+                x1={s.from[0]}
+                y1={s.from[1]}
+                x2={s.to[0]}
+                y2={s.to[1]}
+                stroke="rgba(255,255,255,0.9)"
+                strokeWidth={swHalo * 2.2}
+                strokeLinecap="round"
+                vectorEffect="non-scaling-stroke"
+              />
+            )}
             <line
               x1={s.from[0]}
               y1={s.from[1]}
@@ -624,5 +708,53 @@ function ClearIcon() {
     <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
       <path d="M3 3 L11 11 M11 3 L3 11" />
     </svg>
+  );
+}
+
+/** Kleiner Icon-Button in der Kommentarleiste: springt zur Markierung
+ *  (Video: zum Zeitpunkt) und hebt sie im Bild hervor. */
+export function AnnotationJumpButton({
+  onClick,
+  label,
+  time,
+  active,
+  tone = "dark",
+}: {
+  onClick: () => void;
+  label: string;
+  /** Bei Video-Markierungen: Zeitpunkt, wird neben dem Icon gezeigt. */
+  time?: number;
+  active?: boolean;
+  /** dark = Kunden-Lightbox (weiß auf schwarz), light = Studio-Sidebar. */
+  tone?: "dark" | "light";
+}) {
+  const base =
+    tone === "dark"
+      ? active
+        ? "bg-white text-black"
+        : "bg-white/10 text-white/85 hover:bg-white/20"
+      : active
+      ? "bg-accent text-accent-contrast"
+      : "bg-surface-overlay text-ink-secondary hover:text-ink-primary hover:bg-surface-sunken";
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      aria-pressed={active}
+      className={`inline-flex items-center gap-1 h-6 px-2 rounded-full text-ui-xs transition-colors duration-motion ${base}`}
+    >
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <circle cx="8" cy="8" r="5.5" />
+        <circle cx="8" cy="8" r="1.5" fill="currentColor" />
+        <path d="M8 0.5v2M8 13.5v2M0.5 8h2M13.5 8h2" />
+      </svg>
+      {typeof time === "number" ? (
+        <span className="font-mono">{formatMarkTime(time)}</span>
+      ) : (
+        <span>{label}</span>
+      )}
+    </button>
   );
 }

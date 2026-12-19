@@ -94,12 +94,36 @@ export async function tenantMailBranding(
  * Studio über einen neuen Kunden-Kommentar informieren.
  * Stille Failures — wir wollen die User-Aktion nie blockieren.
  */
+/** Liest aus dem annotation-JSON, ob/welche Markierung vorliegt.
+ *  version 1 = Bild, version 2 = Video (mit Sekunde `t`). */
+function commentMarkInfo(
+  annotation: unknown
+): { kind: "image" } | { kind: "video"; t: number } | null {
+  if (!annotation || typeof annotation !== "object") return null;
+  const a = annotation as { version?: unknown; t?: unknown; strokes?: unknown };
+  if (!Array.isArray(a.strokes)) return null;
+  if (a.version === 2 && typeof a.t === "number")
+    return { kind: "video", t: a.t };
+  if (a.strokes.length > 0) return { kind: "image" };
+  return null;
+}
+
 export async function notifyNewComment(opts: {
   galleryId: string;
   authorLabel: string;
   body: string;
+  /** Kommentierte Datei — für den Dateinamen in der Mail. */
+  fileId?: string;
+  /** Rohes annotation-JSON des Kommentars (falls vorhanden). */
+  annotation?: unknown;
 }): Promise<void> {
   try {
+    const file = opts.fileId
+      ? await prisma.file.findUnique({
+          where: { id: opts.fileId },
+          select: { originalFilename: true },
+        })
+      : null;
     const gallery = await prisma.gallery.findUnique({
       where: { id: opts.galleryId },
       include: {
@@ -114,6 +138,8 @@ export async function notifyNewComment(opts: {
       galleryUrl: studioUrl(gallery.id),
       authorLabel: opts.authorLabel,
       body: opts.body.slice(0, 500),
+      fileName: file?.originalFilename ?? null,
+      mark: commentMarkInfo(opts.annotation),
       branding: await tenantMailBranding(gallery.tenantId),
       // Empfaenger ist das Studio selbst -> persoenliche Sprache.
       locale: normalizeLocale(gallery.owner.locale),

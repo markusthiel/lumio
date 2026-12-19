@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   VideoPlayer,
   type VideoPlayerHandle,
@@ -10,6 +10,7 @@ import {
   AnnotationOverlay,
   AnnotationToolbar,
   extractVideoMarkers,
+  formatMarkTime,
   type AnnotationStroke,
   type AnnotationTool,
   type AnnotationColor,
@@ -58,6 +59,7 @@ export function VideoMarkup({
   canAnnotate,
   author,
   onCreate,
+  focus,
 }: {
   src: string;
   poster?: string | null;
@@ -72,6 +74,10 @@ export function VideoMarkup({
     t: number;
     body: string;
   }) => Promise<void>;
+  /** Aus der Kommentarleiste angesprungene Markierung. `n` ändert sich
+   *  bei jedem Klick, damit auch ein erneuter Klick auf denselben
+   *  Eintrag wieder springt. */
+  focus?: { id: string; n: number } | null;
 }) {
   const t = useT();
   const playerRef = useRef<VideoPlayerHandle | null>(null);
@@ -81,7 +87,8 @@ export function VideoMarkup({
   // Draw-State: markT != null ⇒ wir sind im Zeichen-Modus, eingefroren
   // auf dieser Sekunde.
   const [markT, setMarkT] = useState<number | null>(null);
-  const [tool, setTool] = useState<AnnotationTool | null>("arrow");
+  // Stift als Standard — der häufigste Fall ist „hier einkreisen".
+  const [tool, setTool] = useState<AnnotationTool | null>("freehand");
   const [color, setColor] = useState<AnnotationColor>("red");
   const [strokes, setStrokes] = useState<AnnotationStroke[]>([]);
   const [note, setNote] = useState("");
@@ -92,25 +99,55 @@ export function VideoMarkup({
 
   const drawing = markT !== null;
 
-  // Aktiver Marker = der zeitlich nächste innerhalb eines schmalen
-  // Fensters um die aktuelle Sekunde. So erscheint eine Markierung NUR
-  // an ihrer Zeit, nicht das ganze Video über. Beim Zeichnen aus.
-  const activeMarker = drawing
-    ? null
-    : markers.reduce<(typeof markers)[number] | null>((best, m) => {
-        if (Math.abs(m.t - current) > MARKER_WINDOW) return best;
-        if (!best) return m;
-        return Math.abs(m.t - current) < Math.abs(best.t - current)
+  // Hervorgehobene Markierung (aus Kommentarleiste oder Tick-Klick).
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+
+  // Sichtbare Marker = ALLE innerhalb eines schmalen Fensters um die
+  // aktuelle Sekunde. Früher war es nur der nächstgelegene — liegen zwei
+  // Markierungen auf derselben Sekunde (z. B. erst Pfeil, dann Stift),
+  // blieb die zweite unsichtbar. Beim Zeichnen aus.
+  const visibleMarkers = drawing
+    ? []
+    : markers.filter((m) => Math.abs(m.t - current) <= MARKER_WINDOW);
+  // Für Tick-Hervorhebung: der hervorgehobene, sonst der nächstgelegene.
+  const activeMarker =
+    visibleMarkers.find((m) => m.id === highlightId) ??
+    visibleMarkers.reduce<(typeof markers)[number] | null>(
+      (best, m) =>
+        !best || Math.abs(m.t - current) < Math.abs(best.t - current)
           ? m
-          : best;
-      }, null);
+          : best,
+      null
+    );
+
+  // Hervorhebung nach ein paar Sekunden automatisch lösen.
+  useEffect(() => {
+    if (!highlightId) return;
+    const id = setTimeout(() => setHighlightId(null), 4000);
+    return () => clearTimeout(id);
+  }, [highlightId]);
+
+  // Sprung aus der Kommentarleiste: zur Sekunde springen, pausieren,
+  // Markierung hervorheben.
+  useEffect(() => {
+    if (!focus) return;
+    const m = markers.find((x) => x.id === focus.id);
+    const p = playerRef.current;
+    if (!m || !p) return;
+    if (markT !== null) cancelMarking();
+    p.pause();
+    p.seekTo(m.t);
+    setCurrent(m.t);
+    setHighlightId(m.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus?.n]);
 
   function startMarking() {
     const p = playerRef.current;
     if (!p) return;
     p.pause();
     setMarkT(p.getCurrentTime());
-    setTool("arrow");
+    setTool("freehand");
     setStrokes([]);
     setNote("");
   }
@@ -139,10 +176,11 @@ export function VideoMarkup({
     }
   }
 
-  function onMarkerClick(_id: string) {
+  function onMarkerClick(id: string) {
     // VideoPlayer ist bereits zu m.t gesprungen; nur pausieren, damit
     // der Frame (und die Markierung) stehen bleibt.
     playerRef.current?.pause();
+    setHighlightId(id);
   }
 
   // Welches Overlay liegt über dem Frame?
@@ -157,13 +195,18 @@ export function VideoMarkup({
         color={color}
       />
     );
-  } else if (activeMarker) {
+  } else if (visibleMarkers.length > 0) {
+    const hl =
+      highlightId && visibleMarkers.some((m) => m.id === highlightId)
+        ? highlightId
+        : null;
     overlay = (
       <AnnotationOverlay
-        existing={activeMarker.strokes}
+        existing={visibleMarkers.flatMap((m) => m.strokes)}
         author={null}
         tool={null}
         color="red"
+        highlightGroup={visibleMarkers.length > 1 ? hl : null}
       />
     );
   }
@@ -265,33 +308,37 @@ export function VideoMarkup({
       {/* Caption des aktiven Markers (zeitgebunden). Sitzt UNTERHALB des
           „Markieren"-Buttons (der ebenfalls oben mittig liegt), damit sich
           beide nicht überlagern. */}
-      {activeMarker && !drawing && (
-        <div className="absolute top-14 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 bg-black/70 backdrop-blur rounded-full px-3 py-1 max-w-[90%] pointer-events-none">
-          <span
-            className="w-2 h-2 rounded-full shrink-0"
-            style={{
-              background: activeMarker.authorIsStudio
-                ? TICK_COLOR.studio
-                : TICK_COLOR.customer,
-            }}
-          />
-          <span className="text-ui-xs text-white/70 font-mono shrink-0">
-            {formatTime(activeMarker.t)}
-          </span>
-          {activeMarker.body && (
-            <span className="text-ui-xs text-white/90 truncate">
-              {activeMarker.body}
-            </span>
-          )}
+      {visibleMarkers.length > 0 && !drawing && (
+        <div className="absolute top-14 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-1 max-w-[90%] pointer-events-none">
+          {visibleMarkers.map((m) => (
+            <div
+              key={m.id}
+              className={`flex items-center gap-2 backdrop-blur rounded-full px-3 py-1 max-w-full ${
+                m.id === highlightId ? "bg-black/85 ring-1 ring-white/70" : "bg-black/70"
+              }`}
+            >
+              <span
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{
+                  background: m.authorIsStudio
+                    ? TICK_COLOR.studio
+                    : TICK_COLOR.customer,
+                }}
+              />
+              <span className="text-ui-xs text-white/70 font-mono shrink-0">
+                {formatTime(m.t)}
+              </span>
+              {m.body && (
+                <span className="text-ui-xs text-white/90 truncate">
+                  {m.body}
+                </span>
+              )}
+            </div>
+          ))}
         </div>
       )}
     </div>
   );
 }
 
-function formatTime(seconds: number): string {
-  const s = Math.max(0, Math.floor(seconds));
-  const mm = Math.floor(s / 60);
-  const ss = s % 60;
-  return `${mm}:${ss.toString().padStart(2, "0")}`;
-}
+const formatTime = formatMarkTime;
