@@ -446,6 +446,30 @@ export function SharePanel({
                         <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
                       </svg>{t("share.open")}</a>
                   </div>
+                  {/* Abgegebene Auswahl: Status + Freigabe für Änderungen. */}
+                  {a.finalizedAt && (
+                    <div className="flex items-center justify-between gap-2 rounded bg-semantic-success/10 border border-semantic-success/30 px-2 py-1.5 text-xs">
+                      <span className="text-ink-primary">
+                        {t("share.selectionSubmitted", {
+                          date: new Date(a.finalizedAt).toLocaleDateString(),
+                        })}
+                      </span>
+                      <button
+                        onClick={async () => {
+                          try {
+                            await api.reopenAccessSelection(galleryId, a.id);
+                            await load();
+                          } catch (err) {
+                            console.error(err);
+                          }
+                        }}
+                        className="text-accent hover:underline shrink-0"
+                        title={t("share.selectionReopenTitle")}
+                      >
+                        {t("share.selectionReopen")}
+                      </button>
+                    </div>
+                  )}
                   <div className="text-[10px] text-ink-tertiary flex gap-2">
                     {a.canDownload && <span>{t("share.permDownload")}</span>}
                     {a.canSelect && <span>{t("share.permSelect")}</span>}

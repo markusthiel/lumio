@@ -77,6 +77,8 @@ export interface Gallery {
   customerLabelToggleEnabled?: boolean;
   publicAccess?: boolean;
   selectionLimit: number | null;
+  /** Darf der Kunde eine abgegebene Auswahl selbst wieder öffnen? */
+  selectionReopenAllowed?: boolean;
   brandingId?: string | null;
   // Header-Customization (Studio kann das hier direkt sehen + editieren)
   heroFileId: string | null;
@@ -397,6 +399,8 @@ export interface PublicGalleryMeta {
   customerLabelMode?: CustomerLabelMode;
   customerLabelToggleEnabled?: boolean;
   selectionLimit: number | null;
+  /** false = Abgabe ist endgültig (nur das Studio kann freigeben). */
+  selectionReopenAllowed?: boolean;
   requiresPassword: boolean;
   publicAccess: boolean;
   unlocked: boolean;
@@ -591,6 +595,8 @@ export interface MySelection {
 // -----------------------------------------------------------------------------
 export interface GalleryAccess {
   id: string;
+  /** Gesetzt, wenn der Kunde seine Auswahl abgegeben hat. */
+  finalizedAt?: string | null;
   label: string;
   emails: string[];
   token: string;
@@ -2133,6 +2139,12 @@ export const api = {
       { method: "POST", body: JSON.stringify(input ?? {}) }
     ),
 
+  reopenAccessSelection: (galleryId: string, accessId: string) =>
+    request<{ ok: true }>(
+      `/galleries/${galleryId}/access/${accessId}/reopen-selection`,
+      { method: "POST" }
+    ),
+
   deleteAccess: (galleryId: string, accessId: string) =>
     request<void>(`/galleries/${galleryId}/access/${accessId}`, {
       method: "DELETE",
@@ -2442,6 +2454,11 @@ export const api = {
       /** Fehlt bei älteren APIs → als false behandeln. */
       canComment?: boolean;
     }>(`/g/${slug}/files`),
+
+  reopenSelection: (slug: string) =>
+    request<{ ok: true; finalizedAt: null }>(`/g/${slug}/selection/reopen`, {
+      method: "POST",
+    }),
 
   finalizeSelection: (slug: string) =>
     request<{ ok: true; count: number; finalizedAt: string }>(

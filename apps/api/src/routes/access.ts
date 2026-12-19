@@ -20,6 +20,7 @@ import { galleryAccessWhere } from "../lib/gallery-access.js";
 import { generateAccessToken } from "../services/ids.js";
 import { hashPassword } from "../services/auth.js";
 import { logEvent } from "../services/audit.js";
+import { publish as publishRealtime } from "../services/events.js";
 import { sendGalleryInvitation } from "../services/notifier.js";
 import {
   canSendExternalMail,
@@ -130,6 +131,7 @@ export async function registerAccessRoutes(app: FastifyInstance) {
           hasPassword: !!a.passwordHash,
           lastAccessAt: a.lastAccessAt,
           accessCount: a.accessCount,
+          finalizedAt: a.finalizedAt,
           createdAt: a.createdAt,
         })),
       };
@@ -290,6 +292,48 @@ export async function registerAccessRoutes(app: FastifyInstance) {
           passwordHash: undefined,
         },
       };
+    }
+  );
+
+  // -------------------------------------------------------------------------
+  // POST /galleries/:id/access/:accessId/reopen-selection
+  // -------------------------------------------------------------------------
+  // Studio gibt eine abgegebene Auswahl wieder frei (z. B. wenn die
+  // Galerie auf „endgültig" steht und der Kunde nachträglich etwas
+  // ändern soll). Der Kunde kann danach wieder auswählen und abgeben.
+  app.post<{ Params: { id: string; accessId: string } }>(
+    "/galleries/:id/access/:accessId/reopen-selection",
+    async (req, reply) => {
+      const s = req.requireAuth();
+      const gallery = await loadOwnedGallery(req, req.params.id);
+      if (!gallery) return reply.status(404).send({ error: "not_found" });
+      const access = await prisma.galleryAccess.findFirst({
+        where: { id: req.params.accessId, galleryId: gallery.id },
+        select: { id: true, label: true, finalizedAt: true },
+      });
+      if (!access) return reply.status(404).send({ error: "not_found" });
+      if (access.finalizedAt) {
+        await prisma.galleryAccess.update({
+          where: { id: access.id },
+          data: { finalizedAt: null },
+        });
+        await logEvent({
+          tenantId: req.tenantId!,
+          actorType: "user",
+          actorId: s.user.id,
+          action: "selection.reopen",
+          targetType: "gallery",
+          targetId: gallery.id,
+          payload: { accessId: access.id, label: access.label },
+          ipAddress: req.ip,
+        });
+        publishRealtime(gallery.id, {
+          type: "selection.reopened",
+          accessId: access.id,
+          accessLabel: access.label,
+        });
+      }
+      return { ok: true };
     }
   );
 

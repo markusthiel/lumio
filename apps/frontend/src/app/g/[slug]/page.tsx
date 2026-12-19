@@ -314,12 +314,13 @@ function PublicGalleryInner() {
           setMySelections((prev) => ({ ...prev, [fileId]: sel }))
         }
         onFinalize={async () => {
-          try {
-            const res = await api.finalizeSelection(slug);
-            setFinalizedAt(res.finalizedAt);
-          } catch (err) {
-            console.error(err);
-          }
+          // Fehler gehen an GalleryView (zeigt sie im Bestätigungsdialog).
+          const res = await api.finalizeSelection(slug);
+          setFinalizedAt(res.finalizedAt);
+        }}
+        onReopen={async () => {
+          await api.reopenSelection(slug);
+          setFinalizedAt(null);
         }}
       />
       </RefreshUrlsProvider>

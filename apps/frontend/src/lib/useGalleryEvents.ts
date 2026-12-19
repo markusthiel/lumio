@@ -56,6 +56,11 @@ export type GalleryEvent =
       count: number;
     }
   | {
+      type: "selection.reopened";
+      accessId: string;
+      accessLabel: string | null;
+    }
+  | {
       type: "file.visibility";
       fileId: string;
       publicVisibility: "visible" | "hidden" | "rejected";

@@ -29,6 +29,15 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Added
+- **Submitting a selection is now a clear, locked step.** New gallery setting "Selection can be changed after submitting" (on by default). On: the customer can reopen a submitted selection with "Change selection" and submit it again. Off: submitting is final; the customer sees a clear "Submit final selection?" warning first, and only the studio can unlock it again (share link → "Unlock").
+- Before submitting, the customer sees a confirmation with the number of images and what happens next; "Check again" closes it and filters the gallery to the selected images.
+- Studio: share links show when a selection was submitted, with an "Unlock" button. The live activity shows when a selection is reopened.
+
+### Changed
+- **Selection mode in the customer gallery:** selecting now starts with a "Select" button. Only then do empty check circles appear and clicks change the selection; a bar at the bottom shows the count and "Submit selection". Outside selection mode, only selected images show their (accent-coloured) check, as a status, so the gallery no longer looks like a file multi-select. The same applies in the single-image view (select button, colour labels and keyboard shortcuts only in selection mode).
+- A submitted selection is locked on the server too: changes are rejected until it is reopened.
+
 ## [0.117.0] - 2026-12-19
 
 A pull is enough: frontend only, no migration. Update the main server; worker nodes are not affected.

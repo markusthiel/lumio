@@ -717,7 +717,9 @@ export default function GalleryDetailPage() {
       const who = event.accessLabel ?? t("studio.liveCustomerGeneric");
       pushActivity(
         `${who}: ${t("studio.liveActionFinalized", { count: event.count })}`
-      );
+      );    } else if (event.type === "selection.reopened") {
+      const who = event.accessLabel ?? t("studio.liveCustomerGeneric");
+      pushActivity(`${who}: ${t("studio.liveActionReopened")}`);
     }
   });
 
@@ -1777,6 +1779,25 @@ export default function GalleryDetailPage() {
             value={gallery.selectionLimit}
             onChange={async (v) => {
               await api.updateGallery(gallery.id, { selectionLimit: v });
+              await load();
+            }}
+            disabled={gallery.mode === "presentation"}
+            disabledHint={
+              gallery.mode === "presentation"
+                ? t("studio.selectModeOnly")
+                : undefined
+            }
+          />
+          <SettingToggle
+            label={t("studio.selectionReopenLabel")}
+            description={
+              gallery.selectionReopenAllowed === false
+                ? t("studio.selectionReopenDescOff")
+                : t("studio.selectionReopenDescOn")
+            }
+            value={gallery.selectionReopenAllowed !== false}
+            onChange={async (v) => {
+              await api.updateGallery(gallery.id, { selectionReopenAllowed: v });
               await load();
             }}
             disabled={gallery.mode === "presentation"}

@@ -65,6 +65,13 @@ export type GalleryEvent =
       count: number;
     }
   | {
+      // Abgegebene Auswahl wieder geöffnet (Kunde über „Auswahl ändern"
+      // oder Studio über „Wieder freigeben").
+      type: "selection.reopened";
+      accessId: string;
+      accessLabel: string | null;
+    }
+  | {
       // File-Sichtbarkeit für den Customer geändert (Freigabe oder
       // Verbergung). Studio-User-Tabs aktualisieren das Badge, Customer-
       // Galerien reagieren beim nächsten Refresh.

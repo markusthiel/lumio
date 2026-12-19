@@ -190,6 +190,7 @@ const createGallerySchema = z.object({
   customerLabelToggleEnabled: z.boolean().optional(),
   publicAccess: z.boolean().optional(),
   selectionLimit: z.number().int().positive().optional(),
+  selectionReopenAllowed: z.boolean().optional(),
   expiresAt: z.string().datetime().optional(),
   // Optional: Template übernehmen. Explizit gesetzte Felder im Request
   // gewinnen über die Template-Werte.
@@ -1138,6 +1139,9 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
             ...(body.selectionLimit !== undefined
               ? { selectionLimit: body.selectionLimit }
               : {}),
+            ...(body.selectionReopenAllowed !== undefined
+              ? { selectionReopenAllowed: body.selectionReopenAllowed }
+              : {}),
             ...(body.expiresAt !== undefined
               ? {
                   expiresAt: body.expiresAt ? new Date(body.expiresAt) : null,
@@ -1945,6 +1949,7 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
         customerLabelMode: true,
         customerLabelToggleEnabled: true,
         selectionLimit: true,
+        selectionReopenAllowed: true,
         passwordHash: true,
         publicAccess: true,
         expiresAt: true,
@@ -2247,6 +2252,8 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
         customerLabelMode: gallery.customerLabelMode,
         customerLabelToggleEnabled: gallery.customerLabelToggleEnabled,
         selectionLimit: gallery.selectionLimit,
+        // Nach der Abgabe: darf der Kunde selbst wieder öffnen?
+        selectionReopenAllowed: gallery.selectionReopenAllowed,
         requiresPassword: !!gallery.passwordHash,
         publicAccess: gallery.publicAccess,
         unlocked,

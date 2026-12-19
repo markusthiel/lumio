@@ -78,10 +78,15 @@ export async function registerProofingRoutes(app: FastifyInstance) {
       // realtime-Event, damit das Studio sieht "Brautpaar hat geliked".
       const access = await prisma.galleryAccess.findFirst({
         where: { id: visitor.accessId, galleryId: visitor.galleryId },
-        select: { canSelect: true, label: true },
+        select: { canSelect: true, label: true, finalizedAt: true },
       });
       if (!access || !access.canSelect) {
         return reply.status(403).send({ error: "not_allowed" });
+      }
+      // Abgegebene Auswahl ist gesperrt. Ändern nur nach „Auswahl
+      // ändern" (POST /g/:slug/selection/reopen) oder Studio-Freigabe.
+      if (access.finalizedAt) {
+        return reply.status(409).send({ error: "selection_finalized" });
       }
 
       // File muss zur Galerie gehören
@@ -172,6 +177,13 @@ export async function registerProofingRoutes(app: FastifyInstance) {
       const visitor = await loadVisitor(req);
       if (!visitor || !visitor.accessId) {
         return reply.status(401).send({ error: "unlock_required" });
+      }
+      const lockCheck = await prisma.galleryAccess.findFirst({
+        where: { id: visitor.accessId, galleryId: visitor.galleryId },
+        select: { finalizedAt: true },
+      });
+      if (lockCheck?.finalizedAt) {
+        return reply.status(409).send({ error: "selection_finalized" });
       }
       await prisma.selection.deleteMany({
         where: {
@@ -542,6 +554,60 @@ export async function registerProofingRoutes(app: FastifyInstance) {
       }
 
       return { ok: true, count, finalizedAt: new Date() };
+    }
+  );
+
+  // -------------------------------------------------------------------------
+  // POST /g/:slug/selection/reopen — Kunde öffnet seine abgegebene
+  // Auswahl wieder („Auswahl ändern"). Nur wenn das Studio das für die
+  // Galerie erlaubt (selectionReopenAllowed). Danach muss er erneut
+  // abgeben; das Studio bekommt dann wieder eine Mail.
+  // -------------------------------------------------------------------------
+  app.post<{ Params: { slug: string } }>(
+    "/g/:slug/selection/reopen",
+    async (req, reply) => {
+      const visitor = await loadVisitor(req);
+      if (!visitor) {
+        return reply.status(401).send({ error: "unlock_required" });
+      }
+      if (!visitor.accessId) {
+        return reply.status(403).send({ error: "access_token_required" });
+      }
+      const gallery = await prisma.gallery.findUnique({
+        where: { id: visitor.galleryId },
+        select: { tenantId: true, selectionReopenAllowed: true },
+      });
+      if (!gallery?.selectionReopenAllowed) {
+        return reply.status(403).send({ error: "selection_final" });
+      }
+      const access = await prisma.galleryAccess.findFirst({
+        where: { id: visitor.accessId, galleryId: visitor.galleryId },
+        select: { id: true, label: true, canSelect: true, finalizedAt: true },
+      });
+      if (!access || !access.canSelect) {
+        return reply.status(403).send({ error: "not_allowed" });
+      }
+      if (access.finalizedAt) {
+        await prisma.galleryAccess.update({
+          where: { id: access.id },
+          data: { finalizedAt: null },
+        });
+        await logEvent({
+          tenantId: gallery.tenantId,
+          actorType: "access",
+          actorId: access.id,
+          action: "selection.reopen",
+          targetType: "gallery",
+          targetId: visitor.galleryId,
+          ipAddress: req.ip,
+        });
+        publishRealtime(visitor.galleryId, {
+          type: "selection.reopened",
+          accessId: access.id,
+          accessLabel: access.label,
+        });
+      }
+      return { ok: true, finalizedAt: null };
     }
   );
 

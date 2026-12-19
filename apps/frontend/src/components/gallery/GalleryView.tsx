@@ -50,6 +50,7 @@ import {
 import { shouldIgnoreShortcut } from "@/lib/keyboard";
 import { ERROR_MIN_AGE_MS, useRefreshUrls } from "@/lib/presignRefresh";
 import { CheckIcon } from "@/components/ui/CheckIcon";
+import { Modal, DialogActions } from "@/components/ui/Modal";
 
 interface Props {
   meta: PublicGalleryMeta;
@@ -68,7 +69,10 @@ interface Props {
    *  /g/:slug/print-shop-Page verlinkt. Default false. */
   printShopAvailable?: boolean;
   onSelectionChange: (fileId: string, sel: MySelection) => void;
+  /** Auswahl abgeben. Wirft bei Fehler (wird im Dialog angezeigt). */
   onFinalize: () => void | Promise<void>;
+  /** Abgegebene Auswahl wieder öffnen („Auswahl ändern"). */
+  onReopen: () => Promise<void>;
 }
 
 type FilterMode = "all" | "liked" | "red" | "yellow" | "green";
@@ -165,6 +169,7 @@ export function GalleryView({
   printShopAvailable = false,
   onSelectionChange,
   onFinalize,
+  onReopen,
 }: Props) {
   const t = useT();
   // Der gemeinsame Sticky-Header (Toolbar + Sections-Navi). Die Navi
@@ -219,6 +224,19 @@ export function GalleryView({
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [slideshowIdx, setSlideshowIdx] = useState<number | null>(null);
   const [finalizing, setFinalizing] = useState(false);
+  // Auswahl ist ein bewusster Modus (Button „Auswählen"): nur darin sind
+  // die leeren Haken sichtbar und Klicks ändern etwas. Abgegeben
+  // (finalizedAt) ist die Auswahl gesperrt — je nach Galerie-Einstellung
+  // kann der Kunde sie über „Auswahl ändern" wieder öffnen oder nicht.
+  const [selectMode, setSelectMode] = useState(false);
+  const [finalizeOpen, setFinalizeOpen] = useState(false);
+  const [finalizeError, setFinalizeError] = useState<string | null>(null);
+  const [reopening, setReopening] = useState(false);
+  const selectionLocked = !!finalizedAt;
+  const reopenAllowed = meta.selectionReopenAllowed !== false;
+  useEffect(() => {
+    if (finalizedAt) setSelectMode(false);
+  }, [finalizedAt]);
   // Datei-IDs mit eigenem Feedback (Kommentar/Markierung) fürs Grid-Icon.
   // Aus dem Prop geseedet (Server-Wahrheit beim Laden), lokal optimistisch
   // hochgezählt sobald der Visitor in der Lightbox etwas speichert — damit
@@ -253,6 +271,8 @@ export function GalleryView({
   // ist. Wir bündeln das als interactive-Boolean und blenden die Auswahl-UI
   // aus, wenn es nicht passt.
   const interactive = meta.mode === "collaboration" && canSelect;
+  // Darf gerade wirklich geändert werden?
+  const selectEditing = interactive && selectMode && !selectionLocked;
   // Kommentare und Annotations (= 'Markieren'-Werkzeuge) machen nur Sinn
   // in einer Collaboration-Galerie. Bei einer Presentation-Galerie
   // ('reine Anzeige') sollen weder die UI-Buttons noch die Annotation-
@@ -366,6 +386,7 @@ export function GalleryView({
 
   const toggleSelected = useCallback(
     async (fileId: string, shift: boolean) => {
+      if (!selectEditing) return;
       const anchor = selectAnchorRef.current;
       const useRange =
         shift && !!anchor && orderedFiles.some((f) => f.id === anchor.id);
@@ -420,7 +441,10 @@ export function GalleryView({
           await api.setSelection(slug, id, { ...prev, liked: target });
         } catch (err) {
           onSelectionChange(id, prev);
-          if (
+          if (err instanceof ApiError && err.code === "selection_finalized") {
+            limitHit = true;
+            setGridLimitMessage(t("gallery.selectLockedTitle"));
+          } else if (
             err instanceof ApiError &&
             err.code === "selection_limit_reached"
           ) {
@@ -444,6 +468,7 @@ export function GalleryView({
       onSelectionChange,
       slug,
       t,
+      selectEditing,
     ]
   );
 
@@ -733,24 +758,99 @@ export function GalleryView({
                 )}
               </button>
             )}
-            {interactive &&
-              stats.liked > 0 &&
-              !finalizedAt && (
-                <button
-                  onClick={async () => {
-                    setFinalizing(true);
-                    try {
-                      await onFinalize();
-                    } finally {
-                      setFinalizing(false);
-                    }
-                  }}
-                  disabled={finalizing}
-                  className="text-ui-sm px-3 h-8 rounded inline-flex items-center bg-brand-accent text-brand-accent-contrast font-medium hover:opacity-90 disabled:opacity-50 transition-opacity duration-motion"
-                >
-                  {finalizing ? t("gallery.finalizing") : t("gallery.finalize")}
-                </button>
-              )}
+            {/* Auswahl: Modus starten / abgeben / ändern (gesperrt). */}
+            {interactive && stats.total > 0 && (
+              selectionLocked ? (
+                reopenAllowed ? (
+                  <button
+                    onClick={async () => {
+                      setReopening(true);
+                      try {
+                        await onReopen();
+                        setSelectMode(true);
+                      } catch (err) {
+                        console.error(err);
+                      } finally {
+                        setReopening(false);
+                      }
+                    }}
+                    disabled={reopening}
+                    style={{
+                      borderColor: "var(--brand-border)",
+                      color: "var(--brand-fg)",
+                      backgroundColor: "var(--brand-surface)",
+                    }}
+                    className="text-ui-sm px-3 h-8 rounded inline-flex items-center gap-1.5 border disabled:opacity-50 transition-colors duration-motion"
+                    title={t("gallery.selectReopenTitle")}
+                  >
+                    <LockIcon open />
+                    <span>{t("gallery.selectReopen")}</span>
+                  </button>
+                ) : (
+                  <span
+                    className="text-ui-sm px-3 h-8 rounded inline-flex items-center gap-1.5 border opacity-70 cursor-not-allowed"
+                    style={{ borderColor: "var(--brand-border)", color: "var(--brand-fg)" }}
+                    title={t("gallery.selectLockedTitle")}
+                  >
+                    <LockIcon />
+                    <span>{t("gallery.selectLocked")}</span>
+                  </span>
+                )
+              ) : selectMode ? (
+                <>
+                  <button
+                    onClick={() => setSelectMode(false)}
+                    style={{
+                      borderColor: "var(--brand-border)",
+                      color: "var(--brand-fg)",
+                      backgroundColor: "var(--brand-surface-hover)",
+                    }}
+                    className="text-ui-sm px-3 h-8 rounded inline-flex items-center gap-1.5 border transition-colors duration-motion"
+                    aria-pressed
+                  >
+                    <CheckIcon className="w-4 h-4" />
+                    <span>{t("gallery.selectModeExit")}</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setFinalizeError(null);
+                      setFinalizeOpen(true);
+                    }}
+                    disabled={stats.liked === 0}
+                    className="text-ui-sm px-3 h-8 rounded inline-flex items-center gap-1.5 bg-brand-accent text-brand-accent-contrast font-medium hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity duration-motion"
+                  >
+                    {t("gallery.finalizeCount", { n: stats.liked })}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    onClick={() => setSelectMode(true)}
+                    style={{
+                      borderColor: "rgb(var(--brand-accent))",
+                      color: "var(--brand-fg)",
+                      backgroundColor: "var(--brand-surface)",
+                    }}
+                    className="text-ui-sm px-3 h-8 rounded inline-flex items-center gap-1.5 border transition-colors duration-motion"
+                    title={t("gallery.selectModeEnterTitle")}
+                  >
+                    <CheckIcon className="w-4 h-4" />
+                    <span>{t("gallery.selectModeEnter")}</span>
+                  </button>
+                  {stats.liked > 0 && (
+                    <button
+                      onClick={() => {
+                        setFinalizeError(null);
+                        setFinalizeOpen(true);
+                      }}
+                      className="text-ui-sm px-3 h-8 rounded inline-flex items-center bg-brand-accent text-brand-accent-contrast font-medium hover:opacity-90 transition-opacity duration-motion"
+                    >
+                      {t("gallery.finalizeCount", { n: stats.liked })}
+                    </button>
+                  )}
+                </>
+              )
+            )}
             {meta.downloadEnabled && stats.total > 0 && (
               <DownloadMenu label={t("gallery.downloadMenu")}>
                 {meta.downloadOriginalsEnabled && (
@@ -899,6 +999,7 @@ export function GalleryView({
                         pickedIds={picks.picked}
                         onTogglePick={togglePicked}
                         selectable={interactive}
+                        selectEditing={selectEditing}
                         onToggleSelect={toggleSelected}
                       />
         ) : (
@@ -938,6 +1039,7 @@ export function GalleryView({
                         pickedIds={picks.picked}
                         onTogglePick={togglePicked}
                         selectable={interactive}
+                        selectEditing={selectEditing}
                         onToggleSelect={toggleSelected}
                       />
                     </div>
@@ -965,6 +1067,7 @@ export function GalleryView({
                         pickedIds={picks.picked}
                         onTogglePick={togglePicked}
                         selectable={interactive}
+                        selectEditing={selectEditing}
                         onToggleSelect={toggleSelected}
                       />
                       </div>
@@ -988,6 +1091,7 @@ export function GalleryView({
           slug={slug}
           meta={meta}
           interactive={interactive}
+          selectEditing={selectEditing}
           canComment={canComment}
           mySelections={mySelections}
           onClose={() => setLightboxIdx(null)}
@@ -1026,6 +1130,98 @@ export function GalleryView({
         >
           {gridLimitMessage}
         </div>
+      )}
+
+      {/* Auswahlmodus-Leiste: sagt, dass man gerade auswählt, wie viele
+          es sind und wie man abgibt. Ausgeblendet, solange die
+          Download-Merkliste ihre eigene Leiste zeigt. */}
+      {selectEditing && lightboxIdx === null && !gridLimitMessage && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 max-w-[94vw] flex items-center gap-3 pl-4 pr-2 py-2 rounded-full bg-black/85 text-white text-ui-sm shadow-lg backdrop-blur">
+          <span className="font-medium whitespace-nowrap">
+            {meta.selectionLimit !== null
+              ? t("gallery.likedOutOf", { liked: stats.liked, limit: meta.selectionLimit })
+              : `${stats.liked} ${t("gallery.liked")}`}
+          </span>
+          <span className="hidden sm:inline text-white/60 truncate">
+            {t("gallery.selectModeHint")}
+          </span>
+          <button
+            onClick={() => {
+              setFinalizeError(null);
+              setFinalizeOpen(true);
+            }}
+            disabled={stats.liked === 0}
+            className="shrink-0 h-8 px-3 rounded-full bg-brand-accent text-brand-accent-contrast font-medium text-ui-xs disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            {t("gallery.finalizeShort")}
+          </button>
+        </div>
+      )}
+
+      {/* Bestätigung vor der Abgabe. Bei „endgültig" deutlich, dass es
+          danach keine Änderung mehr gibt — damit sich später niemand
+          über die falschen Bilder wundert. */}
+      {finalizeOpen && (
+        <Modal
+          onClose={() => !finalizing && setFinalizeOpen(false)}
+          labelledBy="finalize-title"
+        >
+          <h2 id="finalize-title" className="text-ui-lg font-medium text-ink-primary mb-3">
+            {reopenAllowed ? t("gallery.finalizeConfirmTitle") : t("gallery.finalizeConfirmTitleFinal")}
+          </h2>
+          <p className="text-ui-sm text-ink-secondary mb-2">
+            {t(stats.liked === 1 ? "gallery.finalizeConfirmCount1" : "gallery.finalizeConfirmCountN", { n: stats.liked })}
+          </p>
+          <p
+            className={`text-ui-sm ${reopenAllowed ? "text-ink-secondary" : "text-ink-primary font-medium"}`}
+          >
+            {reopenAllowed ? t("gallery.finalizeConfirmReopen") : t("gallery.finalizeConfirmFinal")}
+          </p>
+          {finalizeError && (
+            <p role="alert" className="mt-3 text-ui-sm text-semantic-danger">
+              {finalizeError}
+            </p>
+          )}
+          <DialogActions>
+            <button
+              type="button"
+              onClick={() => {
+                // „Noch einmal prüfen": Dialog zu, nur die Auswahl zeigen.
+                setFinalizeOpen(false);
+                setFilter("liked");
+              }}
+              disabled={finalizing}
+              className="h-9 px-4 rounded text-ui-sm text-ink-secondary hover:bg-surface-overlay transition-colors duration-motion"
+            >
+              {t("gallery.finalizeConfirmReview")}
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                setFinalizing(true);
+                setFinalizeError(null);
+                try {
+                  await onFinalize();
+                  setFinalizeOpen(false);
+                  setSelectMode(false);
+                } catch (err) {
+                  console.error(err);
+                  setFinalizeError(t("gallery.finalizeError"));
+                } finally {
+                  setFinalizing(false);
+                }
+              }}
+              disabled={finalizing}
+              className="h-9 px-4 rounded text-ui-sm font-medium bg-accent text-accent-contrast hover:bg-accent-hover disabled:opacity-50 transition-colors duration-motion"
+            >
+              {finalizing
+                ? t("gallery.finalizing")
+                : reopenAllowed
+                ? t("gallery.finalizeConfirmSubmit")
+                : t("gallery.finalizeConfirmSubmitFinal")}
+            </button>
+          </DialogActions>
+        </Modal>
       )}
 
       {/* Leiste der Download-Merkliste. Erscheint schon beim Einschalten
@@ -1372,6 +1568,7 @@ function FilesGrid({
   pickedIds,
   onTogglePick,
   selectable,
+  selectEditing,
   onToggleSelect,
 }: {
   files: PublicFile[];
@@ -1382,8 +1579,11 @@ function FilesGrid({
   pickMode: boolean;
   pickedIds: Set<string>;
   onTogglePick: (fileId: string, shift: boolean) => void;
-  /** Auswahl-Haken (Server-Auswahl) auf jeder Kachel zeigen. */
+  /** Kollaborations-Galerie mit Auswahlrecht: ausgewählte Bilder zeigen
+   *  ihren (roten) Haken. */
   selectable: boolean;
+  /** Auswahlmodus aktiv: auch leere Haken zeigen, Klick ändert. */
+  selectEditing: boolean;
   onToggleSelect: (fileId: string, shift: boolean) => void;
 }) {
   if (mode === "justified") {
@@ -1402,6 +1602,7 @@ function FilesGrid({
             isPicked={pickedIds.has(f.id)}
             onTogglePick={(shift) => onTogglePick(f.id, shift)}
             selectable={selectable}
+            selectEditing={selectEditing}
             onToggleSelect={(shift) => onToggleSelect(f.id, shift)}
           />
         ))}
@@ -1429,6 +1630,7 @@ function FilesGrid({
           isPicked={pickedIds.has(f.id)}
           onTogglePick={(shift) => onTogglePick(f.id, shift)}
           selectable={selectable}
+          selectEditing={selectEditing}
           onToggleSelect={(shift) => onToggleSelect(f.id, shift)}
         />
       ))}
@@ -1559,6 +1761,7 @@ function GalleryTile({
   isPicked,
   onTogglePick,
   selectable = false,
+  selectEditing = false,
   onToggleSelect,
   commented = false,
 }: {
@@ -1575,6 +1778,9 @@ function GalleryTile({
    *  Auswahlrecht). Klick auf den Haken wählt aus, Klick aufs Bild
    *  öffnet die Einzelansicht. */
   selectable?: boolean;
+  /** Auswahlmodus: leere Haken zeigen und Klicks annehmen. Außerhalb
+   *  zeigen nur ausgewählte Bilder ihren Haken (als reiner Status). */
+  selectEditing?: boolean;
   onToggleSelect?: (shift: boolean) => void;
   /** Wenn true: dezentes Sprechblasen-Icon (Visitor hat hier Feedback). */
   commented?: boolean;
@@ -1826,10 +2032,11 @@ function GalleryTile({
         )}
       </button>
 
-      {/* Auswahl-Haken (#93, #97): immer sichtbar, eigener Button neben
-          dem Bild-Button (kein Button im Button). Oben rechts — oben
-          links sitzt der Farbpunkt. */}
-      {selectable && onToggleSelect && (
+      {/* Auswahl-Haken (#93, #97). Außerhalb des Auswahlmodus nur bei
+          ausgewählten Bildern als Status (nicht klickbar) — so wirkt die
+          Galerie nicht wie eine Datei-Mehrfachauswahl. Im Auswahlmodus
+          auf jeder Kachel, als eigener Button neben dem Bild-Button. */}
+      {selectable && onToggleSelect && selectEditing && (
         <button
           type="button"
           onClick={(e) => {
@@ -1848,6 +2055,15 @@ function GalleryTile({
         >
           <CheckCircle checked={selected} />
         </button>
+      )}
+      {selected && !selectEditing && (
+        <span
+          className="absolute top-1 right-1 p-1.5 pointer-events-none"
+          aria-label={t("gallery.selected")}
+          role="img"
+        >
+          <CheckCircle checked />
+        </span>
       )}
     </div>
   );
@@ -1941,6 +2157,7 @@ function Lightbox({
   slug,
   meta,
   interactive,
+  selectEditing,
   canComment,
   mySelections,
   onClose,
@@ -1953,6 +2170,8 @@ function Lightbox({
   slug: string;
   meta: PublicGalleryMeta;
   interactive: boolean;
+  /** Auswahlmodus aktiv und nicht abgegeben: Auswählen/Farben möglich. */
+  selectEditing: boolean;
   /** Schreibrecht für Kommentare/Markierungen (persönlicher Link). */
   canComment: boolean;
   mySelections: Record<string, MySelection>;
@@ -2098,12 +2317,12 @@ function Lightbox({
       else if (e.key === "ArrowLeft" && index > 0) onNavigate(index - 1);
       else if (e.key === "ArrowRight" && index < files.length - 1)
         onNavigate(index + 1);
-      else if (e.key === " " && interactive) {
+      else if (e.key === " " && selectEditing) {
         e.preventDefault();
         void toggleLike();
       } else if (
         ["1", "2", "3"].includes(e.key) &&
-        interactive
+        selectEditing
       ) {
         const color =
           e.key === "1" ? "red" : e.key === "2" ? "yellow" : "green";
@@ -2113,7 +2332,7 @@ function Lightbox({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [index, files, onClose, onNavigate, sel.liked, sel.color, interactive]);
+  }, [index, files, onClose, onNavigate, sel.liked, sel.color, selectEditing]);
 
   // Keyboard-Hints nach 5s ausblenden, damit sie nicht stören
   useEffect(() => {
@@ -2405,7 +2624,7 @@ function Lightbox({
           {/* Auswählen oben in der Kopfzeile wie im Studio (#97): die
               wichtigste Aktion des Kunden, fest an einer Stelle, und
               getrennt von den Farbmarkierungen unten am Bild. */}
-          {interactive && (
+          {selectEditing && (
             <button
               type="button"
               onClick={() => void toggleLike()}
@@ -2432,6 +2651,19 @@ function Lightbox({
                 {sel.liked ? t("gallery.selected") : t("gallery.like")}
               </span>
             </button>
+          )}
+          {/* Außerhalb des Auswahlmodus: nur Status, nicht klickbar. */}
+          {interactive && !selectEditing && sel.liked && (
+            <span
+              className="h-8 px-2.5 sm:px-3 mr-1 rounded-full inline-flex items-center gap-1.5 text-ui-xs font-medium"
+              style={{
+                backgroundColor: "rgb(var(--brand-accent))",
+                color: "rgb(var(--brand-accent-contrast))",
+              }}
+            >
+              <CheckIcon className="w-4 h-4" />
+              <span className="hidden sm:inline">{t("gallery.selected")}</span>
+            </span>
           )}
           {commentsActive && (
             <button
@@ -2739,7 +2971,7 @@ function Lightbox({
               die Stiftfarben-Leiste, und zwei gleich aussehende
               Rot/Gelb/Grün-Leisten mit verschiedener Bedeutung
               verwirrten (#97). */}
-          {interactive && bottomMode !== "mark" && (
+          {selectEditing && bottomMode !== "mark" && (
             <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10">
               <ColorRatingPill selColor={sel.color} onSetColor={setColor} t={t} />
             </div>
@@ -2801,7 +3033,7 @@ function Lightbox({
           {/* Keyboard-Hint-Overlay — verschwindet nach 5s. Sitzt
               höher weil die schwebende Werkzeug-Toolbar immer da
               ist (Selection ODER Markieren). */}
-          {showHints && interactive && (
+          {showHints && selectEditing && (
             <div
               className="absolute bottom-16 left-1/2 -translate-x-1/2 px-3 py-1.5 bg-black/60 backdrop-blur-sm rounded-full text-ui-xs text-white/70 flex items-center gap-3 pointer-events-none animate-fade-in z-10"
               style={{ transition: "opacity 600ms ease-out" }}
@@ -3033,4 +3265,14 @@ function PencilIcon() {
  *  responses without the field mean yes, as before. */
 function offersWeb(meta: { downloadWebEnabled?: boolean }): boolean {
   return meta.downloadWebEnabled !== false;
+}
+
+/** Schloss für den Sperr-/Entsperr-Zustand der Auswahl. */
+function LockIcon({ open = false }: { open?: boolean }) {
+  return (
+    <svg viewBox="0 0 16 16" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="7" width="10" height="7" rx="1.5" />
+      {open ? <path d="M5.5 7V5a2.5 2.5 0 0 1 4.8-1" /> : <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />}
+    </svg>
+  );
 }

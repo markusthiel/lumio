@@ -498,6 +498,11 @@ model Gallery {
   // hervorholen. Ohne Wirkung wenn customerLabelMode = "hidden".
   customerLabelToggleEnabled Boolean @default(true)
   selectionLimit  Int?     // max Anzahl Auswahl für Kunde
+  // Darf der Kunde seine abgegebene Auswahl selbst wieder öffnen
+  // („Auswahl ändern")? false = Abgabe ist endgültig, nur das Studio
+  // kann sie wieder freigeben. Abgegeben (finalizedAt gesetzt) ist die
+  // Auswahl in beiden Fällen gesperrt.
+  selectionReopenAllowed Boolean @default(true)
   emailRequired   Boolean  @default(false) // Kunde muss E-Mail eingeben
   // Zugriffsmodus:
   //   true  = öffentlich: jeder mit dem Galerie-Link (Slug) kommt rein,
