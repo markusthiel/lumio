@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [0.118.0] - 2026-12-19
+
+A pull is enough: the database migration runs automatically on start (one new gallery setting, on by default, so existing galleries keep allowing changes after submitting). Update the main server; worker nodes are not affected.
+
 ### Added
 - **Submitting a selection is now a clear, locked step.** New gallery setting "Selection can be changed after submitting" (on by default). On: the customer can reopen a submitted selection with "Change selection" and submit it again. Off: submitting is final; the customer sees a clear "Submit final selection?" warning first, and only the studio can unlock it again (share link → "Unlock").
 - Before submitting, the customer sees a confirmation with the number of images and what happens next; "Check again" closes it and filters the gallery to the selected images.
