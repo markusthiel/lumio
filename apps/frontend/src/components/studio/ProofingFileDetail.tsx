@@ -241,10 +241,10 @@ export function ProofingFileDetail({ galleryId, file, onClose }: Props) {
         <div className="w-20" /> {/* Spacer für Symmetrie */}
       </div>
 
-      {/* Main */}
-      <div className="flex-1 flex overflow-hidden">
+      {/* Main. Schmale Bildschirme: Leiste UNTER dem Bild, sonst daneben. */}
+      <div className="flex-1 flex flex-col md:flex-row overflow-hidden min-h-0">
         {/* Bild + Annotation-Overlay */}
-        <div className="flex-1 flex items-center justify-center relative bg-black/95 overflow-hidden">
+        <div className="flex-1 min-w-0 min-h-0 flex items-center justify-center relative bg-black/95 overflow-hidden">
           {isVideo ? (
             file.videoUrl ? (
               <div className="relative z-0 w-full h-full flex items-center justify-center p-4">
@@ -284,14 +284,14 @@ export function ProofingFileDetail({ galleryId, file, onClose }: Props) {
               className="absolute inset-0 overflow-hidden flex items-center justify-center z-0"
             >
               <div
-                className="relative inline-block max-h-[calc(100vh-180px)]"
+                className="relative inline-block max-h-[calc(50dvh-110px)] md:max-h-[calc(100vh-180px)]"
                 style={{ lineHeight: 0, ...zoom.style }}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={previewUrl}
                   alt={showFilenames ? file.originalFilename : ""}
-                  className="max-h-[calc(100vh-180px)] max-w-full object-contain block"
+                  className="max-h-[calc(50dvh-110px)] md:max-h-[calc(100vh-180px)] max-w-full object-contain block"
                   draggable={false}
                 />
                 {/* Bei zoom>1 ohne aktives Zeichen-Tool: pointer-events
@@ -444,7 +444,7 @@ export function ProofingFileDetail({ galleryId, file, onClose }: Props) {
         </div>
 
         {/* Sidebar: Tags + Auto-Tags + Comments + Studio-Reply-Form */}
-        <aside className="w-96 border-l border-line-subtle bg-surface-raised flex flex-col">
+        <aside className="shrink-0 w-full h-[50dvh] border-t md:h-auto md:w-96 md:border-t-0 md:border-l border-line-subtle bg-surface-raised flex flex-col overflow-y-auto md:overflow-hidden">
           {/* File-Tags — manuelles Tagging via TagPicker. Reload-Trigger
               setzt nicht das ganze File-Detail neu — wir wollen den
               State erhalten. */}

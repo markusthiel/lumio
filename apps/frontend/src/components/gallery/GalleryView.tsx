@@ -2260,6 +2260,12 @@ function Lightbox({
   // „mark" = Foto-Zeichenmodus aktiv (Zoom aus, Overlay interaktiv).
   const bottomMode: "pick" | "mark" =
     draft && draft.t === null ? "mark" : "pick";
+  // Maximalhöhe des Bilds: auf dem Handy teilt es sich die Höhe mit der
+  // Kommentarleiste darunter (45dvh), am Desktop nicht.
+  const sidebarOpen = (showComments || draft !== null) && commentsActive;
+  const mediaMaxH = sidebarOpen
+    ? "max-h-[calc(55dvh-110px)] sm:max-h-[calc(100vh-160px)]"
+    : "max-h-[calc(100dvh-160px)] sm:max-h-[calc(100vh-160px)]";
 
   function startImageMarking() {
     setAnnotationTool("freehand");
@@ -2730,9 +2736,12 @@ function Lightbox({
         </div>
       </div>
 
-      {/* Main */}
-      <div className="flex-1 flex overflow-hidden">
-        <div className="flex-1 flex items-center justify-center relative">
+      {/* Main. Handy: Kommentare UNTER Bild/Video (flex-col), Desktop:
+          rechts daneben. min-w-0/min-h-0, damit der Medienbereich
+          schrumpfen darf — sonst schob ein breites Video die Leiste aus
+          dem sichtbaren Bereich. */}
+      <div className="flex-1 flex flex-col sm:flex-row overflow-hidden min-h-0">
+        <div className="flex-1 min-w-0 min-h-0 flex items-center justify-center relative">
           <button
             disabled={index === 0}
             onClick={() => onNavigate(index - 1)}
@@ -2786,7 +2795,7 @@ function Lightbox({
               // Cursor & touchAction kommen aus zoom.containerProps.style
             >
               <div
-                className="relative inline-block max-h-[calc(100vh-160px)]"
+                className={`relative inline-block ${mediaMaxH}`}
                 style={{ lineHeight: 0, ...zoom.style }}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -2800,7 +2809,7 @@ function Lightbox({
                       : file.webUrl ?? file.previewUrl ?? ""
                   }
                   alt={labelAlt}
-                  className="max-h-[calc(100vh-160px)] max-w-full object-contain animate-fade-in block"
+                  className={`${mediaMaxH} max-w-full object-contain animate-fade-in block`}
                   draggable={false}
                   onError={() => void refreshUrls(ERROR_MIN_AGE_MS)}
                   key={`${file.id}-${pdfPage}`}
@@ -3060,9 +3069,23 @@ function Lightbox({
 
         {/* Sidebar (Kommentare) */}
         {(showComments || draft !== null) && commentsActive && (
-          <aside className="w-80 border-l border-white/5 flex flex-col bg-black/50 backdrop-blur-sm text-white">
-            <div className="px-4 py-3 border-b border-white/5 text-ui-sm font-medium text-white/90">
-              {t("gallery.comments")}
+          <aside className="shrink-0 w-full h-[45dvh] border-t sm:h-auto sm:w-80 sm:border-t-0 sm:border-l border-white/10 flex flex-col bg-black/90 sm:bg-black/50 backdrop-blur-sm text-white">
+            <div className="px-4 py-3 border-b border-white/5 text-ui-sm font-medium text-white/90 flex items-center justify-between">
+              <span>{t("gallery.comments")}</span>
+              {/* Schließen — vor allem fürs Handy, wo die Leiste die
+                  halbe Höhe belegt. Während eines Entwurfs bleibt sie
+                  offen (Speichern/Verwerfen passiert in der Karte). */}
+              {draft === null && (
+                <button
+                  type="button"
+                  onClick={() => setShowComments(false)}
+                  aria-label={t("gallery.commentsClose")}
+                  title={t("gallery.commentsClose")}
+                  className="w-7 h-7 -mr-1 rounded-full inline-flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10 transition-colors duration-motion"
+                >
+                  ✕
+                </button>
+              )}
             </div>
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
               {comments === null ? (

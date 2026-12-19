@@ -962,6 +962,7 @@ export const it: LocaleDict = {
     tenantDefault: "Predefinito dello studio",
     commentsLoading: "Caricamento…",
     commentsEmpty: "Ancora nessun commento.",
+    commentsClose: "Chiudi commenti",
     commentPlaceholder: "Scrivi un commento…",
     commentReadOnlyHint: "Per commentare serve un link personale del fotografo",
     commentSend: "Invia",

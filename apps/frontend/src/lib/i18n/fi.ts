@@ -962,6 +962,7 @@ export const fi = {
     tenantDefault: "Studion oletus",
     commentsLoading: "Ladataan…",
     commentsEmpty: "Ei vielä kommentteja.",
+    commentsClose: "Sulje kommentit",
     commentPlaceholder: "Kirjoita kommentti…",
     commentReadOnlyHint: "Kommentointi vaatii valokuvaajalta saadun henkilökohtaisen linkin",
     commentSend: "Lähetä",

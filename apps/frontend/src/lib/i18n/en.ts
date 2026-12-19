@@ -962,6 +962,7 @@ export const en = {
     tenantDefault: "Studio default",
     commentsLoading: "Loading…",
     commentsEmpty: "No comments yet.",
+    commentsClose: "Close comments",
     commentPlaceholder: "Write a comment…",
     commentReadOnlyHint: "Commenting requires a personal link from the photographer",
     commentSend: "Send",

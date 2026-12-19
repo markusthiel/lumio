@@ -29,6 +29,9 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Fixed
+- Phones and narrow screens: the comment sidebar in the single-image view was pushed off screen (most visibly next to videos), so the "Comments" button seemed to do nothing. On small screens comments now appear below the photo or video, with a close button; on larger screens nothing changes. The studio detail view gets the same layout on narrow screens.
+
 ## [0.118.0] - 2026-12-19
 
 A pull is enough: the database migration runs automatically on start (one new gallery setting, on by default, so existing galleries keep allowing changes after submitting). Update the main server; worker nodes are not affected.

@@ -963,6 +963,7 @@ export const de: LocaleDict = {
     tenantDefault: "Studio-Default",
     commentsLoading: "Lädt…",
     commentsEmpty: "Noch keine Kommentare.",
+    commentsClose: "Kommentare schließen",
     commentPlaceholder: "Kommentar schreiben…",
     commentReadOnlyHint: "Kommentieren ist nur über einen persönlichen Link möglich",
     commentSend: "Senden",
