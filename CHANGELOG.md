@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [0.115.0] - 2026-12-19
+
+A pull is enough: frontend and API only, no migration. Update the main server; worker nodes are not affected.
+
 ### Added
 - **Jump to marking:** comments with a marking now show a small button in the comment sidebar (customer gallery and studio, photos and videos). It highlights that marking on the photo and dims the others; for videos it jumps to the marked second (shown on the button) and pauses there.
 - The comment notification mail now says when a comment is a marking, names the file and, for videos, the marked time. Mails for markings without a note no longer show an empty quote.
