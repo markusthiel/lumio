@@ -34,6 +34,7 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 - Development: the frontend has unit tests now (`npm test` in `apps/frontend`, vitest), the Forgejo CI runs all worker unit tests instead of two hand-picked files, and pull requests on GitHub run the API, frontend and worker unit tests. No effect on self-hosted installations. (#109, #111, #112, thanks to NilsR0711)
 - Development: test coverage can be measured for the API (`npm run test:coverage`) and the worker (`pytest --cov`); the Forgejo CI prints the API coverage summary. No effect on self-hosted installations. (#116, thanks to NilsR0711)
 - Development: the worker's end-to-end integration test runs again (its test database schema and expected renditions were out of date). No effect on self-hosted installations. (#118, thanks to NilsR0711)
+- Worker code cleanup: all lint findings fixed (import order, type hints, deprecated `log.warn` and `datetime.utcnow()`), and the lint check now blocks CI with a pinned ruff version. No intended behaviour change. (#120, thanks to NilsR0711)
 
 ## [0.118.2] - 2026-12-21
 
