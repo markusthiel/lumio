@@ -34,6 +34,22 @@ export interface ResolvedBranding {
   customCss: string | null;
 }
 
+/**
+ * Whether brandingId, if set, names a branding profile of this tenant.
+ * Routes that store a brandingId call this before writing it.
+ */
+export async function isTenantBranding(
+  tenantId: string,
+  brandingId: string | null | undefined
+): Promise<boolean> {
+  if (!brandingId) return true;
+  const b = await prisma.branding.findFirst({
+    where: { id: brandingId, tenantId },
+    select: { id: true },
+  });
+  return !!b;
+}
+
 const ASSET_TTL_SECONDS = 24 * 3600;
 
 async function maybePresign(value: string | null): Promise<string | null> {
@@ -53,9 +69,12 @@ export async function resolveGalleryBranding(opts: {
 }): Promise<ResolvedBranding | null> {
   let branding = null;
 
+  // Both lookups are scoped to the gallery's tenant: a stored id that names
+  // another tenant's branding (rows written before the routes checked it)
+  // counts as no branding at all.
   if (opts.galleryBrandingId) {
-    branding = await prisma.branding.findUnique({
-      where: { id: opts.galleryBrandingId },
+    branding = await prisma.branding.findFirst({
+      where: { id: opts.galleryBrandingId, tenantId: opts.tenantId },
     });
   }
 
@@ -66,8 +85,8 @@ export async function resolveGalleryBranding(opts: {
       select: { brandingId: true },
     });
     if (tenant?.brandingId) {
-      branding = await prisma.branding.findUnique({
-        where: { id: tenant.brandingId },
+      branding = await prisma.branding.findFirst({
+        where: { id: tenant.brandingId, tenantId: opts.tenantId },
       });
     }
   }
@@ -129,8 +148,8 @@ export async function resolveTenantBranding(
   });
   if (!tenant?.brandingId) return null;
 
-  const branding = await prisma.branding.findUnique({
-    where: { id: tenant.brandingId },
+  const branding = await prisma.branding.findFirst({
+    where: { id: tenant.brandingId, tenantId },
   });
   if (!branding) return null;
 
