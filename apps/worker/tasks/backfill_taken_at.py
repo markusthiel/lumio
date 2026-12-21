@@ -39,12 +39,12 @@ import os
 import tempfile
 
 import structlog
+from celery.exceptions import SoftTimeLimitExceeded
 
 from app import app
 from db import get_conn, set_taken_at
 from exif_meta import extract_taken_at
 from storage import download_to_file
-from celery.exceptions import SoftTimeLimitExceeded
 
 log = structlog.get_logger(__name__)
 

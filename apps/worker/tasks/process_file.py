@@ -24,17 +24,25 @@ import tempfile
 import structlog
 
 from app import app
-from db import fetch_file, mark_file_ready, mark_file_failed, upsert_rendition, set_taken_at, reconcile_original_size
-from db import apply_keyword_tags, set_camera_meta
+from db import (
+    apply_keyword_tags,
+    fetch_file,
+    mark_file_failed,
+    mark_file_ready,
+    reconcile_original_size,
+    set_camera_meta,
+    set_taken_at,
+    upsert_rendition,
+)
 from exif_meta import extract_all
 from hashing import sha256_file
 from imaging import render_image_sizes
-from psd import is_psd, flatten_psd_to_png
+from psd import flatten_psd_to_png, is_psd
 from rt import file_status as _publish_status
 from storage import (
     download_to_file,
-    upload_file,
     rendition_key,
+    upload_file,
 )
 
 log = structlog.get_logger(__name__)

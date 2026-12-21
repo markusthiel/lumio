@@ -30,16 +30,16 @@ import structlog
 from app import app
 from db import (
     fetch_file,
-    mark_file_ready,
     mark_file_failed,
-    upsert_rendition,
-    set_page_count,
+    mark_file_ready,
     reconcile_original_size,
+    set_page_count,
+    upsert_rendition,
 )
 from hashing import sha256_file
 from imaging import render_image_sizes
 from rt import file_status as _publish_status
-from storage import download_to_file, upload_file, rendition_key
+from storage import download_to_file, rendition_key, upload_file
 
 log = structlog.get_logger(__name__)
 

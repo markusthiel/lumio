@@ -23,7 +23,7 @@ import structlog
 log = structlog.get_logger(__name__)
 
 try:
-    from events import file_status as _real_file_status  # noqa: F401
+    from events import file_status as _real_file_status
 
     def file_status(
         gallery_id: str,
@@ -40,17 +40,17 @@ try:
             # Auch der Publisher selbst kann werfen (Redis down etc.).
             # Wir loggen einmal warn und schlucken — die Pipeline läuft
             # weiter.
-            log.warn(
+            log.warning(
                 "rt.publish_failed",
                 gallery_id=gallery_id, file_id=file_id,
                 status=status, err=str(err),
             )
 
-except Exception as err:  # noqa: BLE001
+except Exception as err:
     # events-Modul nicht ladbar (alter Container, Deploy-Glitch, etc.):
     # Pipeline darf nicht stoppen. Wir loggen einmal beim Import, dann
     # ist file_status() ein No-Op für den Rest der Worker-Lifetime.
-    log.warn("rt.module_unavailable", err=str(err))
+    log.warning("rt.module_unavailable", err=str(err))
 
     def file_status(  # type: ignore[no-redef]
         gallery_id: str,

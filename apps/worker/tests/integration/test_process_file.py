@@ -12,7 +12,6 @@ Voraussetzung: Docker läuft. Sonst überspringt der Test selbst.
 """
 from __future__ import annotations
 
-import io
 import uuid
 from pathlib import Path
 
@@ -66,8 +65,8 @@ def test_process_file_jpeg_end_to_end(db, seed_tenant_and_gallery, s3):
     db.commit()
 
     # Worker-Funktion direkt aufrufen
-    from tasks.process_file import _process
     from db import fetch_file
+    from tasks.process_file import _process
 
     row = fetch_file(file_id)
     assert row is not None
@@ -163,13 +162,13 @@ def test_process_file_marks_failed_on_corrupt_source(db, seed_tenant_and_gallery
         )
     db.commit()
 
-    from tasks.process_file import _process
     from db import fetch_file, mark_file_failed
+    from tasks.process_file import _process
 
     row = fetch_file(file_id)
     # _process wird intern werfen — wir fangen das, simulieren also den
     # Aufruf, den der Celery-Task-Wrapper machen würde
-    with pytest.raises(Exception):
+    with pytest.raises(Exception):  # noqa: B017 - exact exception type not asserted
         _process(row)
     mark_file_failed(file_id, "test corruption")
 

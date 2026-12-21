@@ -33,12 +33,12 @@ import os
 import tempfile
 
 import structlog
+from celery.exceptions import SoftTimeLimitExceeded
 
 from app import app
 from db import get_conn, upsert_rendition
 from imaging import render_image_sizes
-from storage import download_to_file, upload_file, rendition_key
-from celery.exceptions import SoftTimeLimitExceeded
+from storage import download_to_file, rendition_key, upload_file
 
 log = structlog.get_logger(__name__)
 

@@ -27,8 +27,7 @@ Kein automatisches Retry — Operator kann manuell wieder triggern.
 from __future__ import annotations
 
 import json
-import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import psycopg
@@ -135,10 +134,10 @@ def _sync_subscription(
             f"verfügbare Sub-Keys: {sorted(sub.keys())[:20]}, "
             f"Item-Keys: {sorted(plan_item.keys())[:20]}"
         )
-    period_start = datetime.fromtimestamp(period_start_ts, tz=timezone.utc)
-    period_end = datetime.fromtimestamp(period_end_ts, tz=timezone.utc)
+    period_start = datetime.fromtimestamp(period_start_ts, tz=UTC)
+    period_end = datetime.fromtimestamp(period_end_ts, tz=UTC)
     trial_end = (
-        datetime.fromtimestamp(sub["trial_end"], tz=timezone.utc)
+        datetime.fromtimestamp(sub["trial_end"], tz=UTC)
         if sub.get("trial_end")
         else None
     )
@@ -375,7 +374,7 @@ def _handle_print_payment_succeeded(
         )
         return tenant_id
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     conn.execute(
         'UPDATE print_orders '
         'SET status = %s, "paidAt" = %s, "stripeChargeId" = %s, "updatedAt" = %s '
@@ -427,7 +426,7 @@ def _handle_print_payment_failed(
     if not row or row[0] != "pending_payment":
         return tenant_id
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     conn.execute(
         'UPDATE print_orders '
         'SET status = %s, "cancelledAt" = %s, "updatedAt" = %s '
@@ -482,7 +481,7 @@ def _handle_stripe_account_updated(
     payouts_enabled = bool(account.get("payouts_enabled"))
     just_onboarded = (not prev_details) and details_submitted
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     conn.execute(
         'UPDATE tenant_stripe_connect '
         'SET "detailsSubmitted" = %s, "chargesEnabled" = %s, '

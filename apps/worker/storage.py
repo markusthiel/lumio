@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import os
 from functools import lru_cache
-from typing import Optional
 
 import boto3
 from botocore.config import Config
@@ -59,7 +58,7 @@ def download_to_file(storage_key: str, dest_path: str) -> str:
 
 
 def upload_file(local_path: str, storage_key: str,
-                content_type: Optional[str] = None) -> int:
+                content_type: str | None = None) -> int:
     extra: dict = {}
     if content_type:
         extra["ContentType"] = content_type
@@ -109,7 +108,7 @@ def delete_prefix(prefix: str) -> dict:
     bucket = get_bucket()
     deleted = 0
     errors = 0
-    continuation_token: Optional[str] = None
+    continuation_token: str | None = None
 
     while True:
         list_kwargs = {"Bucket": bucket, "Prefix": prefix, "MaxKeys": 1000}
@@ -147,7 +146,7 @@ def delete_object(storage_key: str) -> None:
     bucket = get_bucket()
     try:
         s3.delete_object(Bucket=bucket, Key=storage_key)
-    except Exception:  # noqa: BLE001
+    except Exception:
         # boto3 wirft bei NoSuchKey idR keinen Fehler (S3 ist idempotent),
         # aber andere Backends (Minio in seltenen Edge-Cases) koennen.
         # Wir wollen die Caller nicht mit Try/Except belasten.

@@ -27,7 +27,6 @@ import structlog
 
 from app import app
 
-
 REDIS_URL = os.environ.get("REDIS_URL", "redis://redis:6379")
 CONSUMER_NAME = os.environ.get(
     "WORKER_CONSUMER_NAME", f"worker-{socket.gethostname()}-{os.getpid()}"

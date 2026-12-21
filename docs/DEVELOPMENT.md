@@ -472,7 +472,7 @@ docker compose exec api npx prisma migrate deploy
 
 ```bash
 cd apps/api && npm test         # Vitest
-cd apps/frontend && npm test    # not set up yet
+cd apps/frontend && npm test    # Vitest
 cd apps/worker && pytest tests --ignore=tests/integration   # unit tests
 cd apps/worker && pytest tests/integration                  # needs Docker (Postgres + MinIO)
 ```
@@ -490,7 +490,7 @@ Both count every source file, including files no test imports.
 ## Code style
 
 - **TypeScript** strict mode, no `any`
-- **Python** PEP 8 + type hints, `ruff` as the linter (still coming)
+- **Python** PEP 8 + type hints, `ruff` as the linter, enforced in CI: `cd apps/worker && uvx ruff@0.17.8 check .` (version pinned in `ruff.toml`)
 - **Commits** per Conventional Commits: `feat:`, `fix:`, `chore:`, `docs:`, `refactor:`, `test:`
 - **PRs** describe the what and why, not the how (that's in the code)
 

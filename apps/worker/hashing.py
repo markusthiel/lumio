@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import hashlib
 
-
 # 1 MB Chunk-Size — schnell genug für I/O ohne überdimensionierten
 # Memory-Footprint. Bei riesigen Videos (mehrere GB) wollen wir nicht
 # alles im RAM haben.

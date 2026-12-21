@@ -41,18 +41,23 @@ import structlog
 from celery.exceptions import SoftTimeLimitExceeded
 
 from app import TASK_SOFT_TIME_LIMIT_S, app
-from db import fetch_file, mark_file_ready, mark_file_failed, upsert_rendition, reconcile_original_size
-from hashing import sha256_file
+from db import (
+    fetch_file,
+    mark_file_failed,
+    mark_file_ready,
+    reconcile_original_size,
+    upsert_rendition,
+)
 from encoder_profile import profile_for
+from hashing import sha256_file
 from rt import file_status as _publish_status
 from storage import (
     download_to_file,
-    upload_file,
-    rendition_key,
-    get_s3_client,
     get_bucket,
+    get_s3_client,
+    rendition_key,
+    upload_file,
 )
-
 
 log = structlog.get_logger(__name__)
 
@@ -314,7 +319,7 @@ def _process(file_row: dict) -> None:
         except Exception as err:
             # Web-MP4-Fehler ist nicht fatal — HLS + Original
             # funktionieren weiter. Wir loggen und gehen weiter.
-            log.warn("process_video.web_mp4_failed",
+            log.warning("process_video.web_mp4_failed",
                      file_id=file_id, err=str(err))
 
         # 6) Status auf ready, Dimensions des Source-Videos
@@ -667,7 +672,7 @@ def _make_sprite(src: Path, dest: Path, duration_s: float) -> dict | None:
             text=True,
             timeout=FFPROBE_TIMEOUT_S,
         ).strip()
-        sheet_w, sheet_h = (int(x) for x in out.split("x"))
+        _sheet_w, sheet_h = (int(x) for x in out.split("x"))
         tile_h = sheet_h // SPRITE_TILE_ROWS
     except SoftTimeLimitExceeded:
         raise  # task out of time, see the web MP4 step in _process

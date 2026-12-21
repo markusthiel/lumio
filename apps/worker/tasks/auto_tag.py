@@ -39,10 +39,8 @@ bei CLIP echte Softmax-Wahrscheinlichkeiten.
 from __future__ import annotations
 
 import json
-import logging
 import os
 import tempfile
-from typing import Optional
 
 import structlog
 from PIL import Image, ImageStat
@@ -130,6 +128,7 @@ def tag_image(self, file_id: str) -> dict:
 def _classify_with_clip(preview_storage_key: str) -> list[dict]:
     """Laedt das Preview-File und ruft CLIP-Klassifikation auf."""
     import tempfile
+
     from ml import clip_tagger
 
     with tempfile.NamedTemporaryFile(suffix=".webp", delete=False) as tmp:
@@ -143,7 +142,7 @@ def _classify_with_clip(preview_storage_key: str) -> list[dict]:
                 pass
 
 
-def _fetch_file_for_tagging(file_id: str) -> Optional[dict]:
+def _fetch_file_for_tagging(file_id: str) -> dict | None:
     """Holt File-Row inkl. tenant_id, exif und preview-Rendition-Key.
     Joint ueber gallery → tenant und renditions für die preview-Variante.
     """
@@ -286,7 +285,7 @@ def _parse_exif(exif) -> dict:
     return {}
 
 
-def _extract_int(d: dict, keys: list[str]) -> Optional[int]:
+def _extract_int(d: dict, keys: list[str]) -> int | None:
     for k in keys:
         if k in d:
             v = d[k]
@@ -301,7 +300,7 @@ def _extract_int(d: dict, keys: list[str]) -> Optional[int]:
     return None
 
 
-def _extract_float(d: dict, keys: list[str]) -> Optional[float]:
+def _extract_float(d: dict, keys: list[str]) -> float | None:
     for k in keys:
         if k in d:
             v = d[k]
@@ -316,7 +315,7 @@ def _extract_float(d: dict, keys: list[str]) -> Optional[float]:
     return None
 
 
-def _time_of_day(hour: int) -> Optional[str]:
+def _time_of_day(hour: int) -> str | None:
     """Mapping Stunde → Tageszeit-Bucket.
     morning   05:00 - 10:59
     afternoon 11:00 - 16:59

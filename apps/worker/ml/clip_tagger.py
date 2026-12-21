@@ -31,7 +31,6 @@ from __future__ import annotations
 
 import os
 import threading
-from typing import Optional
 
 import structlog
 
@@ -46,14 +45,14 @@ log = structlog.get_logger(__name__)
 # Bei Fehlern beim Import oder beim ersten Modell-Load: available bleibt
 # False, der rule-based-Tagger laeuft trotzdem.
 available = False
-_load_err: Optional[str] = None
+_load_err: str | None = None
 
 _ENABLED = os.environ.get("LUMIO_CLIP_ENABLED") == "1"
 
 if _ENABLED:
     try:
-        import torch  # noqa: F401
         import open_clip  # noqa: F401
+        import torch  # noqa: F401
         from PIL import Image  # noqa: F401
         available = True
     except Exception as err:  # ImportError, OSError bei missing libs, ...
@@ -181,8 +180,8 @@ def _ensure_loaded() -> bool:
             return True
 
         try:
-            import torch
             import open_clip
+            import torch
 
             # Modell-Cache-Dir setzen damit open_clip nicht ins $HOME schreibt
             os.makedirs(_MODEL_CACHE, exist_ok=True)

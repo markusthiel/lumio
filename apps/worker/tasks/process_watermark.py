@@ -18,22 +18,18 @@ Output:
 """
 from __future__ import annotations
 
-import os
 import tempfile
 from pathlib import Path
 
 import structlog
 
 from app import app
-from db import fetch_file, upsert_rendition, get_conn
+from db import fetch_file, get_conn, upsert_rendition
 from storage import (
     download_to_file,
-    upload_file,
     rendition_key,
-    get_s3_client,
-    get_bucket,
+    upload_file,
 )
-
 
 log = structlog.get_logger(__name__)
 

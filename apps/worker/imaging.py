@@ -17,8 +17,8 @@ keinen messbaren Aufwand bedeutet (~50 ms bei einem typischen Foto).
 """
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import Iterable, Tuple, Callable
 
 
 def _pyvips():
@@ -28,7 +28,7 @@ def _pyvips():
     return pyvips
 
 
-def probe_dimensions(src_path: str | Path, autorotate: bool = True) -> Tuple[int, int]:
+def probe_dimensions(src_path: str | Path, autorotate: bool = True) -> tuple[int, int]:
     """Liest nur die Maße aus dem Bild (keine Pixel-Operation).
 
     Wir öffnen mit sequential-Access und verwerfen sofort wieder — das
@@ -44,11 +44,11 @@ def probe_dimensions(src_path: str | Path, autorotate: bool = True) -> Tuple[int
 def render_image_sizes(
     *,
     src_path: str | Path,
-    specs: Iterable[Tuple[str, int, int, str]],
+    specs: Iterable[tuple[str, int, int, str]],
     out_dir: str | Path,
     on_rendition: Callable[[str, str, int, int, str], None] | None = None,
     autorotate: bool = True,
-) -> Tuple[int, int]:
+) -> tuple[int, int]:
     """Erzeugt Renditions aus einer Quelldatei.
 
     Für JEDE Rendition wird das Quell-Image NEU geladen — siehe
@@ -107,11 +107,11 @@ def render_image_sizes(
 def render_webp_sizes(
     *,
     src_path: str | Path,
-    specs: Iterable[Tuple[str, int, int]],
+    specs: Iterable[tuple[str, int, int]],
     out_dir: str | Path,
     on_rendition: Callable[[str, str, int, int], None] | None = None,
     autorotate: bool = True,
-) -> Tuple[int, int]:
+) -> tuple[int, int]:
     """Deprecated — neue Aufrufer sollten render_image_sizes nutzen, das
     JPEG- und WebP-Renditions mischen kann."""
     spec4 = [(kind, edge, q, "webp") for kind, edge, q in specs]
@@ -132,7 +132,7 @@ def render_print_crop(
     out_path: str | Path,
     crop: dict,
     quality: int = 95,
-) -> Tuple[int, int]:
+) -> tuple[int, int]:
     """Schneidet ``crop`` aus dem Original und schreibt ein druckfertiges
     JPEG in voller Aufloesung (#55).
 
@@ -172,7 +172,7 @@ def render_print_crop(
     if region.get_typeof("icc-profile-data") != 0:
         try:
             region = region.icc_transform("srgb", embedded=True, intent="perceptual")
-        except Exception:  # noqa: BLE001 — Profil defekt: lieber ungewandelt als gar nicht
+        except Exception:  # Profil defekt: lieber ungewandelt als gar nicht
             pass
     # Alpha (PNG/TIFF mit Transparenz) auf Weiss legen — JPEG kann keins.
     if region.hasalpha():

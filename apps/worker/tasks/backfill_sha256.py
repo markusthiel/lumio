@@ -33,13 +33,12 @@ import os
 import tempfile
 
 import structlog
+from celery.exceptions import SoftTimeLimitExceeded
 
 from app import app
 from db import get_conn, update_file_sha256
 from hashing import sha256_file
 from storage import download_to_file
-from celery.exceptions import SoftTimeLimitExceeded
-
 
 log = structlog.get_logger(__name__)
 
@@ -66,7 +65,7 @@ def _set_progress(gallery_id: str, progress: dict) -> None:
             ex=_PROGRESS_TTL_SECONDS,
         )
     except Exception as err:
-        log.warn("backfill_sha256.progress_failed",
+        log.warning("backfill_sha256.progress_failed",
                  gallery_id=gallery_id, err=str(err))
 
 

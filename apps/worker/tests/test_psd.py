@@ -12,7 +12,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from psd import is_psd, PSD_MAGIC  # noqa: E402
+from psd import PSD_MAGIC, is_psd
 
 
 def test_psd_magic_detected(tmp_path):

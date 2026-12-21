@@ -76,7 +76,7 @@ class _NoRedirect(HTTPRedirectHandler):
     """Folgt keinen Redirects — gibt die 3xx-Antwort unverändert zurück.
     Der Aufrufer behandelt 3xx als Fehlschlag."""
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
 
 

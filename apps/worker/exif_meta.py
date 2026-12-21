@@ -132,6 +132,7 @@ def _run_exiftool(src_path: str) -> dict | None:
             capture_output=True,
             text=True,
             timeout=_EXIFTOOL_TIMEOUT_S,
+            check=False,
         )
     except subprocess.TimeoutExpired:
         log.info("exif.exiftool_timeout", path=src_path)
@@ -296,7 +297,7 @@ def _camera_from_record(record: dict | None) -> dict:
     except (TypeError, ValueError):
         pass
     try:
-        fl35 = int(round(float(record.get("FocalLengthIn35mmFormat"))))
+        fl35 = round(float(record.get("FocalLengthIn35mmFormat")))
         if 0 < fl35 < 10000:
             out["focalLength35"] = fl35
     except (TypeError, ValueError):
@@ -360,11 +361,11 @@ class PhotoMeta:
     """Everything extract_all() reads from one exiftool call."""
 
     __slots__ = (
-        "taken_at",
-        "original_md5",
-        "original_size",
         "camera",
         "keyword_paths",
+        "original_md5",
+        "original_size",
+        "taken_at",
     )
 
     def __init__(self, record: dict | None) -> None:

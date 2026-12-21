@@ -24,8 +24,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379")
 os.environ.setdefault("DATABASE_URL", "postgres://test:test@localhost/test")
 
-from tasks.build_zip import _dedupe_name  # noqa: E402
-from ziputil import (  # noqa: E402
+from tasks.build_zip import _dedupe_name
+from ziputil import (
     ZIP64_FORCE_THRESHOLD_BYTES,
     prepare_entry,
 )
@@ -61,7 +61,7 @@ def test_zip_disk_pattern_produces_readable_archive() -> None:
     das aktuelle Pattern (Disk-backed Tempfile) ein vollständiges,
     entpackbares ZIP produziert.
     """
-    tmp = tempfile.NamedTemporaryFile(
+    tmp = tempfile.NamedTemporaryFile(  # noqa: SIM115 - delete=False, closed manually
         prefix="lumio-zip-test-", suffix=".zip", delete=False
     )
     tmp_path = tmp.name

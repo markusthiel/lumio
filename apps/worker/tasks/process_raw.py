@@ -23,13 +23,20 @@ import tempfile
 import structlog
 
 from app import app
-from db import fetch_file, mark_file_ready, mark_file_failed, upsert_rendition, set_taken_at, reconcile_original_size
-from db import apply_keyword_tags, set_camera_meta
+from db import (
+    apply_keyword_tags,
+    fetch_file,
+    mark_file_failed,
+    mark_file_ready,
+    reconcile_original_size,
+    set_camera_meta,
+    set_taken_at,
+    upsert_rendition,
+)
 from exif_meta import extract_all
 from hashing import sha256_file
 from rt import file_status as _publish_status
-from storage import download_to_file, upload_file, rendition_key
-
+from storage import download_to_file, rendition_key, upload_file
 
 log = structlog.get_logger(__name__)
 
@@ -75,8 +82,9 @@ def generate_raw_preview(self, file_id: str) -> dict:
 
 def _process(file_row: dict) -> None:
     """Decodes RAW -> JPEG preview -> three renditions, same as process_file."""
-    import rawpy
-    import imageio.v3 as iio
+    # Kept on purpose: fail fast with ImportError if the RAW libs are missing.
+    import imageio.v3 as iio  # noqa: F401
+    import rawpy  # noqa: F401
 
     file_id = file_row["id"]
     tenant_id = file_row["tenant_id"]
@@ -161,8 +169,8 @@ def _extract_or_demosaic(src_path: str, out_jpeg: str) -> str:
     """Writes either the embedded preview or a demosaiced full image as
     JPEG to `out_jpeg`. Returns the method used ("embedded_jpeg",
     "embedded_bitmap", "demosaic")."""
-    import rawpy
     import imageio.v3 as iio
+    import rawpy
 
     with rawpy.imread(src_path) as raw:
         # 1. Try the embedded preview

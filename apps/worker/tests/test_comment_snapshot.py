@@ -13,7 +13,7 @@ sys.modules.setdefault("rawpy", types.ModuleType("rawpy"))
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379")
 os.environ.setdefault("DATABASE_URL", "postgresql://test@localhost/test")
 
-from tasks.render_comment_snapshot import draw_strokes, fit, to_jpeg  # noqa: E402
+from tasks.render_comment_snapshot import draw_strokes, fit, to_jpeg
 
 
 def _gray(w=400, h=300):
@@ -39,10 +39,10 @@ def test_arrow_has_line_and_head():
     out = draw_strokes(_gray(), [
         {"kind": "arrow", "color": "green", "from": [0.1, 0.5], "to": [0.8, 0.5]},
     ])
-    r, g, b = out.getpixel((150, 150))
+    r, g, _b = out.getpixel((150, 150))
     assert g > 150 and r < 120
     # Pfeilspitze ist breiter als die Linie
-    r, g, b = out.getpixel((308, 154))
+    r, g, _b = out.getpixel((308, 154))
     assert g > 120
 
 

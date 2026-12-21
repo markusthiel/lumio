@@ -107,12 +107,12 @@ jobs:
       - name: Install Python dependencies
         run: |
           pip install --no-cache-dir -r requirements.txt
-          pip install --no-cache-dir ruff
+          # Pinned: see apps/worker/ruff.toml (required-version).
+          pip install --no-cache-dir ruff==0.17.8
 
       - name: Lint (ruff)
-        # --no-cache vermeidet Permission-Probleme in CI
+        # --no-cache avoids permission problems in CI
         run: ruff check . --no-cache --output-format=github
-        continue-on-error: true   # vorerst weich, bis die Codebase größer ist
 
       - name: Syntax check
         run: python -m compileall -q .
