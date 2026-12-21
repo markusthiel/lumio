@@ -34,6 +34,7 @@ import {
   deleteObject,
 } from "../services/storage.js";
 import { MAIL_LOCALES } from "../services/mail-i18n.js";
+import { isReservedInstanceHost } from "../lib/reserved-host.js";
 
 const updateSettingsSchema = z.object({
   /** Oeffentlicher Anzeigename des Studios. Vom Owner/Admin
@@ -67,6 +68,8 @@ const updateSettingsSchema = z.object({
     .max(253)
     // RFC 1035 + dot — sehr permissiv, weil Punycode etc. erlaubt sein soll
     .regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i)
+    // The tenant resolver lowercases the Host header, so store lowercase.
+    .transform((v) => v.toLowerCase())
     .nullable()
     .optional(),
   /** Pro-File Upload-Limit in MiB. Null = ENV-Default verwenden.
@@ -254,6 +257,23 @@ export async function registerSettingsRoutes(app: FastifyInstance) {
       return reply.status(403).send({ error: "forbidden" });
     }
     const body = updateSettingsSchema.parse(req.body);
+
+    // The instance's own hosts (base domain, <slug>.<base>, PUBLIC_URL
+    // host) cannot be a tenant's custom domain: the resolver checks custom
+    // domains before subdomains, so this would hijack those hosts.
+    if (
+      body.customDomain &&
+      isReservedInstanceHost(body.customDomain, {
+        baseDomain: config.LUMIO_DOMAIN_BASE,
+        publicUrl: config.PUBLIC_URL,
+      })
+    ) {
+      return reply.status(400).send({
+        error: "domain_reserved",
+        message:
+          "Diese Domain gehört zur Instanz selbst und kann nicht als eigene Domain eingetragen werden.",
+      });
+    }
 
     // Wenn customDomain neu gesetzt wird: Plan-Feature-Check ZUERST,
     // dann Konflikt-Check. Wir prüfen nur wenn der User die Domain
