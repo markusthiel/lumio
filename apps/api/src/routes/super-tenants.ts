@@ -1418,10 +1418,22 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       if (body.role) data.role = body.role;
       if (body.status) data.status = body.status;
 
-      const updated = await prisma.user.update({
-        where: { id: target.id },
-        data,
-        select: { id: true, email: true, name: true, role: true, status: true },
+      // Disabling ends every session and deletes every API token of the
+      // user, in the same transaction as the status change. Otherwise a
+      // token would work again as soon as the user is re-enabled.
+      const disabling = body.status !== undefined && body.status !== "active";
+      const { updated, revokedTokens } = await prisma.$transaction(async (tx) => {
+        const updated = await tx.user.update({
+          where: { id: target.id },
+          data,
+          select: { id: true, email: true, name: true, role: true, status: true },
+        });
+        if (!disabling) return { updated, revokedTokens: 0 };
+        await tx.session.deleteMany({ where: { userId: target.id } });
+        const { count } = await tx.apiToken.deleteMany({
+          where: { userId: target.id },
+        });
+        return { updated, revokedTokens: count };
       });
 
       await logEvent({
@@ -1438,6 +1450,18 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         },
         ipAddress: req.ip,
       });
+      if (revokedTokens > 0) {
+        await logEvent({
+          tenantId: target.tenantId,
+          actorType: "super_admin",
+          actorId: sa.admin.id,
+          action: "auth.token.revoke_all",
+          targetType: "user",
+          targetId: target.id,
+          payload: { reason: "user_disabled", count: revokedTokens },
+          ipAddress: req.ip,
+        });
+      }
 
       return { ok: true, user: updated };
     }

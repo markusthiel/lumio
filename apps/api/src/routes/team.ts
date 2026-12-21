@@ -374,22 +374,27 @@ export async function registerTeamRoutes(app: FastifyInstance) {
         });
       }
 
-      const updated = await prisma.user.update({
-        where: { id: target.id },
-        data: {
-          ...(body.role !== undefined ? { role: body.role } : {}),
-          ...(body.status !== undefined ? { status: body.status } : {}),
-          ...(body.name !== undefined ? { name: body.name } : {}),
-        },
+      // Disabling ends every session and deletes every API token of the
+      // user, in the same transaction as the status change. validateSession
+      // checks the status anyway, but a token kept here would work again as
+      // soon as the user is re-enabled.
+      const disabling = body.status !== undefined && body.status !== "active";
+      const { updated, revokedTokens } = await prisma.$transaction(async (tx) => {
+        const updated = await tx.user.update({
+          where: { id: target.id },
+          data: {
+            ...(body.role !== undefined ? { role: body.role } : {}),
+            ...(body.status !== undefined ? { status: body.status } : {}),
+            ...(body.name !== undefined ? { name: body.name } : {}),
+          },
+        });
+        if (!disabling) return { updated, revokedTokens: 0 };
+        await tx.session.deleteMany({ where: { userId: target.id } });
+        const { count } = await tx.apiToken.deleteMany({
+          where: { userId: target.id },
+        });
+        return { updated, revokedTokens: count };
       });
-
-      // Bei status=disabled alle aktiven Sessions des Users beenden,
-      // damit Login-Verlust sofort wirksam wird. validateSession
-      // pruft den Status sowieso, aber explizites DELETE ist
-      // hygienischer.
-      if (body.status === "disabled") {
-        await prisma.session.deleteMany({ where: { userId: target.id } });
-      }
 
       await logEvent({
         tenantId: req.tenantId,
@@ -408,6 +413,18 @@ export async function registerTeamRoutes(app: FastifyInstance) {
         },
         ipAddress: req.ip,
       });
+      if (revokedTokens > 0) {
+        await logEvent({
+          tenantId: req.tenantId,
+          actorType: "user",
+          actorId: s.user.id,
+          action: "auth.token.revoke_all",
+          targetType: "user",
+          targetId: target.id,
+          payload: { reason: "user_disabled", count: revokedTokens },
+          ipAddress: req.ip,
+        });
+      }
 
       return {
         user: {
