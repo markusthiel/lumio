@@ -4,7 +4,7 @@
 # Läuft bei jedem Push und Pull Request:
 #   - API:      Type-Check + Prisma-Schema-Validation + Vitest
 #   - Frontend: Type-Check + Next.js Build
-#   - Worker:   Python-Syntax-Check + (später pytest)
+#   - Worker:   Python-Syntax-Check + pytest (unit tests, integration separat)
 #   - Compose:  docker-compose config-Validierung
 
 name: CI
@@ -115,7 +115,8 @@ jobs:
         run: python -m compileall -q .
 
       - name: Test (unit/logic)
-        run: pytest tests/test_video_logic.py tests/test_consumer.py
+        # All unit test files; integration runs in worker-integration.
+        run: pytest tests --ignore=tests/integration
 
   # ---------------------------------------------------------------------------
   # Worker-Integration — process_file End-to-End gegen echtes Postgres + MinIO
