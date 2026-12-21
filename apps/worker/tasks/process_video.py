@@ -49,6 +49,7 @@ from db import (
     upsert_rendition,
 )
 from encoder_profile import profile_for
+from ffmpeg_input import JPEG_FORMATS, local_input_args
 from hashing import sha256_file
 from rt import file_status as _publish_status
 from storage import (
@@ -337,12 +338,11 @@ def _probe(path: Path) -> dict:
     result = subprocess.run(
         [
             "ffprobe", "-v", "error",
-            # SSRF-Härtung: nur lokale Protokolle. Eine manipulierte
-            # Datei darf ffprobe nicht zu http/rtmp/concat-Fetches o.ä.
-            # gegen interne Ziele bewegen.
-            "-protocol_whitelist", "file,crypto,data",
+            # SSRF/LFI hardening: local file only, real video demuxers
+            # only (no playlists), see ffmpeg_input.py.
+            *local_input_args(path),
             "-show_format", "-show_streams",
-            "-of", "json", str(path),
+            "-of", "json",
         ],
         capture_output=True, text=True, check=True,
         timeout=FFPROBE_TIMEOUT_S,
@@ -373,9 +373,8 @@ def _make_poster(src: Path, dest: Path, timestamp_s: float) -> None:
     subprocess.run(
         [
             "ffmpeg", "-y",
-            "-protocol_whitelist", "file,crypto,data",
             "-ss", f"{timestamp_s:.2f}",
-            "-i", str(src),
+            *local_input_args(src),
             "-frames:v", "1",
             "-q:v", "3",
             "-loglevel", "error",
@@ -456,7 +455,7 @@ def _make_hls(*, src_path: Path, out_dir: Path, source_height: int,
     # ffmpeg-Argumente bauen
     cmd: list[str] = ["ffmpeg", "-y"]
     cmd += prof.extra_input_args
-    cmd += ["-protocol_whitelist", "file,crypto,data", "-i", str(src_path)]
+    cmd += local_input_args(src_path)
 
     # filter_complex: split → scale pro Variante.
     # VAAPI muss vor dem Scale ein hwupload + format=nv12 machen.
@@ -641,8 +640,7 @@ def _make_sprite(src: Path, dest: Path, duration_s: float) -> dict | None:
         subprocess.run(
             [
                 "ffmpeg", "-y",
-                "-protocol_whitelist", "file,crypto,data",
-                "-i", str(src),
+                *local_input_args(src),
                 "-vf", vf,
                 "-frames:v", "1",
                 "-q:v", "4",
@@ -666,9 +664,11 @@ def _make_sprite(src: Path, dest: Path, duration_s: float) -> dict | None:
     # gibt das Aspect-Ratio her, das wir vorher nicht exakt kennen)
     try:
         out = subprocess.check_output(
-            ["ffprobe", "-v", "error", "-select_streams", "v:0",
+            ["ffprobe", "-v", "error",
+             *local_input_args(dest, formats=JPEG_FORMATS),
+             "-select_streams", "v:0",
              "-show_entries", "stream=width,height",
-             "-of", "csv=p=0:s=x", str(dest)],
+             "-of", "csv=p=0:s=x"],
             text=True,
             timeout=FFPROBE_TIMEOUT_S,
         ).strip()
@@ -729,8 +729,7 @@ def _make_web_mp4(
     args: list[str] = [
         "ffmpeg", "-hide_banner", "-loglevel", "warning", "-y",
         *profile.extra_input_args,
-        "-protocol_whitelist", "file,crypto,data",
-        "-i", str(src_path),
+        *local_input_args(src_path),
     ]
 
     # Filter-Graph: skalieren auf target_height (breite mit -2 → gerade,
