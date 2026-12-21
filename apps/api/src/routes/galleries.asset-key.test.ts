@@ -1,0 +1,131 @@
+import Fastify from "fastify";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * heroUrl / eventLogoUrl / slideshowAudioUrl hold storage keys that the
+ * public route GET /g/:slug/assets/:kind presigns. They must only ever point
+ * at this gallery's own uploaded assets, otherwise a studio could store any
+ * key of the bucket (another tenant's originals, say) and have it served.
+ */
+
+const galleryFindFirst = vi.hoisted(() => vi.fn());
+const galleryUpdate = vi.hoisted(() => vi.fn());
+const resolveGalleryBySlug = vi.hoisted(() => vi.fn());
+const presignGet = vi.hoisted(() => vi.fn());
+
+vi.mock("../config.js", () => ({
+  config: { DEPLOYMENT_MODE: "single", PUBLIC_URL: "http://localhost:3000" },
+}));
+vi.mock("../db.js", () => ({
+  prisma: { gallery: { findFirst: galleryFindFirst, update: galleryUpdate } },
+}));
+vi.mock("../services/gallery-lookup.js", () => ({ resolveGalleryBySlug }));
+vi.mock("../services/storage.js", () => ({
+  presignGet,
+  presignPut: vi.fn(),
+  getObjectStream: vi.fn(),
+}));
+vi.mock("../services/tenant.js", () => ({ isTenantPubliclyVisible: () => true }));
+vi.mock("../services/queue.js", () => ({ enqueue: vi.fn(), Queues: {} }));
+vi.mock("../services/audit.js", () => ({ logEvent: vi.fn() }));
+vi.mock("../services/webhooks.js", () => ({ publishEvent: vi.fn() }));
+
+import { registerGalleryRoutes } from "./galleries.js";
+
+const T = "t1";
+const G = "11111111-2222-4333-8444-555555555555";
+const OWN_KEY = `t/${T}/galleries/${G}/assets/logo-0123456789abcdef.png`;
+const FOREIGN_KEY = `t/other-tenant/g/22222222-2222-4333-8444-555555555555/orig/secret.jpg`;
+
+async function buildApp() {
+  const app = Fastify();
+  app.decorateRequest("tenantId", T);
+  app.decorateRequest("requireAuth", function () {
+    return { user: { id: "u1", tenantId: T, role: "owner" } };
+  });
+  await registerGalleryRoutes(app);
+  await app.ready();
+  return app;
+}
+
+beforeEach(() => {
+  galleryFindFirst.mockReset().mockResolvedValue({
+    id: G,
+    tenantId: T,
+    slug: "wedding",
+    watermarkEnabled: false,
+    status: "draft",
+    downloadEnabled: true,
+    downloadOriginalsEnabled: true,
+    downloadWebEnabled: true,
+  });
+  galleryUpdate.mockReset().mockResolvedValue({ id: G, slug: "wedding" });
+  resolveGalleryBySlug.mockReset();
+  presignGet.mockReset().mockResolvedValue("https://s3.example/presigned");
+});
+
+describe("PATCH /galleries/:id asset keys", () => {
+  for (const field of ["heroUrl", "eventLogoUrl", "slideshowAudioUrl"] as const) {
+    it(`rejects a ${field} outside this gallery's asset prefix`, async () => {
+      const app = await buildApp();
+      const res = await app.inject({
+        method: "PATCH",
+        url: `/galleries/${G}`,
+        payload: { [field]: FOREIGN_KEY },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error).toBe("invalid_asset_key");
+      expect(galleryUpdate).not.toHaveBeenCalled();
+      await app.close();
+    });
+  }
+
+  it("accepts the gallery's own uploaded key and null", async () => {
+    const app = await buildApp();
+    const res = await app.inject({
+      method: "PATCH",
+      url: `/galleries/${G}`,
+      payload: { eventLogoUrl: OWN_KEY, heroUrl: null },
+    });
+    expect(res.statusCode).not.toBe(400);
+    expect(galleryUpdate).toHaveBeenCalledTimes(1);
+    expect(galleryUpdate.mock.calls[0][0].data).toMatchObject({
+      eventLogoUrl: OWN_KEY,
+      heroUrl: null,
+    });
+    await app.close();
+  });
+});
+
+describe("GET /g/:slug/assets/:kind", () => {
+  function liveGallery(eventLogoUrl: string) {
+    return {
+      id: G,
+      tenantId: T,
+      status: "live",
+      eventLogoUrl,
+      eventLogoSize: "medium",
+      heroUrl: null,
+      slideshowAudioUrl: null,
+      tenant: { status: "active" },
+    };
+  }
+
+  it("does not presign a stored key outside the gallery's asset prefix", async () => {
+    resolveGalleryBySlug.mockResolvedValue(liveGallery(FOREIGN_KEY));
+    const app = await buildApp();
+    const res = await app.inject({ method: "GET", url: "/g/wedding/assets/logo" });
+    expect(res.statusCode).toBe(404);
+    expect(presignGet).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it("still serves the gallery's own asset", async () => {
+    resolveGalleryBySlug.mockResolvedValue(liveGallery(OWN_KEY));
+    const app = await buildApp();
+    const res = await app.inject({ method: "GET", url: "/g/wedding/assets/logo" });
+    expect(res.statusCode).toBe(302);
+    expect(presignGet).toHaveBeenCalledWith(expect.objectContaining({ key: OWN_KEY }));
+    await app.close();
+  });
+});
