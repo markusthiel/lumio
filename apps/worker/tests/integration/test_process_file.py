@@ -83,7 +83,8 @@ def test_process_file_jpeg_end_to_end(db, seed_tenant_and_gallery, s3):
     assert status == "ready", f"unerwartet status={status} err={err}"
     assert width == 320 and height == 240, (width, height)
 
-    # ---- Assert: 3 Renditions in der DB
+    # ---- Assert: 4 renditions in the DB (three webp sizes plus the JPEG
+    # web variant that downloads ship)
     with db.cursor() as cur:
         cur.execute(
             'SELECT kind, format, width, height, "sizeBytes", "storageKey" '
@@ -92,19 +93,20 @@ def test_process_file_jpeg_end_to_end(db, seed_tenant_and_gallery, s3):
         )
         rends = cur.fetchall()
     kinds = {r[0] for r in rends}
-    assert kinds == {"thumb", "preview", "web"}, kinds
+    assert kinds == {"thumb", "preview", "web", "web_jpeg"}, kinds
 
     by_kind = {r[0]: r for r in rends}
 
-    # Format ist webp
+    # webp for the sizes, JPEG for the download variant
     for r in rends:
-        assert r[1] == "webp"
+        assert r[1] == ("jpg" if r[0] == "web_jpeg" else "webp"), r
 
     # 320 px Original — alle Renditions max 320 long-edge
     # (kleines Testbild: keine Vergrößerung)
     assert by_kind["thumb"][2] <= 400
     assert by_kind["preview"][2] <= 1600
     assert by_kind["web"][2] <= 2560
+    assert by_kind["web_jpeg"][2] <= 2560
     # SizeBytes > 0
     for r in rends:
         assert r[4] > 0, r
