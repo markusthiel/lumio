@@ -20,8 +20,8 @@ wird gecached — wir wollen nicht für jedes Video neu testen.
 """
 from __future__ import annotations
 
-import os
 import glob
+import os
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -48,7 +48,7 @@ def _detect_available() -> set[str]:
             timeout=30,  # only lists the build's encoders
         )
     except Exception as err:
-        log.warn("encoder.probe_failed", err=str(err))
+        log.warning("encoder.probe_failed", err=str(err))
         out = ""
 
     found: set[str] = set()
@@ -135,21 +135,21 @@ def select_encoder() -> EncoderName:
     if requested == "nvenc":
         if "nvenc" in available and _nvidia_device_present():
             return "nvenc"
-        log.warn("encoder.requested_unavailable", requested="nvenc",
+        log.warning("encoder.requested_unavailable", requested="nvenc",
                  reason="device_or_codec_missing", fallback="software")
         return "software"
 
     if requested == "qsv":
         if "qsv" in available and _render_device_present():
             return "qsv"
-        log.warn("encoder.requested_unavailable", requested="qsv",
+        log.warning("encoder.requested_unavailable", requested="qsv",
                  reason="device_or_codec_missing", fallback="software")
         return "software"
 
     if requested == "vaapi":
         if "vaapi" in available and _render_device_present():
             return "vaapi"
-        log.warn("encoder.requested_unavailable", requested="vaapi",
+        log.warning("encoder.requested_unavailable", requested="vaapi",
                  reason="device_or_codec_missing", fallback="software")
         return "software"
 

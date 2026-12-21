@@ -27,7 +27,8 @@ import tempfile
 
 import structlog
 
-from app import app
+# Must stay first: app loads .env before db reads DATABASE_URL at import.
+from app import app  # isort: skip
 import db
 import storage
 from imaging import render_print_crop
@@ -97,7 +98,7 @@ def render_order(self, order_id: str) -> dict:
                     conn.commit()
                 rendered += 1
                 log.info("print_render.ok", orderId=order_id, itemId=item_id, width=w, height=h)
-            except Exception as err:  # noqa: BLE001 — pro Zeile isolieren, siehe Modul-Docstring
+            except Exception as err:  # pro Zeile isolieren, siehe Modul-Docstring
                 log.warning("print_render.failed", orderId=order_id, itemId=item_id, err=str(err))
                 _mark_error(item_id, str(err)[:500])
                 failed += 1
@@ -121,5 +122,5 @@ def _mark_error(item_id: str, message: str) -> None:
                 (message, item_id),
             )
             conn.commit()
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:
         log.warning("print_render.mark_error_failed", itemId=item_id, err=str(err))

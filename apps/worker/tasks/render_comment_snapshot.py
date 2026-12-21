@@ -20,13 +20,15 @@ import math
 import os
 import subprocess
 import tempfile
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 import redis as redis_lib  # type: ignore
 import structlog
 from PIL import Image, ImageDraw
 
-from app import app
+# Must stay first: app loads .env before db reads DATABASE_URL at import.
+from app import app  # isort: skip
 import db
 import storage
 
@@ -113,7 +115,7 @@ def draw_strokes(base: Image.Image, strokes: list[dict]) -> Image.Image:
                 pts = [q for q in (_pt(p, w, h) for p in s.get("points") or []) if q]
                 if len(pts) < 2:
                     continue
-                draw.line(pts, fill=fill, width=int(round(width)), joint="curve")
+                draw.line(pts, fill=fill, width=round(width), joint="curve")
                 _round_caps(draw, (pts[0], pts[-1]), width, fill)
             elif s.get("kind") == "arrow":
                 a = _pt(s.get("from"), w, h)
@@ -126,7 +128,7 @@ def draw_strokes(base: Image.Image, strokes: list[dict]) -> Image.Image:
                 dist = math.hypot(b[0] - a[0], b[1] - a[1]) or 1.0
                 k = max(0.0, (dist - head * 0.6) / dist)
                 end = (a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k)
-                draw.line([a, end], fill=fill, width=int(round(width)))
+                draw.line([a, end], fill=fill, width=round(width))
                 _round_caps(draw, (a,), width, fill)
                 tri = _arrow_head(a, b, head + (halo - sw if pass_halo else 0))
                 draw.polygon(tri, fill=fill)
@@ -255,10 +257,10 @@ def render(self, comment_id: str) -> dict:
         r.set(key, data, ex=TTL_S)
         log.info("comment_snapshot.ok", commentId=comment_id, bytes=len(data))
         return {"ok": True, "bytes": len(data)}
-    except Exception as err:  # noqa: BLE001 — Mail soll trotzdem rausgehen
+    except Exception as err:  # Mail soll trotzdem rausgehen
         log.warning("comment_snapshot.failed", commentId=comment_id, err=str(err)[:300])
         try:
             r.set(key, b"", ex=TTL_S)
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
         return {"ok": False, "reason": "error"}

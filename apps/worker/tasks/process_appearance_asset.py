@@ -31,7 +31,8 @@ import tempfile
 
 import structlog
 
-from app import app
+# Must stay first: app loads .env before db reads DATABASE_URL at import.
+from app import app  # isort: skip
 import db
 import storage
 from imaging import probe_dimensions
@@ -101,7 +102,7 @@ def optimize(self, tenant_id: str, kind: str) -> dict:
 
     # Externe URL (http(s)://) nicht anfassen — könnte bewusst eine
     # CDN-URL sein.
-    if src_key.startswith("http://") or src_key.startswith("https://"):
+    if src_key.startswith(("http://", "https://")):
         log.info("appearance.external_url_skip", tenantId=tenant_id)
         return {"ok": False, "reason": "external_url"}
 
@@ -123,7 +124,7 @@ def optimize(self, tenant_id: str, kind: str) -> dict:
         src_path = os.path.join(tmpdir, "src")
         try:
             storage.download_to_file(src_key, src_path)
-        except Exception as err:  # noqa: BLE001
+        except Exception as err:
             log.warning(
                 "appearance.download_failed",
                 tenantId=tenant_id,
@@ -144,7 +145,7 @@ def optimize(self, tenant_id: str, kind: str) -> dict:
                 _extract_or_demosaic(src_path, jpeg_path)
                 work_path = jpeg_path
                 already_target = False
-            except Exception as err:  # noqa: BLE001
+            except Exception as err:
                 log.warning(
                     "appearance.raw_demosaic_failed",
                     tenantId=tenant_id,
@@ -155,7 +156,7 @@ def optimize(self, tenant_id: str, kind: str) -> dict:
 
         try:
             width, height = probe_dimensions(work_path, autorotate=True)
-        except Exception as err:  # noqa: BLE001
+        except Exception as err:
             # libvips kann das Format evtl. nicht direkt öffnen (z.B.
             # JPEG 2000 ohne OpenJPEG-Support). Wenn es noch das Original
             # ist, als letzten Versuch über Pillow zu JPEG transcodieren.
@@ -175,7 +176,7 @@ def optimize(self, tenant_id: str, kind: str) -> dict:
             already_target = False
             try:
                 width, height = probe_dimensions(work_path, autorotate=True)
-            except Exception as err2:  # noqa: BLE001
+            except Exception as err2:
                 log.warning(
                     "appearance.probe_failed",
                     tenantId=tenant_id,
@@ -220,7 +221,7 @@ def optimize(self, tenant_id: str, kind: str) -> dict:
         new_key = src_key.rsplit(".", 1)[0] + "." + target_ext
         try:
             storage.upload_file(out_path, new_key, content_type)
-        except Exception as err:  # noqa: BLE001
+        except Exception as err:
             log.warning(
                 "appearance.upload_failed",
                 tenantId=tenant_id,
@@ -247,13 +248,13 @@ def optimize(self, tenant_id: str, kind: str) -> dict:
                 )
                 try:
                     storage.delete_object(new_key)
-                except Exception:  # noqa: BLE001
+                except Exception:
                     pass
                 return {"ok": False, "reason": "stale_key"}
 
             try:
                 storage.delete_object(src_key)
-            except Exception as err:  # noqa: BLE001
+            except Exception as err:
                 log.warning(
                     "appearance.cleanup_failed",
                     tenantId=tenant_id,
@@ -292,6 +293,6 @@ def _transcode_via_pillow(src_path: str, tmpdir: str) -> str | None:
         with PILImage.open(src_path) as im:
             im.convert("RGB").save(out, "JPEG", quality=92)
         return out
-    except Exception as err:  # noqa: BLE001
+    except Exception as err:
         log.warning("appearance.pillow_transcode_failed", err=str(err))
         return None

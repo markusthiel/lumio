@@ -27,7 +27,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from exif_meta import (  # noqa: E402
+from exif_meta import (
     _parse_exif_datetime,
     extract_metadata,
     extract_original_md5,

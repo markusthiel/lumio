@@ -34,17 +34,16 @@ import json
 import os
 import tempfile
 import zipfile
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 import structlog
-import error_codes
 from botocore.exceptions import ClientError
 
+import error_codes
 from app import app
 from db import get_conn
-from storage import get_s3_client, get_bucket
-
+from storage import get_bucket, get_s3_client
 
 log = structlog.get_logger(__name__)
 
@@ -119,11 +118,11 @@ def _build(*, tenant_id: str, gallery_id: str) -> dict[str, Any]:
     comments = _fetch_comments(gallery_id)
     selections = _fetch_selections(gallery_id)
 
-    ts = datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
+    ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     safe_slug = "".join(c if c.isalnum() or c in "-_" else "_" for c in meta["slug"])
     out_key = f"t/{tenant_id}/exports/{ts}_{safe_slug}.zip"
 
-    tmp = tempfile.NamedTemporaryFile(
+    tmp = tempfile.NamedTemporaryFile(  # noqa: SIM115 - handle outlives this scope (delete=False, closed in finally)
         prefix="lumio-export-", suffix=".zip", delete=False
     )
     tmp_path = tmp.name
@@ -152,7 +151,7 @@ def _build(*, tenant_id: str, gallery_id: str) -> dict[str, Any]:
 
                 zinfo = zipfile.ZipInfo(filename=arcname)
                 zinfo.compress_type = zipfile.ZIP_STORED
-                zinfo.date_time = datetime.utcnow().timetuple()[:6]
+                zinfo.date_time = datetime.now(UTC).timetuple()[:6]
                 with zf.open(zinfo, mode="w", force_zip64=True) as zentry:
                     body = obj["Body"]
                     while True:
@@ -184,7 +183,7 @@ def _build(*, tenant_id: str, gallery_id: str) -> dict[str, Any]:
             # referenzieren kann (filename_in_zip).
             metadata = {
                 "export": {
-                    "generated_at": datetime.utcnow().isoformat() + "Z",
+                    "generated_at": datetime.now(UTC).replace(tzinfo=None).isoformat() + "Z",
                     "tool": "Lumio",
                     "version": 1,
                 },
@@ -415,7 +414,7 @@ def _readme_text(meta: dict, file_count: int) -> str:
         f"Galerie:     {meta['title']}\n"
         f"Slug:        {meta['slug']}\n"
         f"Dateien:     {file_count}\n"
-        f"Exportiert:  {datetime.utcnow().isoformat()}Z\n\n"
+        f"Exportiert:  {datetime.now(UTC).replace(tzinfo=None).isoformat()}Z\n\n"
         f"Verzeichnisse:\n"
         f"  originals/    — alle Originaldateien dieser Galerie\n"
         f"  metadata.json — Tags, Auswahl, Markierungen, Kommentare\n\n"

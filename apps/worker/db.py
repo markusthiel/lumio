@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Iterator, Any
+from typing import Any
 
 import psycopg
 from psycopg.rows import dict_row
-
 
 DATABASE_URL = os.environ["DATABASE_URL"]
 

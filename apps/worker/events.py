@@ -23,7 +23,6 @@ import os
 from typing import Any
 
 import redis as redis_lib  # type: ignore
-
 import structlog
 
 _REDIS_URL = os.environ.get("REDIS_URL", "redis://redis:6379/0")
@@ -49,7 +48,7 @@ def publish(gallery_id: str, event: dict[str, Any]) -> None:
             json.dumps(event),
         )
     except Exception as err:
-        log.warn("events.publish_failed", gallery_id=gallery_id, err=str(err))
+        log.warning("events.publish_failed", gallery_id=gallery_id, err=str(err))
 
 
 def file_status(

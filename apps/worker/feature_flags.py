@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import os
 import time
-from typing import Optional
 
 from db import get_conn
 
@@ -65,7 +64,7 @@ def is_feature_enabled(tenant_id: str, flag_key: str) -> bool:
     return enabled
 
 
-def invalidate_cache(tenant_id: Optional[str] = None) -> None:
+def invalidate_cache(tenant_id: str | None = None) -> None:
     """Wenn ein anderer Prozess uns sagt 'der Flag X hat sich geaendert'.
     Aktuell noch nicht von der API gerufen — wir warten den 60s-TTL ab.
     """

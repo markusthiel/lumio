@@ -13,7 +13,6 @@ import types
 
 import pytest
 
-
 # Stub für native deps anlegen, BEVOR irgendwas aus tasks.process_video importiert
 sys.modules.setdefault("pyvips", types.ModuleType("pyvips"))
 sys.modules.setdefault("rawpy", types.ModuleType("rawpy"))

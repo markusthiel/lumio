@@ -23,8 +23,8 @@ from __future__ import annotations
 import os
 import sys
 import uuid
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Iterator
 
 import psycopg
 import pytest
@@ -91,8 +91,8 @@ def env() -> Iterator[dict]:
     else:
         if not DOCKER_OK:
             pytest.skip("Docker nicht verfügbar")
-        from testcontainers.postgres import PostgresContainer
         from testcontainers.minio import MinioContainer
+        from testcontainers.postgres import PostgresContainer
 
         postgres = PostgresContainer("postgres:16-alpine")
         postgres.start()

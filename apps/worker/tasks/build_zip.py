@@ -38,18 +38,17 @@ from __future__ import annotations
 import os
 import re
 import tempfile
-import error_codes
 import zipfile
-from datetime import datetime
+from datetime import UTC, datetime
 
 import structlog
 from botocore.exceptions import ClientError
 
+import error_codes
 from app import app
-from storage import get_s3_client, get_bucket
 from db import get_conn
+from storage import get_bucket, get_s3_client
 from ziputil import prepare_entry
-
 
 log = structlog.get_logger(__name__)
 
@@ -146,7 +145,7 @@ def _build(*, zip_download_id: str, tenant_id: str, gallery_id: str,
     if not files:
         raise ValueError("no files to zip")
 
-    ts = datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
+    ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     # Cap kommt normalerweise aus dem Tenant-Setting (von der API im Job
     # mitgegeben). Fehlt er (Alt-Job / Mixed-Deploy), ENV-Fallback.
     cap = part_max_bytes if (part_max_bytes and part_max_bytes > 0) else _part_max_bytes()
@@ -260,7 +259,7 @@ def _pack_and_upload(s3, bucket: str, files: list[dict],
     übersprungen (nicht fatal), packed_count zählt die tatsächlich
     eingepackten Dateien.
     """
-    tmp = tempfile.NamedTemporaryFile(
+    tmp = tempfile.NamedTemporaryFile(  # noqa: SIM115 - handle outlives this scope (delete=False, closed in finally)
         prefix="lumio-zip-", suffix=".zip", delete=False
     )
     tmp_path = tmp.name
@@ -276,7 +275,7 @@ def _pack_and_upload(s3, bucket: str, files: list[dict],
                 arcname = _dedupe_name(f["original_filename"], seen_names)
                 zinfo = zipfile.ZipInfo(filename=arcname)
                 zinfo.compress_type = zipfile.ZIP_STORED
-                zinfo.date_time = datetime.utcnow().timetuple()[:6]
+                zinfo.date_time = datetime.now(UTC).timetuple()[:6]
 
                 try:
                     obj = s3.get_object(Bucket=bucket, Key=f["storage_key"])

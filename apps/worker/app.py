@@ -13,6 +13,7 @@ Konfiguration kommt vollständig aus Environment-Variablen.
 from __future__ import annotations
 
 import os
+
 import structlog
 from celery import Celery
 from dotenv import load_dotenv

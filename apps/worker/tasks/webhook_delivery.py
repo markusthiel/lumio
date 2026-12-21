@@ -49,24 +49,21 @@ import hmac
 import json
 import os
 import time
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request
 
 import redis
 import structlog
-from celery.exceptions import Reject
 
+from app import app
+from db import get_conn
 from net_guard import (
     BlockedTargetError,
     assert_public_https_url,
     build_no_redirect_opener,
 )
-
-from app import app
-from db import get_conn
-
 
 log = structlog.get_logger("lumio.webhook_delivery")
 
@@ -87,7 +84,7 @@ def _sign(secret: str, timestamp: int, body: bytes) -> str:
     """HMAC-SHA256 über `timestamp.body`. Format identisch zur API-Seite
     in services/webhooks.ts.signPayload — beide müssen synchron bleiben,
     sonst funktioniert kein Empfänger."""
-    payload = f"{timestamp}.".encode("utf-8") + body
+    payload = f"{timestamp}.".encode() + body
     mac = hmac.new(secret.encode("utf-8"), payload, hashlib.sha256)
     return f"sha256={mac.hexdigest()}"
 
@@ -177,7 +174,7 @@ def _schedule_retry(
 ) -> None:
     """Failed-but-retryable: nextAttemptAt setzen und Job neu queuen."""
     delay = BACKOFF_SECONDS[attempts - 1]
-    next_at = datetime.now(timezone.utc) + timedelta(seconds=delay)
+    next_at = datetime.now(UTC) + timedelta(seconds=delay)
     with get_conn() as conn:
         conn.execute(
             """

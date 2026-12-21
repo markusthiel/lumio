@@ -35,7 +35,6 @@ from app import app
 from db import get_conn
 from storage import delete_prefix
 
-
 log = structlog.get_logger(__name__)
 
 
@@ -148,7 +147,7 @@ def cleanup_expired_exports(self) -> dict:
     desselben Tenants löschen.
     """
     log.info("cleanup_expired_exports.start")
-    from storage import get_s3_client, get_bucket  # lazy fuer Import-Zyklen-Sicherheit
+    from storage import get_bucket, get_s3_client  # lazy fuer Import-Zyklen-Sicherheit
 
     s3 = get_s3_client()
     bucket = get_bucket()

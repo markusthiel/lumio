@@ -28,25 +28,25 @@ from __future__ import annotations
 import os
 import tempfile
 import zipfile
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 import structlog
 
 from app import app
-from storage import get_s3_client, get_bucket
-from ziputil import prepare_entry
+from storage import get_bucket, get_s3_client
 
 # Status-/Upload-Helfer aus export_zip wiederverwenden — identische
 # tenant_export_items-Tabelle, identisches Multipart-Upload.
 from tasks.export_zip import (
-    _set_item_status,
-    _set_item_ready,
-    _set_item_failed,
+    _dedupe_name,
     _maybe_finalize_export,
     _multipart_upload,
-    _dedupe_name,
+    _set_item_failed,
+    _set_item_ready,
+    _set_item_status,
 )
+from ziputil import prepare_entry
 
 log = structlog.get_logger(__name__)
 
@@ -126,10 +126,10 @@ def _build(*, tenant_id: str, gallery_id: str) -> dict[str, Any]:
             "(evtl. außerhalb des Aufbewahrungsfensters von 30 Tagen)."
         )
 
-    ts = datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
+    ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     out_key = f"t/{tenant_id}/exports/recovered_{ts}_{gallery_id}.zip"
 
-    tmp = tempfile.NamedTemporaryFile(
+    tmp = tempfile.NamedTemporaryFile(  # noqa: SIM115 - handle outlives this scope (delete=False, closed in finally)
         prefix="lumio-recover-", suffix=".zip", delete=False
     )
     tmp_path = tmp.name
@@ -146,7 +146,7 @@ def _build(*, tenant_id: str, gallery_id: str) -> dict[str, Any]:
                     obj = s3.get_object(
                         Bucket=bucket, Key=key, VersionId=version_id
                     )
-                except Exception as e:  # noqa: BLE001
+                except Exception as e:
                     # Einzelnes Objekt nicht lesbar (z.B. Version inzwischen
                     # durch Lifecycle entfernt) → überspringen, Rest retten.
                     log.warning(
@@ -156,7 +156,7 @@ def _build(*, tenant_id: str, gallery_id: str) -> dict[str, Any]:
                     continue
                 zinfo = zipfile.ZipInfo(filename=arcname)
                 zinfo.compress_type = zipfile.ZIP_STORED
-                zinfo.date_time = datetime.utcnow().timetuple()[:6]
+                zinfo.date_time = datetime.now(UTC).timetuple()[:6]
                 # Ohne gesetzte Größe schreibt zipfile einen 32-Bit-Eintrag
                 # und bricht ab 2 GiB ab — siehe ziputil.py.
                 force64 = prepare_entry(zinfo, obj.get("ContentLength"))

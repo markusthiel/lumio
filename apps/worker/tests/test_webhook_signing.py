@@ -26,7 +26,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379")
 os.environ.setdefault("DATABASE_URL", "postgres://test:test@localhost/test")
 
-from tasks.webhook_delivery import _sign, _is_retryable  # noqa: E402
+from tasks.webhook_delivery import _is_retryable, _sign
 
 
 def test_sign_matches_known_fixture():
@@ -35,10 +35,6 @@ def test_sign_matches_known_fixture():
       hmac_sha256("test_secret", "1700000000.{\"hello\":\"world\"}")"""
     body = b'{"hello":"world"}'
     sig = _sign("test_secret", 1700000000, body)
-    expected = (
-        "sha256=" "31fa84a9d7fa540e92a4ee0e1ad8e8c8bd"
-        "fe6c12cd7b1cd03fb0b9d4d54a99af0"
-    )
     # Wir berechnen den Erwartungswert direkt statt ihn hier mitzuhardcoden,
     # damit der Test selbsterklärend bleibt. Der eigentliche Test ist die
     # nächste Assertion: identische API-Implementation.

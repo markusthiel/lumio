@@ -77,6 +77,9 @@ jobs:
             libvips-dev libraw-dev libheif-dev libpq-dev
           rm -rf /var/lib/apt/lists/*
       - name: Install Python dependencies
-        run: pip install --no-cache-dir -r requirements.txt pytest
+        # ruff is pinned: see apps/worker/ruff.toml (required-version).
+        run: pip install --no-cache-dir -r requirements.txt pytest ruff==0.17.8
+      - name: Lint (ruff)
+        run: ruff check . --no-cache --output-format=github
       - name: Test (unit)
         run: pytest tests --ignore=tests/integration

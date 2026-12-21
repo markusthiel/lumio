@@ -15,7 +15,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from exif_meta import (  # noqa: E402
+from exif_meta import (
     _camera_from_record,
     _keyword_paths_from_record,
     extract_all,

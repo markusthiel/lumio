@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 Lumio Worker — Backfill CLI
 
