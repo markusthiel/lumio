@@ -1294,6 +1294,18 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
         });
       }
 
+      // Record activity, as the studio resign does: the stale upload sweep
+      // (services/stale-uploads.ts) gives up uploads by their last
+      // updatedAt. Conditional on "uploading": if the row was swept or
+      // completed in the meantime, hand out no new URLs.
+      const touched = await prisma.file.updateMany({
+        where: { id: file.id, uploadLinkId: link.id, status: "uploading" },
+        data: { updatedAt: new Date() },
+      });
+      if (touched.count === 0) {
+        return reply.status(409).send({ error: "not_uploadable" });
+      }
+
       if (Number(file.sizeBytes) <= MULTIPART_THRESHOLD) {
         const uploadUrl = await presignPut({
           key: file.storageKey,

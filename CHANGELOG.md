@@ -29,6 +29,9 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Fixed
+- Uploads that were started but never completed are cleaned up. Every 6 hours the API removes files that have been stuck in "uploading" with no activity for 7 days (the start of the upload, or the last time the client fetched fresh upload URLs for it): the file entry, which so far counted against the studio's storage quota, then the stored object and the parts of an unfinished multipart upload. Before this, a client that never finished an upload, for example through a public upload link, left these behind for good. An upload that is completed while the cleanup runs is never removed: either it keeps its file, or its completion fails with an error. If object storage cannot be reached, nothing is removed and the run stops after a few errors; if the storage does not support or allow listing multipart uploads, files large enough to be uploaded in parts are left alone and the log says so once per run. On existing installations the first run (shortly after the update) also removes such leftovers from the past, up to 1,000 per run, so a large backlog takes a few runs.
+
 ### Added
 - `SECURITY.md`: security problems can now be reported privately through GitHub instead of public issues. (#127, thanks to NilsR0711)
 
