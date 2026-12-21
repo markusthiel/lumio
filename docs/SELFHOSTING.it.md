@@ -297,9 +297,14 @@ Dovrebbe comparire l'indirizzo pubblico del telefono. Se vedi solo indirizzi pri
   comunque
 - **Non esporre la porta Postgres verso l'esterno** – il default è già
   corretto, raggiungibile solo internamente
-- **Metti in sicurezza la console MinIO (porta 9001)** – nel compose di
-  produzione non è raggiungibile dall'esterno di default, solo via
-  `docker exec`
+- **Console dello storage (porta 9001)** – di default è in ascolto solo su
+  `127.0.0.1` e quindi non è raggiungibile dall'esterno. Per aprirla usa un
+  tunnel SSH (`ssh -L 9001:127.0.0.1:9001 user@tuo-server`, poi
+  http://localhost:9001/rustfs/console/ con RustFS oppure
+  http://localhost:9001 con MinIO). `MINIO_CONSOLE_BIND_IP` nel file `.env`
+  cambia l'indirizzo; impostalo al massimo su un IP di rete privata, perché
+  le porte pubblicate da Docker aggirano `ufw`. La porta S3
+  9000 resta pubblica di proposito (upload dal browser senza sottodominio S3)
 - **Cripta i backup** quando sono archiviati su storage di terze parti
   (`gpg`, `restic`, `borg`)
 - **Login SSH solo con chiave** sul server, nessuna autenticazione via

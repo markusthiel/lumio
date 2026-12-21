@@ -266,7 +266,7 @@ Die öffentliche Adresse des Handys sollte auftauchen. Siehst du nur private Adr
 
 - **`.env` niemals committen** – steht in `.gitignore`, aber check trotzdem
 - **Postgres-Port nicht nach außen exponieren** – Default schon korrekt, nur intern erreichbar
-- **MinIO-Console (Port 9001) absichern** – im Production-Compose ist sie standardmäßig nicht von außen erreichbar, nur über `docker exec`
+- **Speicher-Konsole (Port 9001)** – standardmäßig an `127.0.0.1` gebunden und damit von außen nicht erreichbar. Zum Öffnen einen SSH-Tunnel nutzen (`ssh -L 9001:127.0.0.1:9001 user@dein-server`, dann http://localhost:9001/rustfs/console/ bei RustFS bzw. http://localhost:9001 bei MinIO). `MINIO_CONSOLE_BIND_IP` in der `.env` ändert die Adresse; höchstens auf eine private Netz-IP setzen, denn von Docker veröffentlichte Ports umgehen `ufw`. Der S3-Port 9000 bleibt bewusst öffentlich (Browser-Uploads ohne S3-Subdomain)
 - **Backups verschlüsseln** wenn auf fremdem Storage gelagert (`gpg`, `restic`, `borg`)
 - **SSH-Key-only Login** auf dem Server, keine Passwort-Auth
 - **Unattended-Upgrades** für OS-Patches aktivieren

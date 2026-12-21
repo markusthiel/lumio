@@ -380,7 +380,11 @@ services:
       - minio_data:/data
     ports:
       - "${MINIO_API_PORT:-9000}:9000"       # S3 API
-      - "${MINIO_CONSOLE_PORT:-9001}:9001"   # Web-Konsole
+      # Web console: bound to 127.0.0.1 by default, so it is not reachable
+      # from outside (use an SSH tunnel). MINIO_CONSOLE_BIND_IP changes the
+      # address, e.g. to a private network IP. The S3 API port above stays
+      # public: without an S3 subdomain browsers upload to it directly.
+      - "${MINIO_CONSOLE_BIND_IP:-127.0.0.1}:${MINIO_CONSOLE_PORT:-9001}:9001"
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:9000/minio/health/live"]
       interval: 10s
