@@ -32,9 +32,19 @@ const m = vi.hoisted(() => ({
 
 vi.mock("../db.js", () => ({
   prisma: {
-    tenant: { findUnique: m.tenantFindUnique, delete: m.tenantDelete },
+    billingSubscription: { fields: { readOnlySince: { __field: "readOnlySince" } } },
+    // The deletions use a conditional deleteMany (see
+    // tenant-deletion.race.test.ts); the billing purge wraps it in a
+    // transaction after a row lock.
+    tenant: { findUnique: m.tenantFindUnique, deleteMany: m.tenantDelete },
     file: { findMany: m.fileFindMany },
     user: { findMany: async () => [] },
+    $queryRaw: async () => [],
+    $transaction: async (ops: Promise<unknown>[]) => {
+      const out: unknown[] = [];
+      for (const op of ops) out.push(await op);
+      return out;
+    },
   },
 }));
 // The real storage-cleanup helper runs; only the queue is replaced.
@@ -69,6 +79,11 @@ function tenantRow(status: string) {
     stripeCustomerId: null,
     watermarkImageKey: `t/${TENANT}/watermark.png`,
     users: [{ email: "owner@example.test", name: "O", locale: "en" }],
+    subscription: {
+      readOnlySince: new Date(Date.now() - 400 * 86_400_000),
+      archivedSince: new Date(Date.now() - 300 * 86_400_000),
+      purgeScheduledFor: new Date(Date.now() - 1000),
+    },
   };
 }
 
@@ -85,6 +100,7 @@ beforeEach(() => {
   });
   m.tenantDelete.mockImplementation(async () => {
     calls.push("cascade");
+    return { count: 1 };
   });
   m.sendMail.mockImplementation(async () => {
     calls.push("mail");

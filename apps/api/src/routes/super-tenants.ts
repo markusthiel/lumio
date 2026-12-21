@@ -903,6 +903,14 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         actorType: "super_admin",
         ipAddress: req.ip,
       });
+      // The deletion run won the race between the check above and the
+      // cancel: answer like the check does.
+      if (result.status === "not_pending") {
+        return reply.status(409).send({
+          error: "not_pending_deletion",
+          message: "Dieser Tenant ist nicht in der Karenzphase.",
+        });
+      }
 
       return { ok: true, status: result.status };
     }
