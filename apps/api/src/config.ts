@@ -253,23 +253,43 @@ export type AppConfig = typeof config;
  * öffentlich im Repo, ein vergessener Wert würde fälschbare Tokens
  * bedeuten. Lieber hart abbrechen als unsicher laufen.
  *
+ * S3_ACCESS_KEY/S3_SECRET_KEY are checked too: docker-compose uses them as
+ * the root credentials of the bundled MinIO/RustFS, so the .env.example
+ * placeholder would give anyone full access to the stored files.
+ *
  * Greift nur in Production, damit lokale Dev-/Test-Setups mit simplen
  * Werten weiter funktionieren.
  */
+const GUARDED_SECRETS = [
+  "JWT_SECRET",
+  "SESSION_SECRET",
+  "S3_ACCESS_KEY",
+  "S3_SECRET_KEY",
+] as const;
+type GuardedSecret = (typeof GUARDED_SECRETS)[number];
+
+const looksDefault = (v: string) =>
+  /changeme/i.test(v) || /^your[_-]/i.test(v) || /placeholder/i.test(v);
+
+/** Returns the names of secrets that still look like a placeholder. */
+export function findWeakSecrets(
+  env: Partial<Record<GuardedSecret, string>>
+): GuardedSecret[] {
+  return GUARDED_SECRETS.filter((key) => {
+    const val = env[key];
+    return typeof val === "string" && val !== "" && looksDefault(val);
+  });
+}
+
 if (config.NODE_ENV === "production") {
-  const weak: string[] = [];
-  const looksDefault = (v: string) =>
-    /changeme/i.test(v) || /^your[_-]/i.test(v) || /placeholder/i.test(v);
-  for (const key of ["JWT_SECRET", "SESSION_SECRET"] as const) {
-    const val = config[key];
-    if (looksDefault(val)) weak.push(key);
-  }
+  const weak = findWeakSecrets(config);
   if (weak.length > 0) {
     console.error(
       `[lumio:api] Refusing to start: insecure secret(s) detected: ${weak.join(", ")}.\n` +
         `Set strong, unique values (e.g. \`openssl rand -base64 32\`). ` +
         `The placeholder values from .env.example are publicly known and ` +
-        `would allow forging session/visitor tokens.`
+        `would allow forging session/visitor tokens or accessing the ` +
+        `object storage.`
     );
     process.exit(1);
   }

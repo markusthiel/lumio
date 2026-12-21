@@ -200,19 +200,24 @@ weil's leichter zu merken ist.
 
 ### Boot-Guard: Platzhalter-Secrets blockieren den Start
 
-Die API **verweigert den Start**, wenn `JWT_SECRET` oder `SESSION_SECRET`
-noch die öffentlich bekannten Platzhalter aus `.env.example` sind:
+Die API **verweigert den Start**, wenn `JWT_SECRET`, `SESSION_SECRET`,
+`S3_ACCESS_KEY` oder `S3_SECRET_KEY` noch die öffentlich bekannten
+Platzhalter aus `.env.example` sind:
 
 ```
 [lumio:api] Refusing to start: insecure secret(s) detected: JWT_SECRET, SESSION_SECRET.
 ```
 
 Das ist Absicht — diese Werte sind im Repo einsehbar, jeder könnte damit
-Tokens fälschen. Starke Werte setzen:
+Tokens fälschen oder, mit den S3-Schlüsseln (den Root-Zugangsdaten des
+mitgelieferten MinIO/RustFS), die gespeicherten Dateien lesen und löschen.
+Starke Werte setzen:
 
 ```
 openssl rand -base64 32   # → JWT_SECRET
 openssl rand -base64 32   # → SESSION_SECRET
+openssl rand -hex 12      # → S3_ACCESS_KEY
+openssl rand -base64 32 | tr -d '/+='   # → S3_SECRET_KEY
 ```
 
 ### App-Secrets rotieren (`JWT_SECRET` / `SESSION_SECRET`)

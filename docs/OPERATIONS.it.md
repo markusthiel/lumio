@@ -173,17 +173,19 @@ docker compose \
 
 ### Boot guard: i secret placeholder bloccano l'avvio
 
-L'API **rifiuta di avviarsi** se `JWT_SECRET` o `SESSION_SECRET` sono ancora i placeholder pubblicamente noti di `.env.example`:
+L'API **rifiuta di avviarsi** se `JWT_SECRET`, `SESSION_SECRET`, `S3_ACCESS_KEY` o `S3_SECRET_KEY` sono ancora i placeholder pubblicamente noti di `.env.example`:
 
 ```
 [lumio:api] Refusing to start: insecure secret(s) detected: JWT_SECRET, SESSION_SECRET.
 ```
 
-È voluto — questi valori sono visibili nel repo, chiunque potrebbe falsificare token con essi. Imposta valori robusti:
+È voluto — questi valori sono visibili nel repo, chiunque potrebbe falsificare token con essi o, con le chiavi S3 (le credenziali root del MinIO/RustFS incluso), leggere e cancellare i file archiviati. Imposta valori robusti:
 
 ```
 openssl rand -base64 32   # → JWT_SECRET
 openssl rand -base64 32   # → SESSION_SECRET
+openssl rand -hex 12      # → S3_ACCESS_KEY
+openssl rand -base64 32 | tr -d '/+='   # → S3_SECRET_KEY
 ```
 
 ### Ruotare i secret dell'app (`JWT_SECRET` / `SESSION_SECRET`)

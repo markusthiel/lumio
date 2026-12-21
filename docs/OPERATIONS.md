@@ -173,17 +173,19 @@ docker compose \
 
 ### Boot guard: placeholder secrets block the start
 
-The API **refuses to start** if `JWT_SECRET` or `SESSION_SECRET` are still the publicly known placeholders from `.env.example`:
+The API **refuses to start** if `JWT_SECRET`, `SESSION_SECRET`, `S3_ACCESS_KEY` or `S3_SECRET_KEY` are still the publicly known placeholders from `.env.example`:
 
 ```
 [lumio:api] Refusing to start: insecure secret(s) detected: JWT_SECRET, SESSION_SECRET.
 ```
 
-That's intentional — these values are visible in the repo, anyone could forge tokens with them. Set strong values:
+That's intentional — these values are visible in the repo, anyone could forge tokens with them or, with the S3 keys (the root credentials of the bundled MinIO/RustFS), read and delete the stored files. Set strong values:
 
 ```
 openssl rand -base64 32   # → JWT_SECRET
 openssl rand -base64 32   # → SESSION_SECRET
+openssl rand -hex 12      # → S3_ACCESS_KEY
+openssl rand -base64 32 | tr -d '/+='   # → S3_SECRET_KEY
 ```
 
 ### Rotating app secrets (`JWT_SECRET` / `SESSION_SECRET`)
