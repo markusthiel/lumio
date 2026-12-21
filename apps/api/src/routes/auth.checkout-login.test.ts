@@ -16,6 +16,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const retrieve = vi.hoisted(() => vi.fn());
 const tenantFindUnique = vi.hoisted(() => vi.fn());
+const userFindUnique = vi.hoisted(() => vi.fn());
 const passkeyCount = vi.hoisted(() => vi.fn());
 const tokenCreate = vi.hoisted(() => vi.fn());
 const createSession = vi.hoisted(() => vi.fn());
@@ -29,6 +30,7 @@ vi.mock("../config.js", async (importOriginal) => {
 vi.mock("../db.js", () => ({
   prisma: {
     tenant: { findUnique: tenantFindUnique },
+    user: { findUnique: userFindUnique },
     webauthnCredential: { count: passkeyCount },
     passwordResetToken: { create: tokenCreate },
   },
@@ -50,6 +52,7 @@ import { registerAuthRoutes } from "./auth.js";
 const SESSION_ID = "cs_test_a1b2c3d4e5f6g7h8i9j0";
 const TENANT_ID = "11111111-1111-1111-1111-111111111111";
 const OWNER_ID = "22222222-2222-2222-2222-222222222222";
+const OTHER_TENANT_ID = "33333333-3333-3333-3333-333333333333";
 
 function nowSec() {
   return Math.floor(Date.now() / 1000);
@@ -61,20 +64,37 @@ function signupSession(overrides: Record<string, unknown> = {}) {
     object: "checkout.session",
     mode: "subscription",
     status: "complete",
-    // A signup always starts a 14-day trial: Stripe reports no payment due.
+    // A signup starts a trial; both "paid" and "no_payment_required" are
+    // accepted, which one Stripe reports for it is not verified here.
     payment_status: "no_payment_required",
     created: nowSec() - 120,
     customer: "cus_123",
-    metadata: { lumio_tenant_id: TENANT_ID, lumio_signup: "true" },
+    metadata: {
+      lumio_tenant_id: TENANT_ID,
+      lumio_signup: "true",
+      lumio_signup_user_id: OWNER_ID,
+    },
     ...overrides,
   };
 }
 
-function tenantRow(owner: Record<string, unknown> | null = {}) {
+function tenantRow(overrides: Record<string, unknown> = {}) {
   return {
     id: TENANT_ID,
+    status: "active",
     stripeCustomerId: "cus_123",
-    users: owner ? [{ id: OWNER_ID, totpEnabled: false, ...owner }] : [],
+    ...overrides,
+  };
+}
+
+function signupUser(overrides: Record<string, unknown> = {}) {
+  return {
+    id: OWNER_ID,
+    tenantId: TENANT_ID,
+    role: "owner",
+    status: "active",
+    totpEnabled: false,
+    ...overrides,
   };
 }
 
@@ -107,6 +127,7 @@ describe("POST /auth/checkout-login", () => {
   beforeEach(() => {
     retrieve.mockReset().mockResolvedValue(signupSession());
     tenantFindUnique.mockReset().mockResolvedValue(tenantRow());
+    userFindUnique.mockReset().mockResolvedValue(signupUser());
     passkeyCount.mockReset().mockResolvedValue(0);
     tokenCreate.mockReset().mockResolvedValue({ id: "claim-1" });
     createSession.mockReset().mockResolvedValue({ token: "sess-token" });
@@ -220,7 +241,7 @@ describe("POST /auth/checkout-login", () => {
   });
 
   it("refuses when the owner has TOTP enabled", async () => {
-    tenantFindUnique.mockResolvedValue(tenantRow({ totpEnabled: true }));
+    userFindUnique.mockResolvedValue(signupUser({ totpEnabled: true }));
     const res = await post();
     expect(res.statusCode).toBe(403);
     expect(res.json().error).toBe("two_factor_required");
@@ -258,10 +279,97 @@ describe("POST /auth/checkout-login", () => {
     expectNoLogin(res);
   });
 
-  it("refuses when the tenant has no active owner", async () => {
-    tenantFindUnique.mockResolvedValue(tenantRow(null));
+  it("logs in the user who signed up, looked up by the id in the session", async () => {
+    await post();
+    expect(userFindUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: OWNER_ID } })
+    );
+    expect(createSession).toHaveBeenCalledTimes(1);
+    expect(createSession.mock.calls[0][0].userId).toBe(OWNER_ID);
+    expect(tokenCreate.mock.calls[0][0].data.userId).toBe(OWNER_ID);
+  });
+
+  it("checks the second factor of the user who signed up", async () => {
+    await post();
+    expect(passkeyCount).toHaveBeenCalledWith({ where: { userId: OWNER_ID } });
+  });
+
+  it("refuses a signup session without the signup user id", async () => {
+    retrieve.mockResolvedValue(
+      signupSession({
+        metadata: { lumio_tenant_id: TENANT_ID, lumio_signup: "true" },
+      })
+    );
+    const res = await post();
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error).toBe("session_not_eligible");
+    expectNoLogin(res);
+    expect(userFindUnique).not.toHaveBeenCalled();
+    expect(tokenCreate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["deleted", null],
+    ["demoted to admin", signupUser({ role: "admin" })],
+    ["demoted to member", signupUser({ role: "member" })],
+    ["disabled", signupUser({ status: "disabled" })],
+    ["in another tenant", signupUser({ tenantId: OTHER_TENANT_ID })],
+  ])(
+    "refuses when the user who signed up was %s, and logs in nobody else",
+    async (_label, user) => {
+      userFindUnique.mockResolvedValue(user);
+      const res = await post();
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error).toBe("session_not_eligible");
+      expectNoLogin(res);
+      expect(tokenCreate).not.toHaveBeenCalled();
+      expect(logEvent).not.toHaveBeenCalled();
+    }
+  );
+
+  it("refuses a session without tenant metadata", async () => {
+    retrieve.mockResolvedValue(signupSession({ metadata: {} }));
+    const res = await post();
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe("session_missing_metadata");
+    expectNoLogin(res);
+  });
+
+  it("refuses a session without customer", async () => {
+    retrieve.mockResolvedValue(signupSession({ customer: null }));
+    const res = await post();
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe("session_missing_metadata");
+    expectNoLogin(res);
+  });
+
+  it("refuses when the tenant does not exist", async () => {
+    tenantFindUnique.mockResolvedValue(null);
     const res = await post();
     expect(res.statusCode).toBe(404);
+    expect(res.json().error).toBe("tenant_not_found");
     expectNoLogin(res);
+  });
+
+  it.each(["suspended", "archived"])(
+    "refuses when the tenant is %s, without cookie or audit entry",
+    async (status) => {
+      tenantFindUnique.mockResolvedValue(tenantRow({ status }));
+      const res = await post();
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error).toBe("tenant_inactive");
+      expectNoLogin(res);
+      expect(tokenCreate).not.toHaveBeenCalled();
+      expect(logEvent).not.toHaveBeenCalled();
+    }
+  );
+
+  it("keeps the session claimed when creating the login fails", async () => {
+    createSession.mockRejectedValue(new Error("db down"));
+    const res = await post();
+    expect(res.statusCode).toBe(500);
+    expect(tokenCreate).toHaveBeenCalledTimes(1);
+    expect(res.headers["set-cookie"]).toBeUndefined();
+    expect(logEvent).not.toHaveBeenCalled();
   });
 });

@@ -5,6 +5,10 @@
  * den "setup"-Flow für neu eingeladene Tenant-Owner; "reset" (Passwort
  * vergessen) ist vorbereitet, aber noch nicht verdrahtet.
  *
+ * The table also records used signup Checkout Sessions (kind
+ * "checkout_login", see claimCheckoutLogin) so that each one logs in at
+ * most once.
+ *
  * Token-Sicherheit:
  *   - Klartext-Token nur einmal in der Mail; in der DB nur SHA-256-Hash
  *   - Default-Lebensdauer 72h (3 Tage) für setup — lang genug dass die
@@ -58,14 +62,24 @@ export function buildEmailChangeUrl(token: string): string {
  *  'reset' = Passwort vergessen (24h TTL, knapper weil Recovery-Mails
  *  schneller benutzt werden sollten), 'email_change' = E-Mail-Wechsel
  *  bestaetigen (24h TTL), 'impersonate' = Einmal-Token fuer Super-Admin-
- *  Cross-Subdomain-Login (60s TTL, one-shot). */
-export type TokenKind = "setup" | "reset" | "email_change" | "impersonate";
+ *  Cross-Subdomain-Login (60s TTL, one-shot).
+ *  'checkout_login' = record that a signup Checkout Session was used for
+ *  the auto-login (claimCheckoutLogin). These rows are written already
+ *  used and never looked up as a token; their expiresAt is the end of the
+ *  login window, the TTL below is only the default for that window. */
+export type TokenKind =
+  | "setup"
+  | "reset"
+  | "email_change"
+  | "impersonate"
+  | "checkout_login";
 
 const TTL_MS: Record<TokenKind, number> = {
   setup: 72 * 60 * 60 * 1000,
   reset: 24 * 60 * 60 * 1000,
   email_change: 24 * 60 * 60 * 1000,
   impersonate: 60 * 1000, // 60 Sekunden — nur zum Cross-Domain-Redeem
+  checkout_login: 60 * 60 * 1000, // see CHECKOUT_LOGIN_MAX_AGE_S in auth.ts
 };
 
 export interface CreateSetupTokenResult {
@@ -184,7 +198,7 @@ export async function claimCheckoutLogin(args: {
       data: {
         userId: args.userId,
         tokenHash: hashToken(`checkout_login:${args.sessionId}`),
-        kind: "checkout_login",
+        kind: "checkout_login" satisfies TokenKind,
         expiresAt: args.expiresAt,
         usedAt: new Date(),
       },

@@ -389,6 +389,9 @@ export async function registerSignupRoutes(app: FastifyInstance) {
       metadata: {
         lumio_tenant_id: tenantId,
         lumio_signup: "true",
+        // POST /auth/checkout-login logs in exactly this user and nobody
+        // else of the tenant.
+        lumio_signup_user_id: userId,
       },
     });
     } catch (err) {

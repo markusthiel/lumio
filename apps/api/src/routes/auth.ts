@@ -1458,15 +1458,22 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   // success_url (browser history, proxy logs) and POST /billing/subscription
   // hands one to any logged-in team member. So a session id only logs in if
   //   - the session was created by the public signup (metadata
-  //     lumio_signup = "true"; checkouts started from the studio never log
-  //     anyone in),
-  //   - the checkout is complete and paid, or needs no payment now (the
-  //     signup always starts a trial, for which Stripe reports
-  //     payment_status "no_payment_required"),
+  //     lumio_signup = "true" and lumio_signup_user_id; checkouts started
+  //     from the studio never log anyone in),
+  //   - the checkout is complete and its payment_status is "paid" or
+  //     "no_payment_required" (the signup starts a trial; which of the two
+  //     Stripe reports for it is not pinned down, both are accepted),
   //   - it was created at most CHECKOUT_LOGIN_MAX_AGE_S ago,
-  //   - its customer is the tenant's Stripe customer,
-  //   - it was not used for a login before (claimCheckoutLogin),
-  //   - the owner has no second factor; otherwise they log in normally.
+  //   - its customer is the tenant's Stripe customer and the tenant is
+  //     operational (same rule as /auth/login),
+  //   - the user who signed up still exists, is active and still an owner
+  //     of that tenant; only that user is ever logged in,
+  //   - that user has no second factor; otherwise they log in normally,
+  //   - it was not used for a login before (claimCheckoutLogin).
+  // Single use: the claim row cascades with the user who signed up. Once
+  // that user is gone, the check above refuses the session for good (user
+  // ids are random UUIDs and never come back), so losing the claim row
+  // cannot make the session usable again.
   // Plus rate limit 5/min. If the auto-login is refused, the welcome page
   // sends the user to the regular login.
   if (config.BILLING_ENABLED) {
@@ -1487,16 +1494,18 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           return reply.status(400).send({ error: "invalid_session_id" });
         }
 
-        // Stripe-Session holen + expanden, damit wir Customer-ID
-        // direkt im Objekt haben (ohne extra Fetch).
+        // Fetch the session from Stripe; the customer comes as an id.
         let session;
         try {
           session = await getStripe().checkout.sessions.retrieve(
             body.data.sessionId
           );
         } catch (err) {
+          // Stripe's error message repeats the session id, so only the
+          // error type and code are logged.
+          const e = (err ?? {}) as { type?: unknown; code?: unknown };
           app.log.warn(
-            { err: err instanceof Error ? err.message : String(err) },
+            { errType: e.type ?? null, errCode: e.code ?? null },
             "auth.checkout_login.stripe_retrieve_failed"
           );
           return reply.status(404).send({ error: "session_not_found" });
@@ -1515,8 +1524,10 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           });
         }
 
+        const signupUserId = session.metadata?.lumio_signup_user_id;
         if (
           session.metadata?.lumio_signup !== "true" ||
+          !signupUserId ||
           session.status !== "complete" ||
           (session.payment_status !== "paid" &&
             session.payment_status !== "no_payment_required")
@@ -1536,16 +1547,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         // zu einem anderen Tenant bekommt.
         const tenant = await prisma.tenant.findUnique({
           where: { id: tenantId },
-          select: {
-            id: true,
-            stripeCustomerId: true,
-            users: {
-              where: { role: "owner", status: "active" },
-              select: { id: true, totpEnabled: true },
-              take: 1,
-              orderBy: { createdAt: "asc" },
-            },
-          },
+          select: { id: true, status: true, stripeCustomerId: true },
         });
         if (!tenant) {
           return reply.status(404).send({ error: "tenant_not_found" });
@@ -1553,7 +1555,6 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         if (tenant.stripeCustomerId !== customerId) {
           app.log.warn(
             {
-              sessionId: body.data.sessionId,
               tenantId,
               sessionCustomerId: customerId,
               dbCustomerId: tenant.stripeCustomerId,
@@ -1565,9 +1566,29 @@ export async function registerAuthRoutes(app: FastifyInstance) {
             message: "Session gehört nicht zu diesem Tenant.",
           });
         }
-        const owner = tenant.users[0];
-        if (!owner) {
-          return reply.status(404).send({ error: "no_owner_user" });
+        if (!isTenantOperational(tenant.status)) {
+          return reply.status(403).send({ error: "tenant_inactive" });
+        }
+
+        // Only the user who signed up, and only while they are still an
+        // active owner of this tenant. Nobody else is ever logged in.
+        const owner = await prisma.user.findUnique({
+          where: { id: signupUserId },
+          select: {
+            id: true,
+            tenantId: true,
+            role: true,
+            status: true,
+            totpEnabled: true,
+          },
+        });
+        if (
+          !owner ||
+          owner.tenantId !== tenant.id ||
+          owner.role !== "owner" ||
+          owner.status !== "active"
+        ) {
+          return reply.status(403).send({ error: "session_not_eligible" });
         }
 
         // Never skip a second factor: with TOTP or a passkey the owner
@@ -1607,7 +1628,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         });
 
         app.log.info(
-          { tenantId, userId: owner.id, sessionId: body.data.sessionId },
+          { tenantId, userId: owner.id },
           "auth.checkout_login.success"
         );
         return { ok: true };
