@@ -50,8 +50,8 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Test
-        run: npm test
+      - name: Test (with coverage summary)
+        run: npm run test:coverage
 
   # ---------------------------------------------------------------------------
   # Frontend — Next.js

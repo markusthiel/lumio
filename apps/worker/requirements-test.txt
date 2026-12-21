@@ -11,3 +11,4 @@ boto3>=1.35.0
 psycopg[binary]>=3.2.0
 Pillow>=11.0.0      # für Fixture-Erzeugung in conftest
 pytest>=8.3.0
+pytest-cov>=5.0.0   # coverage: pytest --cov (see .coveragerc)

@@ -1,0 +1,9 @@
+# Coverage settings for `pytest --cov`. Counts every worker source file,
+# including ones no test imports, so untested modules lower the number.
+[run]
+source = .
+omit =
+    tests/*
+
+[report]
+skip_empty = true

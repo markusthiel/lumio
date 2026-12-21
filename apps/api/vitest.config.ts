@@ -8,7 +8,12 @@ export default defineConfig({
     include: ["src/**/*.test.ts"],
     coverage: {
       provider: "v8",
-      reporter: ["text", "html"],
+      reporter: ["text-summary", "html"],
+      // Count every source file, not only the ones a test happens to
+      // import — otherwise untested files would not lower the number.
+      all: true,
+      include: ["src/**/*.ts"],
+      exclude: ["src/**/*.test.ts", "src/scripts/**"],
     },
   },
 });
