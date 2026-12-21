@@ -19,7 +19,7 @@ import { publish } from "./events.js";
 import { deleteObject, headObject, type StoredObjectInfo } from "./storage.js";
 
 export type UploadSizeCheck =
-  | { ok: true }
+  | { ok: true; versionId?: string }
   | {
       ok: false;
       /** Also stored as files.errorMessage. */
@@ -28,7 +28,15 @@ export type UploadSizeCheck =
       versionId?: string;
     };
 
-export type UploadRejection = Extract<UploadSizeCheck, { ok: false }>;
+export type UploadRejection =
+  | Extract<UploadSizeCheck, { ok: false }>
+  | {
+      ok: false;
+      /** The file is fine, but the upload link has no room left for it. */
+      error: "link_file_limit_reached" | "link_size_limit_reached";
+      actualBytes: bigint;
+      versionId?: string;
+    };
 
 /** Compares what is stored under `storageKey` with the declared size.
  *  S3 errors other than "not found" are thrown, so the caller answers 500
@@ -50,7 +58,7 @@ export async function checkUploadedSize(
       versionId: stored.versionId,
     };
   }
-  return { ok: true };
+  return { ok: true, versionId: stored.versionId };
 }
 
 /** Marks the file failed, removes what was stored (that exact version, so
@@ -69,7 +77,9 @@ export async function rejectUpload(
         rejection.actualBytes === null ? null : Number(rejection.actualBytes),
       error: rejection.error,
     },
-    "upload rejected: stored object does not match the declared size"
+    rejection.error === "upload_missing" || rejection.error === "size_mismatch"
+      ? "upload rejected: stored object does not match the declared size"
+      : "upload rejected: upload link has no room left"
   );
   await prisma.file.update({
     where: { id: file.id },
