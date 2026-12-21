@@ -21,6 +21,7 @@ import { z } from "zod";
 import { prisma } from "../db.js";
 import { config } from "../config.js";
 import { detectFileKind } from "../services/filekind.js";
+import { uploadContentType } from "../services/served-content-type.js";
 import { effectiveAllowedKinds, isKindAllowed } from "../services/upload-allow.js";
 import {
   effectiveUploadLimitBytes,
@@ -121,6 +122,13 @@ export async function registerFileRoutes(app: FastifyInstance) {
   app.post("/uploads/init", async (req, reply) => {
     const s = req.requireAuth();
     const body = uploadInitSchema.parse(req.body);
+    // Record a clean type (e.g. "x.jpg" declared as text/html becomes
+    // image/jpeg) and detect the kind on it. Bookkeeping, not protection:
+    // a single PUT can still send any type, and nothing served depends on
+    // it; see services/served-content-type.ts.
+    for (const f of body.files) {
+      f.mimeType = uploadContentType(f.filename, f.mimeType);
+    }
 
     // Gallery-Ownership + Tenant-Settings in einem Query — wir brauchen
     // maxUploadMib für die Limit-Berechnung.
@@ -524,16 +532,26 @@ export async function registerFileRoutes(app: FastifyInstance) {
       // Single oder Multipart? Wir entscheiden anhand der File-Größe,
       // genauso wie beim Init.
       if (Number(file.sizeBytes) <= MULTIPART_THRESHOLD) {
+        // Rows created before init normalised the type may still hold an
+        // active one; clean it up. As at init this only keeps the row tidy:
+        // presignPut does not bind content-type into the signature.
+        const contentType = uploadContentType(file.originalFilename, file.mimeType);
+        if (contentType !== file.mimeType) {
+          await prisma.file.update({
+            where: { id: file.id },
+            data: { mimeType: contentType },
+          });
+        }
         const uploadUrl = await presignPut({
           key: file.storageKey,
-          contentType: file.mimeType,
+          contentType,
           contentLength: Number(file.sizeBytes),
         });
         return {
           fileId: file.id,
           method: "single" as const,
           uploadUrl,
-          headers: { "Content-Type": file.mimeType },
+          headers: { "Content-Type": contentType },
         };
       }
 

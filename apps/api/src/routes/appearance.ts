@@ -84,12 +84,16 @@ const initAssetSchema = z
     // (libvips für gängige Bilder inkl. JFIF/HEIC/TIFF/AVIF, rawpy für
     // Kamera-RAW). RAW kommt vom Browser oft als application/octet-stream
     // oder ganz ohne Typ, daher lassen wir das bewusst durch.
+    // Only a bare image type (anchored, no parameters). Defence in depth,
+    // not the protection: a presigned PUT does not sign content-type, so
+    // the client can store any type; readers get a type from the key's
+    // extension (allowlist below) via presignGet.
     contentType: z
       .string()
       .refine(
         (v) =>
           v === "" ||
-          v.startsWith("image/") ||
+          /^image\/[a-z0-9][a-z0-9.+-]*$/.test(v) ||
           v === "application/octet-stream",
         "Nur Bilddateien erlaubt"
       ),

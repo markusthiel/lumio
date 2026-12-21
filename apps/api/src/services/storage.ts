@@ -31,6 +31,7 @@ import {
 
 import { config } from "../config.js";
 import { logger } from "../logger.js";
+import { storageResponseHeaders } from "./served-content-type.js";
 
 // ---------------------------------------------------------------------------
 // Clients
@@ -233,15 +234,25 @@ export async function presignPut(opts: {
   });
 }
 
+/**
+ * Presigned GET. The stored Content-Type is never served: the uploader
+ * chose it (a presigned PUT does not sign content-type). The URL always
+ * pins a response type derived from the key's extension, and anything that
+ * is not inert media is an attachment; see storageResponseHeaders() in
+ * served-content-type.ts. A caller's attachment disposition is kept; an
+ * inline one only for inert media.
+ */
 export async function presignGet(opts: {
   key: string;
   ttlSeconds?: number;
   responseContentDisposition?: string;
 }): Promise<string> {
+  const headers = storageResponseHeaders(opts.key, opts.responseContentDisposition);
   const cmd = new GetObjectCommand({
     Bucket: getBucket(),
     Key: opts.key,
-    ResponseContentDisposition: opts.responseContentDisposition,
+    ResponseContentDisposition: headers.contentDisposition,
+    ResponseContentType: headers.contentType,
   });
   return getSignedUrl(getPublicS3Client(), cmd, {
     expiresIn: opts.ttlSeconds ?? PRESIGN_GET_TTL,
