@@ -3,7 +3,7 @@
 # =============================================================================
 # Läuft bei jedem Push und Pull Request:
 #   - API:      Type-Check + Prisma-Schema-Validation + Vitest
-#   - Frontend: Type-Check + Next.js Build
+#   - Frontend: Type-Check + Vitest + Next.js Build
 #   - Worker:   Python-Syntax-Check + pytest (unit tests, integration separat)
 #   - Compose:  docker-compose config-Validierung
 
@@ -74,6 +74,9 @@ jobs:
 
       - name: Type check
         run: npx tsc --noEmit
+
+      - name: Test (vitest)
+        run: npm test
 
       - name: Build
         run: npm run build

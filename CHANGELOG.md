@@ -31,6 +31,7 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ### Changed
 - Development: the Forgejo image build no longer has an SSH deploy job. It was never configured and is not used; deploys stay manual (`git pull` + `docker compose up -d --build`). No effect on self-hosted installations. (#113, thanks to NilsR0711)
+- Development: the frontend has unit tests now (`npm test` in `apps/frontend`, vitest), the Forgejo CI runs all worker unit tests instead of two hand-picked files, and pull requests on GitHub run the API, frontend and worker unit tests. No effect on self-hosted installations. (#109, #111, #112, thanks to NilsR0711)
 
 ## [0.118.2] - 2026-12-21
 
