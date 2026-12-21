@@ -40,6 +40,11 @@ import { PLANS, type PlanSlug } from "../services/plans.js";
 import { DPA_VERSION } from "../services/dpa.js";
 import { config } from "../config.js";
 import { PLATFORM_SUBDOMAINS } from "../lib/reserved-host.js";
+import {
+  customDomainChange,
+  tenantUniqueConflict,
+  validateNewCustomDomain,
+} from "../lib/custom-domain.js";
 import { hashPassword, createSession } from "../services/auth.js";
 import { createSetupToken, buildSetupUrl, buildResetUrl } from "../services/setupToken.js";
 import { logEvent } from "../services/audit.js";
@@ -119,12 +124,8 @@ const createTenantSchema = z.object({
     .nullable()
     .optional()
     .transform((v) => (v && v.trim() ? v.trim() : null)),
-  customDomain: z
-    .string()
-    .max(200)
-    .nullable()
-    .optional()
-    .transform((v) => (v ? v.trim().toLowerCase() : null)),
+  // Taken raw; checked in the route (lib/custom-domain.ts).
+  customDomain: z.string().max(253).nullable().optional(),
   ownerEmail: z.string().email().max(200),
   ownerName: z.string().min(1).max(120),
   // Optional: dem neuen Tenant direkt einen Plan zuweisen (Partner/Goodwill).
@@ -150,12 +151,9 @@ const updateTenantSchema = z.object({
       const trimmed = v.trim();
       return trimmed ? trimmed : null;
     }),
-  customDomain: z
-    .string()
-    .max(200)
-    .nullable()
-    .optional()
-    .transform((v) => (v === undefined || v === null ? v : v.trim().toLowerCase() || null)),
+  // Taken raw; only a real change is checked (lib/custom-domain.ts), so a
+  // legacy value never blocks saving the other fields of the form.
+  customDomain: z.string().max(253).nullable().optional(),
 });
 
 const addOwnerSchema = z.object({
@@ -220,14 +218,13 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
     if (slugExists) {
       return reply.status(409).send({ error: "slug_taken" });
     }
-    if (body.customDomain) {
-      const domainExists = await prisma.tenant.findFirst({
-        where: { customDomain: body.customDomain },
-        select: { id: true },
-      });
-      if (domainExists) {
-        return reply.status(409).send({ error: "domain_taken" });
-      }
+    // A super admin may give a host under the base (mueller.<base>), but
+    // never a platform host or another tenant's <slug>.<base>.
+    const domainChange = customDomainChange(body.customDomain, null);
+    const customDomain = domainChange.changed ? domainChange.value : null;
+    if (customDomain) {
+      const refused = await validateNewCustomDomain(customDomain, { superAdmin: true });
+      if (refused) return reply.status(refused.status).send(refused.body);
     }
 
     // Owner-E-Mail darf in diesem Tenant nicht existieren — aber wir
@@ -253,80 +250,88 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       planId = plan.id;
     }
 
-    const inviteToken = await prisma.$transaction(async (tx) => {
-      const tenant = await tx.tenant.create({
-        data: {
-          slug: body.slug,
-          name: body.name,
-          displayName: body.displayName ?? null,
-          status: "active",
-          customDomain: body.customDomain ?? null,
-        },
-      });
-
-      // Optional direkt eine Gratis-Subscription (comped) anlegen, damit der
-      // Partner sofort auf dem echten Plan läuft — kein Stripe, kein Trial.
-      if (planId) {
-        await tx.billingSubscription.create({
+    let inviteToken;
+    try {
+      inviteToken = await prisma.$transaction(async (tx) => {
+        const tenant = await tx.tenant.create({
           data: {
-            tenantId: tenant.id,
-            planId,
+            slug: body.slug,
+            name: body.name,
+            displayName: body.displayName ?? null,
             status: "active",
-            billingInterval: "monthly",
-            comped: true,
-            storageAddonGib: body.storageAddonGib ?? 0,
+            customDomain,
           },
         });
-      }
 
-      // Owner-User mit Placeholder-Passwort. Status "invited" verhindert
-      // Login bis der Setup-Token eingelöst wurde (siehe Login-Pfade in
-      // routes/auth.ts: status !== "active" → 401).
-      const placeholderHash = await hashPassword(
-        // Lang genug + zufällig, damit selbst wenn der Hash leakt und
-        // jemand brute-forced nichts Brauchbares rauskommt. Wird vom
-        // Setup-Flow überschrieben.
-        crypto.randomUUID() + crypto.randomUUID()
-      );
-      const user = await tx.user.create({
-        data: {
+        // Optional direkt eine Gratis-Subscription (comped) anlegen, damit der
+        // Partner sofort auf dem echten Plan läuft — kein Stripe, kein Trial.
+        if (planId) {
+          await tx.billingSubscription.create({
+            data: {
+              tenantId: tenant.id,
+              planId,
+              status: "active",
+              billingInterval: "monthly",
+              comped: true,
+              storageAddonGib: body.storageAddonGib ?? 0,
+            },
+          });
+        }
+
+        // Owner-User mit Placeholder-Passwort. Status "invited" verhindert
+        // Login bis der Setup-Token eingelöst wurde (siehe Login-Pfade in
+        // routes/auth.ts: status !== "active" → 401).
+        const placeholderHash = await hashPassword(
+          // Lang genug + zufällig, damit selbst wenn der Hash leakt und
+          // jemand brute-forced nichts Brauchbares rauskommt. Wird vom
+          // Setup-Flow überschrieben.
+          crypto.randomUUID() + crypto.randomUUID()
+        );
+        const user = await tx.user.create({
+          data: {
+            tenantId: tenant.id,
+            email: body.ownerEmail.toLowerCase(),
+            passwordHash: placeholderHash,
+            name: body.ownerName,
+            role: "owner",
+            status: "invited",
+          },
+        });
+
+        // Direkt prisma.passwordResetToken.create statt createSetupToken,
+        // weil wir innerhalb der tx sind und der Service einen eigenen
+        // Connection nimmt. Wir duplizieren die Token-Hash-Logik
+        // hier kurz; bei Erweiterung des Setup-Flows lohnt sich ein
+        // Transaction-aware Service-Layer.
+        const { randomBytes, createHash } = await import("node:crypto");
+        const tokenPlain = randomBytes(32).toString("base64url");
+        const tokenHash = createHash("sha256").update(tokenPlain).digest("hex");
+        const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
+
+        await tx.passwordResetToken.create({
+          data: {
+            userId: user.id,
+            tokenHash,
+            kind: "setup",
+            expiresAt,
+          },
+        });
+
+        return {
           tenantId: tenant.id,
-          email: body.ownerEmail.toLowerCase(),
-          passwordHash: placeholderHash,
-          name: body.ownerName,
-          role: "owner",
-          status: "invited",
-        },
-      });
-
-      // Direkt prisma.passwordResetToken.create statt createSetupToken,
-      // weil wir innerhalb der tx sind und der Service einen eigenen
-      // Connection nimmt. Wir duplizieren die Token-Hash-Logik
-      // hier kurz; bei Erweiterung des Setup-Flows lohnt sich ein
-      // Transaction-aware Service-Layer.
-      const { randomBytes, createHash } = await import("node:crypto");
-      const tokenPlain = randomBytes(32).toString("base64url");
-      const tokenHash = createHash("sha256").update(tokenPlain).digest("hex");
-      const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
-
-      await tx.passwordResetToken.create({
-        data: {
+          tenantName: tenant.name,
           userId: user.id,
-          tokenHash,
-          kind: "setup",
-          expiresAt,
-        },
+          userEmail: user.email,
+          userName: user.name ?? user.email,
+          tokenPlain,
+        };
       });
-
-      return {
-        tenantId: tenant.id,
-        tenantName: tenant.name,
-        userId: user.id,
-        userEmail: user.email,
-        userName: user.name ?? user.email,
-        tokenPlain,
-      };
-    });
+    } catch (err) {
+      // Two requests raced past the checks above: same answer they give.
+      const conflict = tenantUniqueConflict(err);
+      if (conflict) return reply.status(conflict.status).send(conflict.body);
+      throw err;
+    }
 
     // Audit
     await logEvent({
@@ -575,37 +580,35 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         }
       }
 
-      // Custom-Domain-Konflikt prüfen (nur wenn explizit gesetzt)
-      if (
-        body.customDomain !== undefined &&
-        body.customDomain !== null &&
-        body.customDomain !== existing.customDomain
-      ) {
-        const taken = await prisma.tenant.findFirst({
-          where: {
-            customDomain: body.customDomain,
-            id: { not: existing.id },
-          },
-          select: { id: true },
+      // Custom domain: only a real change (ignoring case) is checked and
+      // written, so a legacy value never blocks saving the other fields.
+      const domainChange = customDomainChange(body.customDomain, existing.customDomain);
+      if (domainChange.changed && domainChange.value) {
+        const refused = await validateNewCustomDomain(domainChange.value, {
+          tenantId: existing.id,
+          superAdmin: true,
         });
-        if (taken) {
-          return reply.status(409).send({ error: "domain_taken" });
-        }
+        if (refused) return reply.status(refused.status).send(refused.body);
       }
 
-      const updated = await prisma.tenant.update({
-        where: { id: existing.id },
-        data: {
-          ...(body.slug !== undefined ? { slug: body.slug } : {}),
-          ...(body.name !== undefined ? { name: body.name } : {}),
-          ...(body.displayName !== undefined
-            ? { displayName: body.displayName }
-            : {}),
-          ...(body.customDomain !== undefined
-            ? { customDomain: body.customDomain }
-            : {}),
-        },
-      });
+      let updated;
+      try {
+        updated = await prisma.tenant.update({
+          where: { id: existing.id },
+          data: {
+            ...(body.slug !== undefined ? { slug: body.slug } : {}),
+            ...(body.name !== undefined ? { name: body.name } : {}),
+            ...(body.displayName !== undefined
+              ? { displayName: body.displayName }
+              : {}),
+            ...(domainChange.changed ? { customDomain: domainChange.value } : {}),
+          },
+        });
+      } catch (err) {
+        const conflict = tenantUniqueConflict(err);
+        if (conflict) return reply.status(conflict.status).send(conflict.body);
+        throw err;
+      }
 
       await logEvent({
         tenantId: updated.id,
@@ -619,7 +622,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
           previousSlug: body.slug !== undefined ? existing.slug : undefined,
           name: body.name,
           displayName: body.displayName,
-          customDomain: body.customDomain,
+          customDomain: domainChange.changed ? domainChange.value : undefined,
         },
         ipAddress: req.ip,
       });
