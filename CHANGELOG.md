@@ -29,6 +29,9 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Security
+- **ZIP downloads could contain entries that extract outside the target folder.** File names (also from upload-link guests) went into gallery ZIPs, the studio data export, the recovery ZIP and the XMP export unchanged, so a name like `../../x` or `C:\x` became a path. Entry names are now plain file names, and new uploads store a cleaned name. Visible changes for new uploads: `/` and `\` keep only the last part of the name, the characters `<>:"|?*` become `_`, control characters are removed, trailing dots and spaces are dropped, Windows device names (`CON`, `NUL`, …) get a leading `_`, and names longer than 200 bytes are cut (the extension is kept). Existing names are cleaned when an archive is built. Download file names are now sent per RFC 6266 (`filename*`), so non-ASCII names arrive intact; the print-file download no longer passes line breaks from a file name into the header.
+
 ### Added
 - `SECURITY.md`: security problems can now be reported privately through GitHub instead of public issues. (#127, thanks to NilsR0711)
 

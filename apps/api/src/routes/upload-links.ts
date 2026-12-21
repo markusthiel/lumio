@@ -27,6 +27,7 @@ import { z } from "zod";
 import { randomBytes } from "crypto";
 
 import { prisma } from "../db.js";
+import { sanitizeOriginalFilename } from "../lib/filename.js";
 import { config } from "../config.js";
 import { hashPassword, verifyPassword } from "../services/auth.js";
 import { detectFileKind } from "../services/filekind.js";
@@ -125,7 +126,9 @@ const uploadInitSchema = z.object({
   files: z
     .array(
       z.object({
-        filename: z.string().min(1).max(500),
+        // Stored, used for the storage key and later as ZIP entry and
+        // download name: cleaned here, see lib/filename.ts.
+        filename: z.string().min(1).max(500).transform(sanitizeOriginalFilename),
         sizeBytes: z.number().int().positive(),
         mimeType: z.string().min(1).max(200),
       })

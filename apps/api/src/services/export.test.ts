@@ -30,6 +30,16 @@ describe("xmpSidecarName", () => {
     expect(xmpSidecarName("file")).toBe("file.xmp");
   });
 
+  it("is a safe ZIP entry name even for hostile file names", () => {
+    expect(xmpSidecarName("../../.bashrc.jpg")).toBe(".bashrc.xmp");
+    expect(xmpSidecarName("/etc/cron.d/x.jpg")).toBe("x.xmp");
+    expect(xmpSidecarName("..\\..\\evil.jpg")).toBe("evil.xmp");
+    expect(xmpSidecarName("..")).toBe("file.xmp");
+    expect(xmpSidecarName("Grüße.NEF")).toBe("Grüße.xmp");
+    // Pairs with the stored name byte for byte, also in NFD form.
+    expect(xmpSidecarName("Gru\u0308ße.NEF")).toBe("Gru\u0308ße.xmp");
+  });
+
   it("does not strip a leading dot", () => {
     expect(xmpSidecarName(".hidden")).toBe(".hidden.xmp");
   });

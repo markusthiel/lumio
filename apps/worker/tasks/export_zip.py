@@ -44,6 +44,7 @@ import error_codes
 from app import app
 from db import get_conn
 from storage import get_bucket, get_s3_client
+from ziputil import safe_entry_name
 
 log = structlog.get_logger(__name__)
 
@@ -135,7 +136,8 @@ def _build(*, tenant_id: str, gallery_id: str) -> dict[str, Any]:
         ) as zf:
             for f in files:
                 arcname = _dedupe_name(
-                    f"originals/{f['original_filename']}", seen_names
+                    f"originals/{safe_entry_name(f['original_filename'])}",
+                    seen_names,
                 )
                 try:
                     obj = s3.get_object(Bucket=bucket, Key=f["storage_key"])

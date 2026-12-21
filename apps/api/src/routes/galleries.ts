@@ -19,6 +19,7 @@ import type { Prisma } from "@prisma/client";
 import { randomBytes, createHash } from "node:crypto";
 
 import { prisma } from "../db.js";
+import { contentDisposition } from "../lib/filename.js";
 import { config } from "../config.js";
 import { generateGallerySlug } from "../services/ids.js";
 import { validateGallerySlugFormat, GALLERY_SLUG_MAX_LENGTH } from "../services/slugs.js";
@@ -2805,9 +2806,7 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
 
       const url = await presignGet({
         key: storageKey,
-        responseContentDisposition: `attachment; filename="${encodeURIComponent(
-          downloadFilename
-        )}"`,
+        responseContentDisposition: contentDisposition("attachment", downloadFilename),
       });
 
       // Audit — wir loggen den Variant nicht extra (würde DownloadLog-Schema

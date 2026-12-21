@@ -48,7 +48,7 @@ import error_codes
 from app import app
 from db import get_conn
 from storage import get_bucket, get_s3_client
-from ziputil import prepare_entry
+from ziputil import prepare_entry, safe_entry_name
 
 log = structlog.get_logger(__name__)
 
@@ -272,7 +272,9 @@ def _pack_and_upload(s3, bucket: str, files: list[dict],
             seen_names: set[str] = set()
             skipped: list[dict] = []
             for f in files:
-                arcname = _dedupe_name(f["original_filename"], seen_names)
+                arcname = _dedupe_name(
+                    safe_entry_name(f["original_filename"]), seen_names
+                )
                 zinfo = zipfile.ZipInfo(filename=arcname)
                 zinfo.compress_type = zipfile.ZIP_STORED
                 zinfo.date_time = datetime.now(UTC).timetuple()[:6]
