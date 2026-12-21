@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [0.118.3] - 2026-12-21
+
+A pull is enough, no migration and no `.env` change. Update the main server **and** the worker nodes (worker code changed; no intended behaviour change). Everything else in this release is tests and CI.
+
 ### Changed
 - Development: the Forgejo image build no longer has an SSH deploy job. It was never configured and is not used; deploys stay manual (`git pull` + `docker compose up -d --build`). No effect on self-hosted installations. (#113, thanks to NilsR0711)
 - Development: the frontend has unit tests now (`npm test` in `apps/frontend`, vitest), the Forgejo CI runs all worker unit tests instead of two hand-picked files, and pull requests on GitHub run the API, frontend and worker unit tests. No effect on self-hosted installations. (#109, #111, #112, thanks to NilsR0711)
