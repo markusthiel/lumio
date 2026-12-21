@@ -289,3 +289,37 @@ describe("PATCH /super/tenants/:id customDomain", () => {
     expect(res.json().error).toBe("domain_taken");
   });
 });
+
+describe("super-admin slugs vs. custom domains", () => {
+  beforeEach(() => {
+    // Documented setup: tenant "studio-mueller" (t1) holds mueller.<base>.
+    db.rows[0].customDomain = "Mueller.lumio.example";
+  });
+
+  it("refuses to create a tenant whose <slug>.<base> is another tenant's custom domain", async () => {
+    const res = await call("POST", "/super/tenants", { ...createBody, slug: "mueller" });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe("slug_taken");
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("refuses to rename a tenant to such a slug", async () => {
+    const res = await call("PATCH", "/super/tenants/t-victim", { slug: "mueller" });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe("slug_taken");
+    expect(prisma.tenant.update).not.toHaveBeenCalled();
+  });
+
+  it("lets the holder take the slug of its own custom domain", async () => {
+    const res = await call("PATCH", "/super/tenants/t1", { slug: "mueller" });
+    expect(res.statusCode).toBe(200);
+    expect(prisma.tenant.update.mock.calls[0][0].data.slug).toBe("mueller");
+  });
+
+  it("answers 409 slug_taken, not 500, when the unique index catches a slug race", async () => {
+    prisma.tenant.update.mockRejectedValue(uniqueViolation(["slug"]));
+    const res = await call("PATCH", "/super/tenants/t-victim", { slug: "frei" });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe("slug_taken");
+  });
+});

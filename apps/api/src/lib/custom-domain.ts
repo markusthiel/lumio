@@ -129,6 +129,23 @@ export async function customDomainBlock(
   return owner ? { kind: "slug", owner } : null;
 }
 
+/**
+ * True if <slug>.<base> is another tenant's custom domain (any case). Every
+ * path that creates a tenant or changes its slug refuses such a slug: the
+ * resolver gives <slug>.<base> to the slug owner, so the new slug would
+ * silently take that host from the other tenant (for example the
+ * documented mueller.<base> of tenant "studio-mueller"). False without a
+ * base domain.
+ */
+export async function slugHostHeldByCustomDomain(
+  slug: string,
+  excludeTenantId?: string,
+): Promise<boolean> {
+  const base = config.LUMIO_DOMAIN_BASE ? normalizeHost(config.LUMIO_DOMAIN_BASE) : "";
+  if (!base) return false;
+  return (await findCustomDomainOwner(`${slug}.${base}`, excludeTenantId)) !== null;
+}
+
 /** Id of another tenant that holds `domain` (any case), or null. */
 export async function findCustomDomainOwner(
   domain: string,

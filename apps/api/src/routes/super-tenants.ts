@@ -42,6 +42,7 @@ import { config } from "../config.js";
 import { PLATFORM_SUBDOMAINS } from "../lib/reserved-host.js";
 import {
   customDomainChange,
+  slugHostHeldByCustomDomain,
   tenantUniqueConflict,
   validateNewCustomDomain,
 } from "../lib/custom-domain.js";
@@ -215,7 +216,9 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       where: { slug: body.slug },
       select: { id: true },
     });
-    if (slugExists) {
+    // Also taken: a slug whose <slug>.<base> is another tenant's custom
+    // domain (the new tenant would take that host).
+    if (slugExists || (await slugHostHeldByCustomDomain(body.slug))) {
       return reply.status(409).send({ error: "slug_taken" });
     }
     // A super admin may give a host under the base (mueller.<base>), but
@@ -575,7 +578,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
           where: { slug: body.slug, id: { not: existing.id } },
           select: { id: true },
         });
-        if (taken) {
+        if (taken || (await slugHostHeldByCustomDomain(body.slug, existing.id))) {
           return reply.status(409).send({ error: "slug_taken" });
         }
       }

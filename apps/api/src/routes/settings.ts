@@ -36,6 +36,7 @@ import {
 import { MAIL_LOCALES } from "../services/mail-i18n.js";
 import {
   customDomainChange,
+  slugHostHeldByCustomDomain,
   tenantUniqueConflict,
   validateNewCustomDomain,
 } from "../lib/custom-domain.js";
@@ -335,10 +336,14 @@ export async function registerSettingsRoutes(app: FastifyInstance) {
             "Ungültiger Studio-Name (3–30 Zeichen, nur Kleinbuchstaben, Ziffern, Bindestriche).",
         });
       }
-      const taken = await prisma.tenant.findFirst({
-        where: { slug: newSlug, NOT: { id: req.tenantId } },
-        select: { id: true },
-      });
+      const taken =
+        (await prisma.tenant.findFirst({
+          where: { slug: newSlug, NOT: { id: req.tenantId } },
+          select: { id: true },
+        })) ||
+        // <slug>.<base> held as another tenant's custom domain: taking the
+        // slug would take that host.
+        (await slugHostHeldByCustomDomain(newSlug, req.tenantId));
       if (taken) {
         return reply.status(409).send({
           error: "slug_taken",

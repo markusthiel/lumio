@@ -197,3 +197,27 @@ describe("PATCH /settings customDomain", () => {
     expect(tenantUpdate).not.toHaveBeenCalled();
   });
 });
+
+describe("PATCH /settings slug vs. custom domains", () => {
+  beforeEach(() => {
+    // Another tenant holds mueller.<base> as its custom domain.
+    tenantFindFirst.mockImplementation(async ({ where }) =>
+      where.customDomain?.equals === "mueller.lumio.example" && where.id?.not === "t-self"
+        ? { id: "t-studio-mueller" }
+        : null,
+    );
+  });
+
+  it("refuses a slug whose <slug>.<base> is another tenant's custom domain", async () => {
+    const res = await patch({ slug: "mueller" });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe("slug_taken");
+    expect(tenantUpdate).not.toHaveBeenCalled();
+  });
+
+  it("accepts a free slug", async () => {
+    const res = await patch({ slug: "fotostudio" });
+    expect(res.statusCode).toBe(200);
+    expect(tenantUpdate.mock.calls[0][0].data.slug).toBe("fotostudio");
+  });
+});

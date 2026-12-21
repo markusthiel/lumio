@@ -18,6 +18,7 @@ import { prisma } from "../db.js";
 import { config } from "../config.js";
 import { hashPassword } from "../services/auth.js";
 import { bootstrap } from "../bootstrap.js";
+import { slugHostHeldByCustomDomain } from "../lib/custom-domain.js";
 
 function parseArgs(): Record<string, string> {
   const args: Record<string, string> = {};
@@ -62,6 +63,13 @@ async function main() {
         if (!args["tenant-name"]) {
           fail(
             `Tenant '${args.tenant}' not found. Pass --tenant-name=... to create it.`
+          );
+        }
+        // <slug>.<base> held as another tenant's custom domain: the new
+        // tenant would take that host from it.
+        if (await slugHostHeldByCustomDomain(args.tenant)) {
+          fail(
+            `'${args.tenant}.<LUMIO_DOMAIN_BASE>' is another tenant's custom domain. Pick another slug.`
           );
         }
         tenant = await prisma.tenant.create({
