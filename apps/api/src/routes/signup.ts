@@ -43,6 +43,7 @@ import {
   suggestSlug,
   validateSlugFormat,
 } from "../services/slugs.js";
+import { slugHostTaken } from "../lib/custom-domain.js";
 
 const signupSchema = z.object({
   email: z.string().email().toLowerCase().max(200),
@@ -90,7 +91,15 @@ async function generateUniqueSlug(input: string): Promise<string> {
       where: { slug },
       select: { id: true },
     });
-    if (!existing && !RESERVED_SLUGS.has(slug)) return slug;
+    // Also skip a slug whose <slug>.<base> is another tenant's custom
+    // domain or a platform host (see slugHostTaken).
+    if (
+      !existing &&
+      !RESERVED_SLUGS.has(slug) &&
+      !(await slugHostTaken(slug))
+    ) {
+      return slug;
+    }
     counter++;
     slug = `${base}-${counter}`;
     if (counter > 99) {
@@ -261,10 +270,11 @@ export async function registerSignupRoutes(app: FastifyInstance) {
           reason: formatCheck.error,
         });
       }
-      const taken = await prisma.tenant.findUnique({
-        where: { slug: body.slug },
-        select: { id: true },
-      });
+      const taken =
+        (await prisma.tenant.findUnique({
+          where: { slug: body.slug },
+          select: { id: true },
+        })) || (await slugHostTaken(body.slug));
       if (taken) {
         return reply.status(409).send({
           error: "slug_taken",
@@ -537,10 +547,11 @@ export async function registerSignupRoutes(app: FastifyInstance) {
           message: format.message,
         };
       }
-      const taken = await prisma.tenant.findUnique({
-        where: { slug },
-        select: { id: true },
-      });
+      const taken =
+        (await prisma.tenant.findUnique({
+          where: { slug },
+          select: { id: true },
+        })) || (await slugHostTaken(slug));
       if (taken) {
         return {
           available: false,

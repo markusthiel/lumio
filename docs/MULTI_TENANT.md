@@ -20,11 +20,19 @@ When an API request comes in, tenant resolution runs in this order (see `apps/ap
 
 1. **Logged-in user** (cookie) — the session knows which tenant
 2. **`X-Lumio-Tenant` header** — for the mobile app and API clients
-3. **Custom domain** — `studio-mueller.de` matched against `tenants.customDomain`
-4. **Subdomain** — `studio-mueller.lumio-cloud.de` matched against `tenants.slug`, provided `LUMIO_DOMAIN_BASE` is set
+3. **Subdomain** — `studio-mueller.lumio-cloud.de` matched against `tenants.slug`, provided `LUMIO_DOMAIN_BASE` is set
+4. **Custom domain** — `studio-mueller.de` matched against `tenants.customDomain`
 5. **Single-mode fallback** — if only one tenant exists, it's used
 
 As soon as you create the second tenant, step 5 drops out — you have to use 2, 3 or 4.
+
+**Custom domains never take over a host that already has a meaning.** A custom domain may lie under `LUMIO_DOMAIN_BASE` (see "If you don't have a custom domain yet" below), but:
+
+- `<slug>.<base>` always belongs to the tenant with that slug. A custom domain `mueller.lumio-cloud.de` only works while no tenant has the slug `mueller`, and no tenant can get that slug while another tenant uses it as custom domain (signup, super admin and studio settings answer "already taken").
+- The base domain itself, the `PUBLIC_URL` host and the platform subdomains `www`, `studio`, `api`, `admin` and `app` can never be a custom domain, and no tenant can get a slug whose `<slug>.<base>` is one of them (e.g. slug `portal` with `PUBLIC_URL=https://portal.lumio-cloud.de`).
+- Studios can only enter domains outside `LUMIO_DOMAIN_BASE` themselves; a domain under it is set by the super admin.
+
+Older installations may still hold such a value. The API ignores it (the slug owner keeps its host, links use the tenant's own subdomain, or `PUBLIC_URL` in single mode) and in multi mode logs a warning at startup listing the tenant IDs. Clear or change those domains in the super admin: a listed row becomes active again if the colliding studio is later deleted or renamed.
 
 **Gallery links.** Gallery slugs are unique per studio, not per installation, so two studios can both use the same readable slug. A gallery link (`/g/<slug>`) is resolved against the studio that tenant resolution returns. For an anonymous visitor, which is what a studio's clients are, that comes from the host (steps 3 and 4), so a gallery opens on its own studio's domain. If no studio can be resolved — for example a multi-tenant installation without per-studio subdomains or custom domains — the slug is looked up across all studios and the gallery opens only if exactly one has it; if several do, the link returns 404. Slugs are random today, so this only comes up once studios can pick their own slug and two of them pick the same one. A single-studio installation always looks slugs up across the whole installation.
 
@@ -89,7 +97,7 @@ proxy does TLS and the `http://` catch-all is enough.
 
 ### If you don't have a custom domain yet
 
-A nice subdomain under your own brand per client is also fine — e.g. `mueller.lumio-cloud.de` as an "interim" until the client decides on a custom domain. Each such subdomain is its own Caddyfile block with its own cert. With 5-10 clients completely fine.
+A nice subdomain under your own brand per client is also fine — e.g. `mueller.lumio-cloud.de` as an "interim" until the client decides on a custom domain. The super admin enters it as the custom domain; it must not be the subdomain of another tenant's slug (see above). Each such subdomain is its own Caddyfile block with its own cert. With 5-10 clients completely fine.
 
 ---
 

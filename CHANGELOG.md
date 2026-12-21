@@ -64,6 +64,12 @@ Security release. A pull is enough, no migration and no `.env` change. Update th
 
 Thanks to NilsR0711 for finding and fixing all of these.
 
+### Security
+- **Custom domains could still take over another studio's subdomain or a platform host.** 0.118.4 stopped studios from entering such a domain in their settings, but values set by a super admin or stored earlier still won: the tenant lookup checked custom domains before `<slug>.<LUMIO_DOMAIN_BASE>`. Now `<slug>.<base>` always belongs to the studio with that slug, the base domain, the `PUBLIC_URL` host and `www.`/`studio.`/`api.`/`admin.`/`app.` are never resolved through a custom domain, and on-demand TLS and the links in mails follow the same rule (links fall back to the studio's own subdomain, or `PUBLIC_URL` in single mode). The super admin can still give a studio a subdomain under the base domain (`mueller.<base>`, as documented in `docs/MULTI_TENANT.md`), but not a platform host or another studio's subdomain, and no studio can take a slug whose subdomain another studio uses as its custom domain or that is a platform host such as the `PUBLIC_URL` host (signup, super admin, studio settings). A stored domain is only checked again when it changes, so a studio with an older value can still be saved; a mixed-case value from before 0.118.4 is stored lowercased on the next save, so it resolves again; a domain held by another studio in different case now answers "already in use" instead of an error. (#139)
+
+### ⚠️ Upgrade notes
+- **Multi-tenant installations: check the API log after the update.** If a studio's custom domain is a platform host or another studio's subdomain, it no longer works and the API logs `custom domain is a platform host or another tenant's subdomain` with the tenant IDs once at startup. Clear or change those domains in the super admin: a listed row becomes active again if the colliding studio is later deleted or renamed. Without that log line nothing needs doing.
+
 ## [0.118.4] - 2026-12-21
 
 Security release. A pull is enough, no migration and no `.env` change; only the main server needs the update, worker nodes are not affected. Team members (role "member") no longer have access to billing, webhooks, the audit log and the studio-login appearance.

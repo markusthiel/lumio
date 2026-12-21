@@ -34,7 +34,13 @@ import {
   deleteObject,
 } from "../services/storage.js";
 import { MAIL_LOCALES } from "../services/mail-i18n.js";
-import { isReservedInstanceHost } from "../lib/reserved-host.js";
+import {
+  customDomainChange,
+  findCustomDomainOwner,
+  slugHostTaken,
+  tenantUniqueConflict,
+  validateNewCustomDomain,
+} from "../lib/custom-domain.js";
 
 const updateSettingsSchema = z.object({
   /** Oeffentlicher Anzeigename des Studios. Vom Owner/Admin
@@ -63,15 +69,10 @@ const updateSettingsSchema = z.object({
   mailLocale: z.enum(MAIL_LOCALES).nullable().optional(),
   slug: z.string().max(40).optional(),
   watermarkText: z.string().max(200).nullable().optional(),
-  customDomain: z
-    .string()
-    .max(253)
-    // RFC 1035 + dot — sehr permissiv, weil Punycode etc. erlaubt sein soll
-    .regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i)
-    // The tenant resolver lowercases the Host header, so store lowercase.
-    .transform((v) => v.toLowerCase())
-    .nullable()
-    .optional(),
+  // Taken raw: the route checks format and reserved hosts only when the
+  // value differs from the stored one (lib/custom-domain.ts), so an
+  // unchanged legacy value never blocks saving other fields.
+  customDomain: z.string().max(253).nullable().optional(),
   /** Pro-File Upload-Limit in MiB. Null = ENV-Default verwenden.
    * API-Validation greift nicht hier (Schema kennt kein Hard-Cap),
    * sondern in der PATCH-Route. */
@@ -258,54 +259,39 @@ export async function registerSettingsRoutes(app: FastifyInstance) {
     }
     const body = updateSettingsSchema.parse(req.body);
 
-    // The instance's own hosts (base domain, <slug>.<base>, PUBLIC_URL
-    // host) cannot be a tenant's custom domain: the resolver checks custom
-    // domains before subdomains, so this would hijack those hosts.
-    if (
-      body.customDomain &&
-      isReservedInstanceHost(body.customDomain, {
-        baseDomain: config.LUMIO_DOMAIN_BASE,
-        publicUrl: config.PUBLIC_URL,
-      })
-    ) {
-      return reply.status(400).send({
-        error: "domain_reserved",
-        message:
-          "Diese Domain gehört zur Instanz selbst und kann nicht als eigene Domain eingetragen werden.",
-      });
-    }
-
-    // Wenn customDomain neu gesetzt wird: Plan-Feature-Check ZUERST,
-    // dann Konflikt-Check. Wir prüfen nur wenn der User die Domain
-    // tatsächlich ändert (body.customDomain !== undefined und !== der
-    // bisherigen). Sonst würde jedes /settings-PATCH die Limit-Logik
-    // triggern auch wenn der User nur watermarkText ändert.
-    if (config.BILLING_ENABLED && body.customDomain && req.tenantId) {
-      const existing = await prisma.tenant.findUnique({
+    // customDomain: only a real change is checked and written. Plan-Feature-
+    // Check ZUERST, dann Format, reservierte Hosts und Konflikte. Sonst
+    // würde jedes /settings-PATCH die Limit-Logik triggern, auch wenn der
+    // User nur watermarkText ändert. A tenant may not use any host under the
+    // base domain or the PUBLIC_URL host (only a super admin may give one).
+    let domainUpdate: { customDomain?: string | null } = {};
+    if (body.customDomain !== undefined) {
+      const current = await prisma.tenant.findUnique({
         where: { id: req.tenantId },
         select: { customDomain: true },
       });
-      if (existing?.customDomain !== body.customDomain) {
-        const check = await checkFeatureAvailable(req.tenantId, "customDomain");
-        if (!check.ok) {
-          return reply.status(402).send(check);
+      const change = customDomainChange(body.customDomain, current?.customDomain);
+      if (change.changed && change.normalizeOnly) {
+        // Same host, legacy spelling: store it normalised unless another
+        // tenant holds that form (then keep the row as it is).
+        if (!(await findCustomDomainOwner(change.value!, req.tenantId))) {
+          domainUpdate = { customDomain: change.value };
         }
-      }
-    }
-
-    // Wenn customDomain gesetzt wird: prüfen, ob's frei ist
-    if (body.customDomain) {
-      const conflict = await prisma.tenant.findFirst({
-        where: {
-          customDomain: body.customDomain,
-          NOT: { id: req.tenantId },
-        },
-        select: { id: true },
-      });
-      if (conflict) {
-        return reply
-          .status(409)
-          .send({ error: "domain_taken" });
+      } else if (change.changed) {
+        if (change.value) {
+          if (config.BILLING_ENABLED && req.tenantId) {
+            const check = await checkFeatureAvailable(req.tenantId, "customDomain");
+            if (!check.ok) {
+              return reply.status(402).send(check);
+            }
+          }
+          const refused = await validateNewCustomDomain(change.value, {
+            tenantId: req.tenantId,
+            superAdmin: false,
+          });
+          if (refused) return reply.status(refused.status).send(refused.body);
+        }
+        domainUpdate = { customDomain: change.value };
       }
     }
 
@@ -357,10 +343,14 @@ export async function registerSettingsRoutes(app: FastifyInstance) {
             "Ungültiger Studio-Name (3–30 Zeichen, nur Kleinbuchstaben, Ziffern, Bindestriche).",
         });
       }
-      const taken = await prisma.tenant.findFirst({
-        where: { slug: newSlug, NOT: { id: req.tenantId } },
-        select: { id: true },
-      });
+      const taken =
+        (await prisma.tenant.findFirst({
+          where: { slug: newSlug, NOT: { id: req.tenantId } },
+          select: { id: true },
+        })) ||
+        // <slug>.<base> is another tenant's custom domain or a platform
+        // host (see slugHostTaken).
+        (await slugHostTaken(newSlug, req.tenantId));
       if (taken) {
         return reply.status(409).send({
           error: "slug_taken",
@@ -370,49 +360,55 @@ export async function registerSettingsRoutes(app: FastifyInstance) {
       slugUpdate = { slug: newSlug };
     }
 
-    const tenant = await prisma.tenant.update({
-      where: { id: req.tenantId },
-      data: {
-        ...slugUpdate,
-        ...(body.displayName !== undefined
-          ? { displayName: body.displayName }
-          : {}),
-        ...(body.mailLocale !== undefined ? { locale: body.mailLocale } : {}),
-        ...(body.watermarkText !== undefined
-          ? { watermarkText: body.watermarkText }
-          : {}),
-        ...(body.customDomain !== undefined
-          ? { customDomain: body.customDomain }
-          : {}),
-        ...(body.maxUploadMib !== undefined
-          ? { maxUploadMib: body.maxUploadMib }
-          : {}),
-        ...(body.zipPartMaxMib !== undefined
-          ? { zipPartMaxMib: body.zipPartMaxMib }
-          : {}),
-        ...(body.uploadAllowedKinds !== undefined
-          ? {
-              uploadAllowedKinds:
-                body.uploadAllowedKinds && body.uploadAllowedKinds.length > 0
-                  ? body.uploadAllowedKinds.join(",")
-                  : null,
-            }
-          : {}),
-      },
-      select: {
-        id: true,
-        slug: true,
-        name: true,
-        displayName: true,
-        locale: true,
-        watermarkText: true,
-        watermarkImageKey: true,
-        customDomain: true,
-        maxUploadMib: true,
-        zipPartMaxMib: true,
-        uploadAllowedKinds: true,
-      },
-    });
+    let tenant;
+    try {
+      tenant = await prisma.tenant.update({
+        where: { id: req.tenantId },
+        data: {
+          ...slugUpdate,
+          ...(body.displayName !== undefined
+            ? { displayName: body.displayName }
+            : {}),
+          ...(body.mailLocale !== undefined ? { locale: body.mailLocale } : {}),
+          ...(body.watermarkText !== undefined
+            ? { watermarkText: body.watermarkText }
+            : {}),
+          ...domainUpdate,
+          ...(body.maxUploadMib !== undefined
+            ? { maxUploadMib: body.maxUploadMib }
+            : {}),
+          ...(body.zipPartMaxMib !== undefined
+            ? { zipPartMaxMib: body.zipPartMaxMib }
+            : {}),
+          ...(body.uploadAllowedKinds !== undefined
+            ? {
+                uploadAllowedKinds:
+                  body.uploadAllowedKinds && body.uploadAllowedKinds.length > 0
+                    ? body.uploadAllowedKinds.join(",")
+                    : null,
+              }
+            : {}),
+        },
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          displayName: true,
+          locale: true,
+          watermarkText: true,
+          watermarkImageKey: true,
+          customDomain: true,
+          maxUploadMib: true,
+          zipPartMaxMib: true,
+          uploadAllowedKinds: true,
+        },
+      });
+    } catch (err) {
+      // Two requests raced past the checks above: same answer they give.
+      const conflict = tenantUniqueConflict(err);
+      if (conflict) return reply.status(conflict.status).send(conflict.body);
+      throw err;
+    }
     return { tenant };
   });
 

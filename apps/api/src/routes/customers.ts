@@ -162,7 +162,7 @@ export async function registerCustomerRoutes(app: FastifyInstance) {
       plan,
       // Where customers sign in — the studio's public domain, which in SaaS
       // is not the domain the studio itself runs on.
-      portalUrl: `${tenantPublicOrigin(tenant)}/c`,
+      portalUrl: `${await tenantPublicOrigin(tenant)}/c`,
     };
   });
 

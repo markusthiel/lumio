@@ -80,6 +80,11 @@ export const it: LocaleDict = {
       "Verifica CAPTCHA non riuscita. Ricarica la pagina e riprova.",
     customerMismatch: "Questa sessione non appartiene a questo tenant.",
     deleteNotAllowed: "Non hai il permesso di eliminare questa galleria.",
+    domainReserved:
+      "Questo dominio appartiene alla piattaforma stessa e non può essere usato come dominio personalizzato.",
+    domainTaken: "Questo dominio è già usato da un altro studio.",
+    invalidCustomDomain:
+      "Non è un nome di dominio valido. Inseriscilo senza http:// e senza percorso, ad es. foto.example.it.",
     emailTaken: "Questo indirizzo email è già in uso in questo studio.",
     galleryHasPrintOrders:
       "Questa galleria ha ordini di stampa e non può essere eliminata.",

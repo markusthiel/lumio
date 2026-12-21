@@ -1062,14 +1062,9 @@ function EditMetaForm({
       });
       await onSaved();
     } catch (err) {
-      const msg = errText(err, "Fehler");
-      setError(
-        msg.includes("slug_taken")
-          ? "Dieser Slug ist schon vergeben."
-          : msg.includes("domain_taken")
-          ? "Custom-Domain belegt."
-          : msg
-      );
+      // slug_taken, domain_taken, domain_reserved, invalid_custom_domain:
+      // translated via apiError.* in useErrorText.
+      setError(errText(err, t("common.error")));
     } finally {
       setBusy(false);
     }

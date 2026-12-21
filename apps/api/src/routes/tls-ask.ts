@@ -13,6 +13,7 @@
  */
 import type { FastifyInstance } from "fastify";
 import { prisma } from "../db.js";
+import { customDomainBlock } from "../lib/custom-domain.js";
 
 const HOST_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
 
@@ -39,9 +40,21 @@ export async function registerTlsAskRoute(app: FastifyInstance) {
       const domain = normalizeAskDomain((req.query as Record<string, unknown>)?.domain);
       if (!domain) return reply.status(400).send();
 
+      // Same rule as the tenant resolver (customDomainBlock): a platform
+      // host is never served through a custom domain, and <slug>.<base> of
+      // an existing tenant only for that tenant itself (its own subdomain
+      // stored as its custom domain). No certificate for another tenant's
+      // row holding such a host.
+      const block = await customDomainBlock(domain);
+      if (block?.kind === "platform") {
+        req.log.info({ domain }, "tls-ask: platform host, no certificate");
+        return reply.status(404).send();
+      }
+
       const tenant = await prisma.tenant.findFirst({
         where: {
           customDomain: { equals: domain, mode: "insensitive" },
+          ...(block?.kind === "slug" ? { id: block.owner.id } : {}),
           // Gleiche Status wie die Tenant-Auflösung (plugins/auth.ts):
           // nur Studios, die auch tatsächlich ausgeliefert werden.
           status: { in: ["active", "pending_deletion"] },

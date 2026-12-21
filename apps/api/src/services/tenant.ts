@@ -12,6 +12,7 @@
  * verhalten sich exakt wie vorher.
  */
 import { config } from "../config.js";
+import { customDomainBlock } from "../lib/custom-domain.js";
 
 interface TenantWithNames {
   name: string;
@@ -90,9 +91,17 @@ interface TenantWithDomain {
  * also eine zuverlaessigere Quelle als NODE_ENV — ein Self-Host kann
  * production ohne TLS-Terminierung fahren, dann waere NODE_ENV falsch).
  */
-export function tenantPublicOrigin(tenant: TenantWithDomain): string {
+export async function tenantPublicOrigin(tenant: TenantWithDomain): Promise<string> {
   const proto = new URL(config.PUBLIC_URL).protocol.replace(":", "");
-  if (tenant.customDomain) return `${proto}://${tenant.customDomain}`;
+  // Same rule as the tenant resolver (lib/custom-domain customDomainBlock):
+  // a platform host or another tenant's <slug>.<base> stored as custom
+  // domain (legacy row) is never served through it, so links, which can
+  // carry tokens, must not point there.
+  if (tenant.customDomain) {
+    const block = await customDomainBlock(tenant.customDomain);
+    const ownSubdomain = block?.kind === "slug" && block.owner.slug === tenant.slug;
+    if (!block || ownSubdomain) return `${proto}://${tenant.customDomain}`;
+  }
   const base =
     config.DEPLOYMENT_MODE === "multi"
       ? config.LUMIO_DOMAIN_BASE?.trim().toLowerCase()

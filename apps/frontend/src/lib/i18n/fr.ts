@@ -83,6 +83,11 @@ export const fr = {
       "La vérification CAPTCHA a échoué. Veuillez recharger la page et réessayer.",
     customerMismatch: "Cette session n'appartient pas à ce studio.",
     deleteNotAllowed: "Vous n'êtes pas autorisé à supprimer cette galerie.",
+    domainReserved:
+      "Ce domaine appartient à la plateforme elle-même et ne peut pas être utilisé comme domaine personnalisé.",
+    domainTaken: "Ce domaine est déjà utilisé par un autre studio.",
+    invalidCustomDomain:
+      "Ce n'est pas un nom de domaine valide. Saisissez-le sans http:// et sans chemin, par ex. photos.example.fr.",
     emailTaken: "Cette adresse e-mail est déjà utilisée dans ce studio.",
     galleryHasPrintOrders:
       "Cette galerie contient des commandes d'impression et ne peut pas être supprimée.",

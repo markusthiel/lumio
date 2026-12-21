@@ -26,15 +26,40 @@ Reihenfolge ab (siehe `apps/api/src/plugins/auth.ts:resolveTenant`):
 
 1. **Eingeloggter User** (Cookie) — die Session weiß welcher Tenant
 2. **`X-Lumio-Tenant`-Header** — für die Mobile-App und API-Clients
-3. **Custom-Domain** — `studio-mueller.de` matched gegen
-   `tenants.customDomain`
-4. **Subdomain** — `studio-mueller.lumio-cloud.de` matched gegen
+3. **Subdomain** — `studio-mueller.lumio-cloud.de` matched gegen
    `tenants.slug`, vorausgesetzt `LUMIO_DOMAIN_BASE` ist gesetzt
+4. **Custom-Domain** — `studio-mueller.de` matched gegen
+   `tenants.customDomain`
 5. **Single-Mode-Fallback** — wenn nur ein Tenant existiert, wird der
    genommen
 
 Sobald du den zweiten Tenant anlegst, fällt Schritt 5 weg — du musst
 2, 3 oder 4 nutzen.
+
+**Custom-Domains übernehmen nie einen Host, der schon etwas bedeutet.**
+Eine Custom-Domain darf unter `LUMIO_DOMAIN_BASE` liegen (siehe „Wenn du
+noch keine Custom-Domain hast" unten), aber:
+
+- `<slug>.<base>` gehört immer dem Tenant mit diesem Slug. Eine
+  Custom-Domain `mueller.lumio-cloud.de` wirkt nur, solange kein Tenant
+  den Slug `mueller` hat, und kein Tenant bekommt diesen Slug, solange
+  ein anderer ihn als Custom-Domain nutzt (Sign-up, Super-Admin und
+  Studio-Einstellungen melden „bereits vergeben").
+- Die Basis-Domain selbst, der Host von `PUBLIC_URL` und die
+  Plattform-Subdomains `www`, `studio`, `api`, `admin` und `app` können
+  nie Custom-Domain sein, und kein Tenant bekommt einen Slug, dessen
+  `<slug>.<base>` einer davon ist (z.B. Slug `portal` bei
+  `PUBLIC_URL=https://portal.lumio-cloud.de`).
+- Studios können selbst nur Domains außerhalb von `LUMIO_DOMAIN_BASE`
+  eintragen; eine Domain darunter setzt der Super-Admin.
+
+Ältere Installationen können noch einen solchen Wert enthalten. Die API
+ignoriert ihn (der Slug-Inhaber behält seinen Host, Links nutzen die
+eigene Subdomain des Tenants, im Single-Mode `PUBLIC_URL`) und schreibt
+im Multi-Mode beim Start eine Warnung mit den Tenant-IDs ins Log. Diese
+Domains im Super-Admin leeren oder ändern: Ein gelisteter Eintrag wird
+wieder aktiv, wenn das kollidierende Studio später gelöscht oder
+umbenannt wird.
 
 **Galerie-Links.** Galerie-Slugs sind pro Studio eindeutig, nicht pro
 Installation — zwei Studios können also denselben lesbaren Slug nutzen. Ein
@@ -128,7 +153,9 @@ der externe Proxy TLS, und der `http://`-Catch-All reicht.
 
 Pro Kunde eine schöne Subdomain unter deiner eigenen Marke ist auch
 OK — z.B. `mueller.lumio-cloud.de` als „interim" bis der Kunde sich
-für eine Custom-Domain entscheidet. Jede solche Subdomain ist ein
+für eine Custom-Domain entscheidet. Der Super-Admin trägt sie als
+Custom-Domain ein; sie darf nicht die Subdomain des Slugs eines anderen
+Tenants sein (siehe oben). Jede solche Subdomain ist ein
 eigener Caddyfile-Block mit eigenem Cert. Bei 5-10 Kunden völlig
 problemlos.
 

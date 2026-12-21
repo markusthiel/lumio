@@ -36,11 +36,11 @@ function studioUrl(galleryId: string): string {
   return `${config.PUBLIC_URL}/studio/${galleryId}`;
 }
 
-function publicUrl(
+async function publicUrl(
   tenant: { slug: string; customDomain: string | null },
   slug: string
-): string {
-  return `${tenantPublicOrigin(tenant)}/g/${slug}`;
+): Promise<string> {
+  return `${await tenantPublicOrigin(tenant)}/g/${slug}`;
 }
 
 /**
@@ -277,7 +277,7 @@ export async function notifyZipReadyOnce(opts: {
     });
     if (!access || access.emails.length === 0) return true;
 
-    const downloadUrl = `${publicUrl(zip.gallery.tenant, zip.gallery.slug)}` +
+    const downloadUrl = `${await publicUrl(zip.gallery.tenant, zip.gallery.slug)}` +
       `?zip=${zip.id}`;
     const tpl = tmplZipReady({
       galleryTitle: zip.gallery.title,
@@ -380,7 +380,7 @@ export async function sendGalleryInvitation(opts: {
       return false;
     }
 
-    const shareUrl = `${publicUrl(access.gallery.tenant, access.gallery.slug)}?t=${access.token}`;
+    const shareUrl = `${await publicUrl(access.gallery.tenant, access.gallery.slug)}?t=${access.token}`;
     const tenant = access.gallery.tenant;
     const studioDisplayName = tenant.displayName ?? tenant.name;
 

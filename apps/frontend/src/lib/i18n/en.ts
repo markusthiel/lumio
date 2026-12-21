@@ -83,6 +83,11 @@ export const en = {
       "CAPTCHA check failed. Please reload the page and try again.",
     customerMismatch: "This session does not belong to this tenant.",
     deleteNotAllowed: "You don't have permission to delete this gallery.",
+    domainReserved:
+      "This domain belongs to the platform itself and cannot be used as a custom domain.",
+    domainTaken: "This domain is already in use by another studio.",
+    invalidCustomDomain:
+      "That is not a valid domain name. Enter it without http:// and without a path, e.g. photos.example.com.",
     emailTaken: "That email address is already in use in this studio.",
     galleryHasPrintOrders:
       "This gallery has print orders and cannot be deleted.",

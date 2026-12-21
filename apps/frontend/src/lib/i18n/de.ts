@@ -82,6 +82,11 @@ export const de: LocaleDict = {
       "CAPTCHA-Prüfung fehlgeschlagen. Bitte lade die Seite neu und versuche es erneut.",
     customerMismatch: "Session gehört nicht zu diesem Tenant.",
     deleteNotAllowed: "Du hast keine Berechtigung, diese Galerie zu löschen.",
+    domainReserved:
+      "Diese Domain gehört zur Plattform selbst und kann nicht als eigene Domain eingetragen werden.",
+    domainTaken: "Diese Domain wird bereits von einem anderen Studio genutzt.",
+    invalidCustomDomain:
+      "Das ist kein gültiger Domainname. Bitte ohne http:// und ohne Pfad eintragen, z. B. fotos.example.de.",
     emailTaken: "Diese E-Mail-Adresse ist im Studio bereits vergeben.",
     galleryHasPrintOrders:
       "Diese Galerie hat Druckbestellungen und kann nicht gelöscht werden.",

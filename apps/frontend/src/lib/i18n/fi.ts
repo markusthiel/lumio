@@ -83,6 +83,11 @@ export const fi = {
       "CAPTCHA-tarkistus epäonnistui. Lataa sivu uudelleen ja yritä uudestaan.",
     customerMismatch: "Tämä istunto ei kuulu tälle studiolle.",
     deleteNotAllowed: "Sinulla ei ole oikeutta poistaa tätä galleriaa.",
+    domainReserved:
+      "Tämä verkkotunnus kuuluu itse alustalle, eikä sitä voi käyttää omana verkkotunnuksena.",
+    domainTaken: "Toinen studio käyttää jo tätä verkkotunnusta.",
+    invalidCustomDomain:
+      "Tämä ei ole kelvollinen verkkotunnus. Kirjoita se ilman http://-alkua ja polkua, esim. kuvat.example.fi.",
     emailTaken: "Tämä sähköpostiosoite on jo käytössä tässä studiossa.",
     galleryHasPrintOrders:
       "Tällä gallerialla on tulostustilauksia, eikä sitä voi poistaa.",

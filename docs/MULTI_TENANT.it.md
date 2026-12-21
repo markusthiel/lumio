@@ -20,11 +20,19 @@ Quando arriva una richiesta API, la risoluzione del tenant gira in questo ordine
 
 1. **Utente loggato** (cookie) — la sessione sa quale tenant
 2. **Header `X-Lumio-Tenant`** — per l'app mobile e i client API
-3. **Dominio personalizzato** — `studio-mueller.de` confrontato con `tenants.customDomain`
-4. **Sottodominio** — `studio-mueller.lumio-cloud.de` confrontato con `tenants.slug`, a condizione che `LUMIO_DOMAIN_BASE` sia impostato
+3. **Sottodominio** — `studio-mueller.lumio-cloud.de` confrontato con `tenants.slug`, a condizione che `LUMIO_DOMAIN_BASE` sia impostato
+4. **Dominio personalizzato** — `studio-mueller.de` confrontato con `tenants.customDomain`
 5. **Fallback single-mode** — se esiste solo un tenant, viene usato quello
 
 Non appena crei il secondo tenant, il passaggio 5 decade — devi usare 2, 3 o 4.
+
+**Un dominio personalizzato non si prende mai un host che ha già un significato.** Un dominio personalizzato può stare sotto `LUMIO_DOMAIN_BASE` (vedi "Se non hai ancora un dominio personalizzato" più sotto), però:
+
+- `<slug>.<base>` appartiene sempre al tenant con quello slug. Un dominio personalizzato `mueller.lumio-cloud.de` funziona solo finché nessun tenant ha lo slug `mueller`, e nessun tenant può ottenere quello slug finché un altro lo usa come dominio personalizzato (registrazione, super admin e impostazioni dello studio rispondono "già in uso").
+- Il dominio base stesso, l'host di `PUBLIC_URL` e i sottodomini della piattaforma `www`, `studio`, `api`, `admin` e `app` non possono mai essere un dominio personalizzato, e nessun tenant può ottenere uno slug il cui `<slug>.<base>` sia uno di questi (es. slug `portal` con `PUBLIC_URL=https://portal.lumio-cloud.de`).
+- Gli studi possono inserire da soli solo domini fuori da `LUMIO_DOMAIN_BASE`; un dominio sotto di esso lo imposta il super admin.
+
+Le installazioni più vecchie possono contenere ancora un valore del genere. L'API lo ignora (il proprietario dello slug mantiene il suo host, i link usano il sottodominio del tenant stesso, o `PUBLIC_URL` in modalità single) e in modalità multi all'avvio scrive nel log un avviso con gli ID dei tenant. Svuota o modifica quei domini nel super admin: una voce elencata torna attiva se lo studio in conflitto viene poi eliminato o rinominato.
 
 **Link delle gallerie.** Gli slug delle gallerie sono univoci per studio, non per installazione, quindi due studi possono usare lo stesso slug leggibile. Un link di galleria (`/g/<slug>`) viene risolto rispetto allo studio restituito dalla risoluzione del tenant. Per un visitatore anonimo, cioè un cliente dello studio, questo deriva dall'host (passaggi 3 e 4), per cui una galleria si apre sul dominio del proprio studio. Se non si riesce a determinare nessuno studio — per esempio in un'installazione multi-tenant senza sottodomini o domini personalizzati per studio — lo slug viene cercato tra tutti gli studi e la galleria si apre solo se ce n'è esattamente una; se ce ne sono più di una, il link restituisce 404. Oggi gli slug sono casuali, quindi il caso si presenta solo quando gli studi potranno scegliere il proprio slug e due sceglieranno lo stesso. Un'installazione con un solo studio cerca sempre gli slug su tutta l'installazione.
 
@@ -90,7 +98,7 @@ esterno e basta il catch-all `http://`.
 
 ### Se non hai ancora un dominio personalizzato
 
-Va bene anche un bel sottodominio sotto il tuo brand per ogni cliente — es. `mueller.lumio-cloud.de` come "interim" finché il cliente non decide per un dominio personalizzato. Ogni sottodominio del genere è un proprio blocco Caddyfile con un proprio certificato. Con 5-10 clienti va benissimo.
+Va bene anche un bel sottodominio sotto il tuo brand per ogni cliente — es. `mueller.lumio-cloud.de` come "interim" finché il cliente non decide per un dominio personalizzato. Il super admin lo inserisce come dominio personalizzato; non deve essere il sottodominio dello slug di un altro tenant (vedi sopra). Ogni sottodominio del genere è un proprio blocco Caddyfile con un proprio certificato. Con 5-10 clienti va benissimo.
 
 ---
 
