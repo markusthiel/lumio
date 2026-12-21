@@ -29,6 +29,9 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Added
+- `SECURITY.md`: security problems can now be reported privately through GitHub instead of public issues. (#127, thanks to NilsR0711)
+
 ## [0.118.4] - 2026-12-21
 
 Security release. A pull is enough, no migration and no `.env` change; only the main server needs the update, worker nodes are not affected. Team members (role "member") no longer have access to billing, webhooks, the audit log and the studio-login appearance.
