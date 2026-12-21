@@ -1,0 +1,85 @@
+import Fastify from "fastify";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * /internal/tls-ask approves an on-demand certificate only for a host the
+ * tenant resolver serves through a custom domain. Platform hosts (base,
+ * PUBLIC_URL host, studio./api./...) and <slug>.<base> of an existing
+ * tenant never are, even if a row stores them. A documented custom domain
+ * under the base (mueller.<base> with no tenant "mueller") is.
+ */
+
+const tenantFindFirst = vi.hoisted(() => vi.fn());
+const tenantFindUnique = vi.hoisted(() => vi.fn());
+
+vi.mock("../db.js", () => ({
+  prisma: { tenant: { findFirst: tenantFindFirst, findUnique: tenantFindUnique } },
+}));
+vi.mock("../config.js", async (importOriginal) => {
+  const orig = await importOriginal<typeof import("../config.js")>();
+  return {
+    config: {
+      ...orig.config,
+      LUMIO_DOMAIN_BASE: "lumio.example",
+      PUBLIC_URL: "https://app.photo-host.de",
+    },
+  };
+});
+
+import { registerTlsAskRoute } from "./tls-ask.js";
+
+async function ask(domain: string) {
+  const app = Fastify();
+  await registerTlsAskRoute(app);
+  await app.ready();
+  const res = await app.inject({
+    url: `/internal/tls-ask?domain=${encodeURIComponent(domain)}`,
+  });
+  await app.close();
+  return res.statusCode;
+}
+
+beforeEach(() => {
+  // Every custom-domain lookup "finds" a tenant: only the new checks can say no.
+  tenantFindFirst.mockReset().mockResolvedValue({ id: "t1" });
+  tenantFindUnique.mockReset().mockImplementation(async ({ where }) =>
+    where.slug === "victim" ? { id: "t-victim" } : null,
+  );
+});
+
+describe("tls-ask and custom domains", () => {
+  it.each([
+    "lumio.example",
+    "Studio.Lumio.Example",
+    "www.lumio.example",
+    "api.lumio.example",
+    "admin.lumio.example",
+    "app.lumio.example",
+    "app.photo-host.de",
+  ])("refuses platform host %s without a lookup", async (domain) => {
+    expect(await ask(domain)).toBe(404);
+    expect(tenantFindFirst).not.toHaveBeenCalled();
+  });
+
+  it("refuses <slug>.<base> of an existing tenant even if a row stores it", async () => {
+    expect(await ask("victim.lumio.example")).toBe(404);
+    expect(tenantFindFirst).not.toHaveBeenCalled();
+  });
+
+  it("approves a documented custom domain under the base", async () => {
+    expect(await ask("mueller.lumio.example")).toBe(200);
+    expect(tenantFindUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { slug: "mueller" } }),
+    );
+  });
+
+  it("approves a stored external custom domain", async () => {
+    expect(await ask("galerie.kunde.de")).toBe(200);
+    expect(tenantFindUnique).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unknown domain", async () => {
+    tenantFindFirst.mockResolvedValue(null);
+    expect(await ask("galerie.kunde.de")).toBe(404);
+  });
+});

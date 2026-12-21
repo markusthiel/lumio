@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { isReservedInstanceHost } from "./reserved-host.js";
+import {
+  isPlatformHost,
+  isReservedInstanceHost,
+  PLATFORM_SUBDOMAINS,
+  subdomainLabel,
+} from "./reserved-host.js";
 
 /**
  * A tenant must not be able to claim the instance's own hosts as its
@@ -72,5 +77,59 @@ describe("isReservedInstanceHost", () => {
     expect(
       isReservedInstanceHost("studio-mueller.de", { publicUrl: "not a url" }),
     ).toBe(false);
+  });
+});
+
+/**
+ * Platform hosts may never be served through a custom domain, whoever
+ * stored it (tenant or super admin): the base domain, the PUBLIC_URL host
+ * and the reserved platform subdomains (studio., api., ...). Other hosts
+ * under the base, such as mueller.<base>, are not platform hosts: a super
+ * admin may give one to a tenant as its custom domain (docs/MULTI_TENANT.md).
+ */
+describe("isPlatformHost", () => {
+  it("matches the base domain and the PUBLIC_URL host", () => {
+    expect(isPlatformHost("lumio.example", opts)).toBe(true);
+    expect(isPlatformHost("Lumio.Example.", opts)).toBe(true);
+    expect(isPlatformHost("app.photo-host.de", opts)).toBe(true);
+  });
+
+  it.each(PLATFORM_SUBDOMAINS)("matches the reserved subdomain %s.<base>", (label) => {
+    expect(isPlatformHost(`${label}.lumio.example`, opts)).toBe(true);
+    expect(isPlatformHost(`${label.toUpperCase()}.Lumio.Example`, opts)).toBe(true);
+  });
+
+  it("does not match other hosts under the base", () => {
+    expect(isPlatformHost("mueller.lumio.example", opts)).toBe(false);
+    expect(isPlatformHost("fotos.mueller.lumio.example", opts)).toBe(false);
+    expect(isPlatformHost("studio.mueller.lumio.example", opts)).toBe(false);
+  });
+
+  it("does not match external domains", () => {
+    expect(isPlatformHost("studio-mueller.de", opts)).toBe(false);
+    expect(isPlatformHost("studio.photo-host.de", opts)).toBe(false);
+  });
+
+  it("without a base domain only the PUBLIC_URL host counts", () => {
+    const single = { baseDomain: undefined, publicUrl: "https://fotos.example.org" };
+    expect(isPlatformHost("fotos.example.org", single)).toBe(true);
+    expect(isPlatformHost("studio.lumio.example", single)).toBe(false);
+    expect(isPlatformHost("lumio.example", single)).toBe(false);
+  });
+});
+
+describe("subdomainLabel", () => {
+  it("returns the label of a host directly under the base", () => {
+    expect(subdomainLabel("mueller.lumio.example", "lumio.example")).toBe("mueller");
+    expect(subdomainLabel("Mueller.Lumio.Example.", "lumio.example")).toBe("mueller");
+    expect(subdomainLabel("mueller.lumio.example", "Lumio.Example.")).toBe("mueller");
+  });
+
+  it("returns null for the base itself, deeper hosts and other domains", () => {
+    expect(subdomainLabel("lumio.example", "lumio.example")).toBeNull();
+    expect(subdomainLabel("a.b.lumio.example", "lumio.example")).toBeNull();
+    expect(subdomainLabel("evil-lumio.example", "lumio.example")).toBeNull();
+    expect(subdomainLabel("mueller.lumio.example", undefined)).toBeNull();
+    expect(subdomainLabel("mueller.lumio.example", "")).toBeNull();
   });
 });

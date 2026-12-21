@@ -69,4 +69,32 @@ describe("tenantPublicOrigin", () => {
       "https://mueller.lumio.example"
     );
   });
+
+  it("uses a documented custom domain under the base", async () => {
+    cfg.LUMIO_DOMAIN_BASE = "lumio.example";
+    expect(
+      await origin({ slug: "studio-mueller", customDomain: "mueller.lumio.example" })
+    ).toBe("https://mueller.lumio.example");
+  });
+
+  it.each([
+    "lumio.example",
+    "studio.lumio.example",
+    "API.lumio.example",
+    "app.example.test",
+  ])("never links to platform host %s stored as custom domain", async (domain) => {
+    cfg.LUMIO_DOMAIN_BASE = "lumio.example";
+    expect(await origin({ slug: "mueller", customDomain: domain })).toBe(
+      "https://mueller.lumio.example"
+    );
+  });
+
+  it("without a base domain only the PUBLIC_URL host is skipped", async () => {
+    expect(
+      await origin({ slug: "default", customDomain: "studio.lumio.example" })
+    ).toBe("https://studio.lumio.example");
+    expect(
+      await origin({ slug: "default", customDomain: "app.example.test" })
+    ).toBe("https://app.example.test");
+  });
 });

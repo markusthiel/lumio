@@ -12,6 +12,7 @@
  * verhalten sich exakt wie vorher.
  */
 import { config } from "../config.js";
+import { isPlatformHost } from "../lib/reserved-host.js";
 
 interface TenantWithNames {
   name: string;
@@ -92,7 +93,17 @@ interface TenantWithDomain {
  */
 export function tenantPublicOrigin(tenant: TenantWithDomain): string {
   const proto = new URL(config.PUBLIC_URL).protocol.replace(":", "");
-  if (tenant.customDomain) return `${proto}://${tenant.customDomain}`;
+  // A platform host stored as custom domain (legacy row) is never served
+  // through it by the tenant resolver, so links must not point there.
+  if (
+    tenant.customDomain &&
+    !isPlatformHost(tenant.customDomain, {
+      baseDomain: config.LUMIO_DOMAIN_BASE,
+      publicUrl: config.PUBLIC_URL,
+    })
+  ) {
+    return `${proto}://${tenant.customDomain}`;
+  }
   const base =
     config.DEPLOYMENT_MODE === "multi"
       ? config.LUMIO_DOMAIN_BASE?.trim().toLowerCase()

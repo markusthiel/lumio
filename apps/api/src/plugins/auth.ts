@@ -13,10 +13,13 @@
  *
  * Tenant-Auflösung (in dieser Reihenfolge):
  *   1) Eingeloggter User → user.tenantId
- *   2) Custom Domain     → tenants.custom_domain = Host-Header
- *   3) Subdomain         → tenants.slug = leftmost label, wenn LUMIO_DOMAIN_BASE gesetzt
- *   4) Single-Mode       → der einzige Tenant
- *   5) Sonst             → 400 (im multi-Mode unauflösbar)
+ *   2) X-Lumio-Tenant    → tenants.slug = Header
+ *   3) Subdomain         → tenants.slug = <label> of <label>.<LUMIO_DOMAIN_BASE>;
+ *                          an existing slug owner always keeps this host
+ *   4) Custom Domain     → tenants.custom_domain = Host-Header, never for
+ *                          platform hosts (see lib/reserved-host)
+ *   5) Single-Mode       → der einzige Tenant
+ *   6) Sonst             → "" (im multi-Mode unauflösbar)
  */
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import fp from "fastify-plugin";
@@ -27,6 +30,12 @@ import { isTenantOperational } from "../services/tenant.js";
 import { getDefaultTenantId } from "../bootstrap.js";
 import { validateSession, type SessionContext } from "../services/auth.js";
 import { validateApiToken } from "../services/apiToken.js";
+import {
+  isPlatformHost,
+  normalizeHost,
+  PLATFORM_SUBDOMAINS,
+  subdomainLabel,
+} from "../lib/reserved-host.js";
 
 export const SESSION_COOKIE = "lumio_session";
 
@@ -150,9 +159,37 @@ async function resolveTenant(req: FastifyRequest): Promise<string> {
     }
   }
 
-  // (3) Custom Domain
-  const host = (req.headers.host ?? "").split(":")[0].toLowerCase();
-  if (host) {
+  // (3) Subdomain owner and (4) custom domain.
+  //
+  // A custom domain may lie under the base domain (a super admin can give
+  // mueller.<base> to tenant "studio-mueller"), but it must never win over
+  // a host that already means something else:
+  //  - <label>.<base> belongs to the tenant whose slug is <label>, if one
+  //    exists (whatever its status); a custom-domain row for that host only
+  //    applies when no tenant has that slug.
+  //  - Platform hosts (the base domain, www./studio./api./admin./app., the
+  //    PUBLIC_URL host) are never looked up as a custom domain; they go to
+  //    the fallback below.
+  // Otherwise another tenant's row could take over those hosts.
+  const host = normalizeHost((req.headers.host ?? "").split(":")[0]);
+  const base = process.env.LUMIO_DOMAIN_BASE
+    ? normalizeHost(process.env.LUMIO_DOMAIN_BASE)
+    : "";
+
+  const label = subdomainLabel(host, base);
+  const slugOwner =
+    label && !PLATFORM_SUBDOMAINS.includes(label)
+      ? await prisma.tenant.findUnique({
+          where: { slug: label },
+          select: { id: true, status: true },
+        })
+      : null;
+  if (slugOwner) {
+    if (isTenantOperational(slugOwner.status)) return slugOwner.id;
+  } else if (
+    host &&
+    !isPlatformHost(host, { baseDomain: base, publicUrl: config.PUBLIC_URL })
+  ) {
     const byDomain = await prisma.tenant.findFirst({
       where: {
         customDomain: host,
@@ -161,28 +198,6 @@ async function resolveTenant(req: FastifyRequest): Promise<string> {
       select: { id: true },
     });
     if (byDomain) return byDomain.id;
-  }
-
-  // (4) Subdomain
-  // Reservierte Subdomains werden NICHT als Tenant-Slug interpretiert:
-  // - www = klassischer Apex-Alias
-  // - studio = zentraler Studio-Login-Host (faellt auf single/default
-  //            zurueck und zeigt im Multi-Mode den Apex-Picker-Flow)
-  // - api, admin, app = generische Service-Hostnames die Tenants nicht
-  //            kapern duerfen
-  // Diese Liste muss synchron mit RESERVED_SLUGS in super-tenants
-  // bleiben (Tenant-Anlage verbietet diese Slugs).
-  const RESERVED_SUBDOMAINS = new Set(["www", "studio", "api", "admin", "app"]);
-  const base = process.env.LUMIO_DOMAIN_BASE?.toLowerCase();
-  if (base && host.endsWith("." + base)) {
-    const slug = host.slice(0, -(base.length + 1));
-    if (slug && !RESERVED_SUBDOMAINS.has(slug)) {
-      const bySlug = await prisma.tenant.findUnique({
-        where: { slug },
-        select: { id: true, status: true },
-      });
-      if (bySlug && isTenantOperational(bySlug.status)) return bySlug.id;
-    }
   }
 
   // (5) Single-Mode-Fallback

@@ -13,6 +13,8 @@
  */
 import type { FastifyInstance } from "fastify";
 import { prisma } from "../db.js";
+import { config } from "../config.js";
+import { isPlatformHost, subdomainLabel } from "../lib/reserved-host.js";
 
 const HOST_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
 
@@ -38,6 +40,30 @@ export async function registerTlsAskRoute(app: FastifyInstance) {
       }
       const domain = normalizeAskDomain((req.query as Record<string, unknown>)?.domain);
       if (!domain) return reply.status(400).send();
+
+      // Same rules as the tenant resolver (plugins/auth.ts): a platform host
+      // or the <slug>.<base> of an existing tenant is never served through a
+      // custom domain, so no certificate for it here even if a row stores it.
+      if (
+        isPlatformHost(domain, {
+          baseDomain: config.LUMIO_DOMAIN_BASE,
+          publicUrl: config.PUBLIC_URL,
+        })
+      ) {
+        req.log.info({ domain }, "tls-ask: platform host, no certificate");
+        return reply.status(404).send();
+      }
+      const label = subdomainLabel(domain, config.LUMIO_DOMAIN_BASE);
+      if (label) {
+        const slugOwner = await prisma.tenant.findUnique({
+          where: { slug: label },
+          select: { id: true },
+        });
+        if (slugOwner) {
+          req.log.info({ domain }, "tls-ask: tenant subdomain, no certificate");
+          return reply.status(404).send();
+        }
+      }
 
       const tenant = await prisma.tenant.findFirst({
         where: {

@@ -39,6 +39,7 @@ import { Prisma } from "@prisma/client";
 import { PLANS, type PlanSlug } from "../services/plans.js";
 import { DPA_VERSION } from "../services/dpa.js";
 import { config } from "../config.js";
+import { PLATFORM_SUBDOMAINS } from "../lib/reserved-host.js";
 import { hashPassword, createSession } from "../services/auth.js";
 import { createSetupToken, buildSetupUrl, buildResetUrl } from "../services/setupToken.js";
 import { logEvent } from "../services/audit.js";
@@ -88,10 +89,11 @@ function startOfIsoWeek(d: Date): Date {
   return monday;
 }
 
-// Reservierte Subdomains die kein Tenant als Slug nutzen darf. MUSS
-// synchron bleiben mit RESERVED_SUBDOMAINS in plugins/auth.ts und im
-// Frontend app/page.tsx (Apex-Erkennung).
-const RESERVED_SLUGS = new Set(["www", "studio", "api", "admin", "app"]);
+// Reservierte Subdomains die kein Tenant als Slug nutzen darf: die
+// Plattform-Subdomains aus lib/reserved-host (auch vom Tenant-Resolver
+// genutzt). MUSS synchron bleiben mit dem Frontend app/page.tsx
+// (Apex-Erkennung).
+const RESERVED_SLUGS = new Set(PLATFORM_SUBDOMAINS);
 
 const slugSchema = z
   .string()
