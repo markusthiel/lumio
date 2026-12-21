@@ -220,6 +220,14 @@ openssl rand -hex 12      # → S3_ACCESS_KEY
 openssl rand -base64 32 | tr -d '/+='   # → S3_SECRET_KEY
 ```
 
+**S3-Schlüssel bei einer laufenden Installation mit dem mitgelieferten Speicher ändern.** Die beiden Werte sind zugleich die Root-Zugangsdaten des MinIO/RustFS-Containers, der Speicher muss sie also zusammen mit der API übernehmen. Die gespeicherten Dateien bleiben unverändert (ausprobiert mit den gepinnten MinIO- und RustFS-Images: nach dem Neustart sind die Objekte mit den neuen Schlüsseln lesbar, die alten werden abgelehnt). Alle vier Dienste neu erzeugen, damit jeder die neue `.env` liest; `docker compose restart` liest sie nicht neu ein:
+
+```
+docker compose up -d --force-recreate minio minio_init api worker
+```
+
+Werden nur `api` und `worker` neu erzeugt, behält der Speicher die alten Schlüssel und jeder Upload und Download schlägt fehl. Worker-Nodes auf anderen Maschinen brauchen dieselben beiden Werte in ihrer `.env.worker`. Bei einem externen S3-Anbieter kommen die Schlüssel vom Anbieter, und nichts davon gilt.
+
 ### App-Secrets rotieren (`JWT_SECRET` / `SESSION_SECRET`)
 
 Sessions und API-Tokens werden **DB-seitig gehasht** und hängen NICHT an

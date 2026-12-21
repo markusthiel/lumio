@@ -188,6 +188,14 @@ openssl rand -hex 12      # → S3_ACCESS_KEY
 openssl rand -base64 32 | tr -d '/+='   # → S3_SECRET_KEY
 ```
 
+**Cambiare le chiavi S3 su un'installazione in esecuzione con lo storage incluso.** I due valori sono anche le credenziali root del container MinIO/RustFS, quindi lo storage deve riceverli insieme all'API. I file archiviati restano invariati (provato con le immagini MinIO e RustFS fissate: dopo il riavvio gli oggetti sono leggibili con le nuove chiavi e le vecchie vengono rifiutate). Ricrea tutti e quattro i servizi, così ognuno legge il nuovo `.env`; `docker compose restart` non lo rilegge:
+
+```
+docker compose up -d --force-recreate minio minio_init api worker
+```
+
+Se vengono ricreati solo `api` e `worker`, lo storage mantiene le vecchie chiavi e ogni upload e download fallisce. I nodi worker su altre macchine hanno bisogno degli stessi due valori nel loro `.env.worker`. Con un provider S3 esterno le chiavi arrivano dal provider e nulla di questo si applica.
+
 ### Ruotare i secret dell'app (`JWT_SECRET` / `SESSION_SECRET`)
 
 Le sessioni e i token API sono **hashati lato DB** e NON dipendono da questi secret. Significa che una rotazione **non disconnette nessuno**, gli utenti già loggati restano dentro. Cosa invece influisce davvero `SESSION_SECRET` (è la base HMAC/di derivazione):

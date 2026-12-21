@@ -188,6 +188,14 @@ openssl rand -hex 12      # → S3_ACCESS_KEY
 openssl rand -base64 32 | tr -d '/+='   # → S3_SECRET_KEY
 ```
 
+**Changing the S3 keys on a running installation with the bundled storage.** The two values are also the root credentials of the MinIO/RustFS container, so the storage has to pick them up together with the API. The stored files stay as they are (tried with the pinned MinIO and RustFS images: after the restart the objects are readable with the new keys and the old keys are rejected). Recreate all four services so each reads the new `.env`; `docker compose restart` does not re-read it:
+
+```
+docker compose up -d --force-recreate minio minio_init api worker
+```
+
+If only `api` and `worker` are recreated, the storage keeps the old keys and every upload and download fails. Worker nodes on other machines need the same two values in their `.env.worker`. With an external S3 provider the keys come from the provider and none of this applies.
+
 ### Rotating app secrets (`JWT_SECRET` / `SESSION_SECRET`)
 
 Sessions and API tokens are **hashed on the DB side** and do NOT depend on these secrets. Meaning: a rotation **logs nobody out**, logged-in users stay in. What `SESSION_SECRET` does affect, however (it's the HMAC/derivation base):
