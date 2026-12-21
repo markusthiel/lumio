@@ -55,6 +55,22 @@ const commentSchema = z
     }
   );
 
+// A reply must hang under a comment on the same file in the same gallery.
+// Without this check a parentId could point into another file or another
+// gallery (and tenant), and an unknown id would fail on the foreign key.
+async function parentInScope(
+  parentId: string | undefined,
+  galleryId: string,
+  fileId: string
+): Promise<boolean> {
+  if (!parentId) return true;
+  const parent = await prisma.comment.findFirst({
+    where: { id: parentId, galleryId, fileId },
+    select: { id: true },
+  });
+  return !!parent;
+}
+
 export async function registerProofingRoutes(app: FastifyInstance) {
   // -------------------------------------------------------------------------
   // PUT /g/:slug/files/:fileId/selection
@@ -249,6 +265,9 @@ export async function registerProofingRoutes(app: FastifyInstance) {
       if (!file) return reply.status(404).send({ error: "not_found" });
 
       const body = commentSchema.parse(req.body);
+      if (!(await parentInScope(body.parentId, visitor.galleryId, file.id))) {
+        return reply.status(400).send({ error: "invalid_parent" });
+      }
 
       const comment = await prisma.comment.create({
         data: {
@@ -403,6 +422,9 @@ export async function registerProofingRoutes(app: FastifyInstance) {
       if (!file) return reply.status(404).send({ error: "not_found" });
 
       const body = commentSchema.parse(req.body);
+      if (!(await parentInScope(body.parentId, gallery.id, file.id))) {
+        return reply.status(400).send({ error: "invalid_parent" });
+      }
 
       const comment = await prisma.comment.create({
         data: {
