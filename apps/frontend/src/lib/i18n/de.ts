@@ -3762,6 +3762,12 @@ export const de: LocaleDict = {
     trackingNumber: "Sendungsnummer:",
     trackPackage: "Paket verfolgen →",
     backToGallery: "← Zurück zur Galerie",
+    lookupTitle: "Bestellung anzeigen",
+    lookupIntro: "Um die Bestellung {orderNumber} zu sehen, gib die E-Mail-Adresse ein, mit der du bestellt hast. Die Bestelldetails stehen auch in deiner Bestätigungsmail.",
+    lookupEmailLabel: "E-Mail-Adresse",
+    lookupSubmit: "Bestellung anzeigen",
+    lookupFailed: "Mit dieser E-Mail-Adresse können wir die Bestellung nicht anzeigen. Bitte prüfe die Adresse oder wende dich an das Studio.",
+    lookupTooMany: "Zu viele Versuche. Bitte versuche es später noch einmal.",
   },
 
   printAdmin: {

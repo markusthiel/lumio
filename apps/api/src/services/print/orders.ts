@@ -18,6 +18,7 @@ import {
   type CheckoutCustomerInput,
 } from "./customer-data.js";
 import { getInvoiceSettings } from "./shop.js";
+import { newConfirmationToken } from "./confirmation-token.js";
 import {
   tmplPrintOrderConfirmGuest,
   tmplPrintOrderPaidGuest,
@@ -345,6 +346,9 @@ export function studioNewOrderMailTrigger(
 export async function createOrder(input: CheckoutInput): Promise<{
   orderId: string;
   orderNumber: string;
+  /** Plain confirmation token for the buyer's confirmation URL (#134).
+   *  Only its hash is stored; hand it to nobody but the buyer. */
+  confirmationToken: string;
   totals: PricingResult;
 }> {
   // Customer data first, before pricing: what it has to contain follows the
@@ -388,10 +392,12 @@ export async function createOrder(input: CheckoutInput): Promise<{
   const providerKey = firstVariant.printProduct.providerKey;
 
   const orderNumber = generateOrderNumber();
+  const confirmation = newConfirmationToken();
 
   const order = await prisma.printOrder.create({
     data: {
       orderNumber,
+      confirmationTokenHash: confirmation.hash,
       tenantId: input.tenantId,
       galleryId: input.galleryId,
       guestEmail: input.guestEmail.toLowerCase().trim(),
@@ -464,6 +470,7 @@ export async function createOrder(input: CheckoutInput): Promise<{
   return {
     orderId: order.id,
     orderNumber,
+    confirmationToken: confirmation.token,
     totals,
   };
 }

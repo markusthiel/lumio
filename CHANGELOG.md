@@ -40,6 +40,7 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 - **Uploader-chosen file names went unfiltered into ZIP archives and download headers.** Names are cleaned on upload and again when an archive is built; download headers are built per RFC 6266. (#158)
 - **Worker: ffmpeg opened uploaded videos without protocol and format limits.** Inputs are restricted to local files or the signed storage URL and a list of video containers. (#150)
 - **Worker: processing a PSD switched off Pillow's decompression-bomb guard for the whole process.** The guard stays on; PSDs are checked against a size limit before their pixels are loaded. (#152)
+- **Print shop: gallery visitors could read other customers' orders by guessing the order number.** The confirmation page showed name, items, totals and tracking to anyone unlocked in the gallery who knew the short order number (`LP-YYYYMMDD-XXXX`). Its link now carries a random per-order token that only the buyer receives at checkout. Links without the token (or with a wrong one) show no order data; they ask for the e-mail address the order was placed with instead. That check allows 10 attempts per IP in 10 minutes and, regardless of IP, 5 attempts per order number and 30 per gallery within an hour (a matching e-mail does not use up an attempt). Unknown order, wrong token and wrong e-mail all get the same answer. Repeated failed lookups can therefore lock the e-mail check of a gallery for an hour; links with the token keep working. (#134)
 
 ### Changed
 - **Uploads that were started but never completed are removed after 7 days without activity** (database row, stored object and multipart parts), up to 1,000 per run of the periodic cleanup. The first run after the update also removes such leftovers from the past. (#146)
@@ -50,9 +51,13 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 - **Characters `<>:"|?*` in uploaded file names become `_`**, trailing dots and spaces are dropped, names are cut at 200 bytes. Existing files keep their names.
 - **Plug-ins (Lightroom, Capture One) have to be connected again** after a password reset or change.
 - Values written into gallery, studio or branding image fields outside Lumio (for example a CDN URL set via SQL) are no longer shown and have to be uploaded again in the studio. Installations that only used the studio are not affected.
+- **The API request log records URLs without their query string**, so tokens in links (print order confirmations, password setup and reset, e-mail confirmation, unsubscribe) no longer end up in logs. (#134)
 
 ### Added
 - `SECURITY.md`: security problems can now be reported privately through GitHub instead of public issues. (#127)
+
+### ⚠️ Upgrade notes
+- **No manual step.** A database migration adds the confirmation token to print orders; it runs automatically when the API container starts (`prisma migrate deploy`). Confirmation links of orders placed before the update have no token: opening one asks once for the order's e-mail address before the order is shown.
 
 Thanks to NilsR0711 for finding and fixing all of these.
 

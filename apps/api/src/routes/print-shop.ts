@@ -1002,6 +1002,9 @@ export async function registerPrintShopRoutes(app: FastifyInstance) {
         },
       });
       if (!order) return reply.status(404).send({ error: "not_found" });
+      // The hash of the buyer's confirmation token is a secret (#134) and of
+      // no use to the studio.
+      const { confirmationTokenHash: _tokenHash, ...orderView } = order;
       // Renditions gegen eine signierte Vorschau-URL tauschen — die
       // storageKeys selbst gehoeren nicht ins Frontend.
       const items = await Promise.all(
@@ -1018,7 +1021,7 @@ export async function registerPrintShopRoutes(app: FastifyInstance) {
       // says "Codice fiscale" where the studio asked for one.
       const invoiceSettings = await getInvoiceSettings(ctx.tenantId);
       return {
-        order: { ...order, items },
+        order: { ...orderView, items },
         invoiceLabels: {
           vatNumber: invoiceSettings.vatNumber.label,
           taxId: taxIdLabel(invoiceSettings),

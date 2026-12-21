@@ -3750,6 +3750,12 @@ export const fi = {
     trackingNumber: "Seurantanumero:",
     trackPackage: "Seuraa lähetystä →",
     backToGallery: "← Takaisin galleriaan",
+    lookupTitle: "Näytä tilauksesi",
+    lookupIntro: "Nähdäksesi tilauksen {orderNumber} tiedot, anna sähköpostiosoite, jota käytit tilatessasi. Tilauksen tiedot löytyvät myös vahvistussähköpostistasi.",
+    lookupEmailLabel: "Sähköpostiosoite",
+    lookupSubmit: "Näytä tilaus",
+    lookupFailed: "Emme voi näyttää tilausta tällä sähköpostiosoitteella. Tarkista osoite tai ota yhteyttä studioon.",
+    lookupTooMany: "Liian monta yritystä. Yritä myöhemmin uudelleen.",
   },
 
   printAdmin: {

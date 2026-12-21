@@ -3748,6 +3748,12 @@ export const en = {
     trackingNumber: "Tracking number:",
     trackPackage: "Track package →",
     backToGallery: "← Back to gallery",
+    lookupTitle: "Show your order",
+    lookupIntro: "To see the details of order {orderNumber}, enter the email address you used when ordering. Your order details are also in your confirmation email.",
+    lookupEmailLabel: "Email address",
+    lookupSubmit: "Show order",
+    lookupFailed: "We couldn't show the order with this email address. Please check it, or contact the studio.",
+    lookupTooMany: "Too many attempts. Please try again later.",
   },
 
   printAdmin: {
