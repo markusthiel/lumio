@@ -1,0 +1,82 @@
+name: Unit Tests
+
+# Runs the unit tests on GitHub pushes and pull requests. The full CI
+# (.forgejo/workflows/ci.yml) runs on Forgejo and reports nothing back to
+# GitHub, so without this a pull request only shows the smoke test.
+#
+# Forgejo also scans .github/workflows, hence the server_url guard on
+# every job (same pattern as the smoke test and release workflows).
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unit-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    if: ${{ github.server_url == 'https://github.com' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/api/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npx prisma generate
+      - run: npm test
+
+  frontend:
+    if: ${{ github.server_url == 'https://github.com' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      # No-op until the frontend has a test script (#109).
+      - run: npm run test --if-present
+
+  worker:
+    if: ${{ github.server_url == 'https://github.com' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Same image and system packages as the Forgejo worker job.
+    container:
+      image: python:3.12-slim-bookworm
+    defaults:
+      run:
+        working-directory: apps/worker
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            libvips42 libraw-bin libheif1 ffmpeg libmagic1 exiftool \
+            libpq5 build-essential \
+            libvips-dev libraw-dev libheif-dev libpq-dev
+          rm -rf /var/lib/apt/lists/*
+      - name: Install Python dependencies
+        run: pip install --no-cache-dir -r requirements.txt pytest
+      - name: Test (unit)
+        run: pytest tests --ignore=tests/integration
