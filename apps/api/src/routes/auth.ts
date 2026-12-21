@@ -1261,7 +1261,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   //
   // Wir invalidieren ALLE bestehenden Sessions des Users — wenn jemand
   // einen Reset gemacht hat, wollen wir verhindern dass eine evtl.
-  // geklaute alte Session weiterlaeuft.
+  // geklaute alte Session weiterlaeuft. The same goes for all API tokens.
   app.post<{ Body: { token: string; password: string } }>(
     "/auth/reset-password",
     {
@@ -1290,7 +1290,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       }
 
       const newHash = await hashPassword(body.password);
-      await prisma.$transaction(async (tx) => {
+      const revokedTokens = await prisma.$transaction(async (tx) => {
         await tx.user.update({
           where: { id: user.id },
           data: { passwordHash: newHash },
@@ -1302,6 +1302,13 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         // Alle Sessions des Users invalidieren — Reset ist auch ein
         // 'evict everywhere'-Trigger.
         await tx.session.deleteMany({ where: { userId: user.id } });
+        // API tokens are credentials too: a token minted with a stolen
+        // session must not survive the reset. Plugins (Lightroom, Capture
+        // One) have to be reconnected afterwards, which is intended.
+        const { count } = await tx.apiToken.deleteMany({
+          where: { userId: user.id },
+        });
+        return count;
       });
 
       await logEvent({
@@ -1311,6 +1318,18 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         action: "auth.password_reset_completed",
         ipAddress: req.ip,
       });
+      if (revokedTokens > 0) {
+        await logEvent({
+          tenantId: user.tenantId,
+          actorType: "user",
+          actorId: user.id,
+          action: "auth.token.revoke_all",
+          targetType: "user",
+          targetId: user.id,
+          payload: { reason: "password_reset", count: revokedTokens },
+          ipAddress: req.ip,
+        });
+      }
 
       return { ok: true };
     }
