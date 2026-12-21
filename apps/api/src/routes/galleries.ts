@@ -25,6 +25,7 @@ import { validateGallerySlugFormat, GALLERY_SLUG_MAX_LENGTH } from "../services/
 import { resolveGalleryBySlug } from "../services/gallery-lookup.js";
 import { resolveCoverThumbs } from "../services/gallery-covers.js";
 import { presignGet, presignPut, getObjectStream } from "../services/storage.js";
+import { setServedFileHeaders } from "../services/served-content-type.js";
 import { verifyPassword, hashPassword } from "../services/auth.js";
 import { isTenantPubliclyVisible } from "../services/tenant.js";
 import { enqueue, Queues } from "../services/queue.js";
@@ -63,36 +64,51 @@ import {
 } from "../lib/gallery-files.js";
 import { expandTagIds } from "../services/tag-tree.js";
 
+// Header assets a gallery accepts, declared type -> key extension.
+const GALLERY_IMAGE_EXT = new Map([
+  ["image/jpeg", "jpg"],
+  ["image/jpg", "jpg"],
+  ["image/png", "png"],
+  ["image/webp", "webp"],
+  ["image/gif", "gif"],
+  ["image/avif", "avif"],
+  ["image/heic", "heic"],
+  ["image/heif", "heif"],
+  ["image/tiff", "tiff"],
+  ["image/bmp", "bmp"],
+  ["image/x-icon", "ico"],
+  ["image/vnd.microsoft.icon", "ico"],
+  ["image/svg+xml", "svg"],
+]);
+const GALLERY_AUDIO_EXT = new Map([
+  ["audio/mpeg", "mp3"],
+  ["audio/mp3", "mp3"],
+  ["audio/mp4", "m4a"],
+  ["audio/x-m4a", "m4a"],
+  ["audio/aac", "aac"],
+  ["audio/x-aac", "aac"],
+  ["audio/vnd.dlna.adts", "aac"], // .aac in Chrome/Edge on Windows
+  ["audio/ogg", "ogg"],
+  ["audio/opus", "opus"],
+  ["audio/webm", "webm"],
+  ["audio/wav", "wav"],
+  ["audio/x-wav", "wav"],
+  ["audio/wave", "wav"],
+  ["audio/vnd.wave", "wav"],
+  ["audio/flac", "flac"],
+  ["audio/x-flac", "flac"],
+  ["audio/aiff", "aiff"],
+  ["audio/x-aiff", "aiff"],
+]);
+
 // ---------------------------------------------------------------------------
 // Customer-Download: Variant-Auflösung (geteilt)
 // ---------------------------------------------------------------------------
-// Renditions haben kein mimeType-Feld, nur `format`. Für den Blob-Stream-
-// Endpoint brauchen wir aber einen korrekten Content-Type, damit iOS die
-// geteilte Datei als Bild erkennt und "In Fotos sichern" anbietet.
-function renditionFormatToMime(format: string): string {
-  switch (format.toLowerCase()) {
-    case "jpg":
-    case "jpeg":
-      return "image/jpeg";
-    case "webp":
-      return "image/webp";
-    case "avif":
-      return "image/avif";
-    case "png":
-      return "image/png";
-    case "mp4":
-      return "video/mp4";
-    default:
-      return "application/octet-stream";
-  }
-}
-
 type DownloadTarget =
   | {
       ok: true;
       storageKey: string;
       filename: string;
-      contentType: string;
       bytes: bigint | null;
     }
   | { ok: false; status: number; error: string };
@@ -119,7 +135,6 @@ function resolveDownloadTarget(
       ok: true,
       storageKey: file.storageKey,
       filename: file.originalFilename,
-      contentType: file.mimeType || "application/octet-stream",
       bytes: file.sizeBytes,
     };
   }
@@ -141,7 +156,6 @@ function resolveDownloadTarget(
       ok: true,
       storageKey: mp4.storageKey,
       filename: `${stem}_web.mp4`,
-      contentType: "video/mp4",
       bytes: null,
     };
   }
@@ -158,7 +172,6 @@ function resolveDownloadTarget(
         ok: true,
         storageKey: file.storageKey,
         filename: file.originalFilename,
-        contentType: file.mimeType || "application/octet-stream",
         bytes: file.sizeBytes,
       };
     }
@@ -169,7 +182,6 @@ function resolveDownloadTarget(
     ok: true,
     storageKey: chosen.storageKey,
     filename: `${stem}_web.${ext}`,
-    contentType: renditionFormatToMime(chosen.format),
     bytes: null,
   };
 }
@@ -2938,14 +2950,12 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
         })
         .catch(() => {});
 
-      reply.header("Content-Type", obj.contentType || target.contentType);
-      // inline statt attachment: der Browser soll die Bytes lesen (fetch),
-      // nicht als Datei-Download erzwingen. Für den Web-Share-Flow irrelevant,
-      // aber semantisch korrekt.
-      reply.header(
-        "Content-Disposition",
-        `inline; filename="${encodeURIComponent(target.filename)}"`
-      );
+      // Type and disposition come from the served file name only, never
+      // from the type stored with the object: the uploader chose that, and
+      // this response comes from the studio's origin. Inert media stays
+      // inline (the iOS share flow reads blob.type); anything else is an
+      // octet-stream attachment. See services/served-content-type.ts.
+      setServedFileHeaders(reply, target.filename);
       if (obj.contentLength) {
         reply.header("Content-Length", String(obj.contentLength));
       }
@@ -2988,16 +2998,30 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
     // Pro Asset-Kind separate Validation. Wir machen das hier statt
     // im zod-Schema, damit die Fehlermeldung passt ("audio darf bis
     // 30 MB" vs "image bis 10 MB").
+    //
+    // The declared type picks the key's extension from an allowlist. That
+    // is defence in depth, not the protection: a presigned PUT does not
+    // sign content-type, so the client can still store any type. What a
+    // browser gets is decided by presignGet from the key's extension.
+    const ext = (body.kind === "audio" ? GALLERY_AUDIO_EXT : GALLERY_IMAGE_EXT).get(
+      body.contentType
+    );
     if (body.kind === "audio") {
-      if (!/^audio\//.test(body.contentType)) {
-        return reply.status(400).send({ error: "must be audio/*" });
+      if (!ext) {
+        return reply.status(400).send({
+          error: "must be audio/*",
+          message: "Accepted audio formats: MP3, M4A, AAC, OGG, Opus, WebM, WAV, FLAC, AIFF.",
+        });
       }
       if (body.contentLength && body.contentLength > 30 * 1024 * 1024) {
         return reply.status(400).send({ error: "audio too large (max 30 MB)" });
       }
     } else {
-      if (!/^image\//.test(body.contentType)) {
-        return reply.status(400).send({ error: "must be image/*" });
+      if (!ext) {
+        return reply.status(400).send({
+          error: "must be image/*",
+          message: "Accepted image formats: JPEG, PNG, WebP, GIF, AVIF, HEIC, HEIF, TIFF, BMP, ICO, SVG.",
+        });
       }
       if (body.contentLength && body.contentLength > 10 * 1024 * 1024) {
         return reply.status(400).send({ error: "image too large (max 10 MB)" });
@@ -3019,7 +3043,6 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
     // Die Random-Komponente verhindert Browser-Cache-Probleme nach
     // Re-Upload (alte URL ist tot, neue lebt — kein "alter Cache zeigt
     // altes Logo"-Effekt).
-    const ext = body.contentType.split("/")[1]?.split("+")[0] ?? "bin";
     const rand = randomBytes(8).toString("hex");
     const storageKey = `t/${gallery.tenantId}/galleries/${gallery.id}/assets/${body.kind}-${rand}.${ext}`;
 

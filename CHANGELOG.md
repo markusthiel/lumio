@@ -29,6 +29,15 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Security
+- Uploaded files are no longer served with the Content-Type the uploader chose. A presigned upload does not bind the type, so a file named `x.jpg` could be stored as HTML or SVG and then opened from the storage host (the app host on another port, or a sibling subdomain behind Caddy) or streamed inline by the gallery share endpoint. Every presigned download link now carries a type derived from the file's storage key: photos, videos and audio are shown inline as before, SVG keeps its type but downloads when opened as a page (logos and favicons still display), PDFs and everything else download as files. Files uploaded before this release are covered too.
+- The gallery header asset upload accepts only a fixed list of types (logo and hero: JPEG, PNG, WebP, GIF, AVIF, HEIC, HEIF, TIFF, BMP, ICO, SVG; slideshow audio: MP3, M4A, AAC, OGG, Opus, WebM, WAV, FLAC, AIFF), and the stored file's extension comes from that list instead of from the declared type. Other types get a 400 that names the accepted formats. The studio appearance upload still accepts any image type, an empty type and `application/octet-stream` (RAW files), but only as a bare type such as `image/png`, without parameters or other text.
+
+### Changed
+- Upload init records a clean MIME type: a declared type that does not fit the file (e.g. `x.jpg` sent as `text/html`) is replaced by the type for the extension.
+- SVG files are no longer accepted as gallery photos under the default `UPLOAD_ALLOWED_KINDS`; they are not a supported gallery format and only passed through the declared type before (now 415, or accepted as "other" where that kind is allowed). SVG logos for appearance, branding, galleries and landing pages are unaffected.
+- Opening a stored RAW, PSD, ZIP or unknown file directly from a storage link always downloads it, and the studio's fallback player for videos without an MP4 rendition gets a video type for AVI, MKV, WMV, FLV, MTS, 3GP, MPEG and OGV.
+
 ## [0.118.4] - 2026-12-21
 
 Security release. A pull is enough, no migration and no `.env` change; only the main server needs the update, worker nodes are not affected. Team members (role "member") no longer have access to billing, webhooks, the audit log and the studio-login appearance.
