@@ -21,7 +21,8 @@ vi.mock("./storage.js", () => ({ presignGet }));
 
 import {
   presignTenantAsset,
-  resolveFaviconUrl,
+  resolvePageFaviconUrl,
+  resolveStudioFaviconUrl,
   resolveGalleryBranding,
   resolveTenantBranding,
 } from "./branding.js";
@@ -102,25 +103,45 @@ describe.each([
   });
 });
 
-describe("resolveFaviconUrl", () => {
+describe("resolveStudioFaviconUrl", () => {
   it("ignores a stored URL or foreign key in the studio favicon", async () => {
     for (const value of [EXTERNAL_URL, FOREIGN_KEY]) {
       tenantFindUnique.mockResolvedValue({ studioFaviconKey: value });
-      expect(await resolveFaviconUrl(T, null)).toBeNull();
+      expect(await resolveStudioFaviconUrl(T)).toBeNull();
     }
-    expect(presignGet).not.toHaveBeenCalled();
-  });
-
-  it("ignores a stored URL or foreign key passed in as branding favicon", async () => {
-    tenantFindUnique.mockResolvedValue({ studioFaviconKey: null });
-    expect(await resolveFaviconUrl(T, EXTERNAL_URL)).toBeNull();
-    expect(await resolveFaviconUrl(T, FOREIGN_KEY)).toBeNull();
     expect(presignGet).not.toHaveBeenCalled();
   });
 
   it("presigns the studio's own favicon key", async () => {
     const key = `t/${T}/appearance/studioFavicon.png`;
     tenantFindUnique.mockResolvedValue({ studioFaviconKey: key });
-    expect(await resolveFaviconUrl(T, null)).toBe(`signed:${key}`);
+    expect(await resolveStudioFaviconUrl(T)).toBe(`signed:${key}`);
+  });
+});
+
+describe("page favicon (resolved branding -> top-level faviconUrl)", () => {
+  const STUDIO_KEY = `t/${T}/appearance/studioFavicon.png`;
+
+  it("keeps the branding profile's own favicon", async () => {
+    const key = `t/${T}/brand/b1/favicon.png`;
+    brandingFindUnique.mockResolvedValue({ ...branding(null), faviconUrl: key });
+    const b = await resolveGalleryBranding({ galleryBrandingId: "b1", tenantId: T });
+    expect(await resolvePageFaviconUrl(T, b)).toBe(`signed:${key}`);
+  });
+
+  it("falls back to the studio favicon for a branding favicon that is unset, a URL or foreign", async () => {
+    tenantFindUnique.mockResolvedValue({ brandingId: "b1", studioFaviconKey: STUDIO_KEY });
+    for (const value of [null, EXTERNAL_URL, FOREIGN_KEY]) {
+      brandingFindUnique.mockResolvedValue({ ...branding(null), faviconUrl: value });
+      const b = await resolveTenantBranding(T);
+      expect(await resolvePageFaviconUrl(T, b)).toBe(`signed:${STUDIO_KEY}`);
+    }
+    expect(presignGet).not.toHaveBeenCalledWith(expect.objectContaining({ key: EXTERNAL_URL }));
+    expect(presignGet).not.toHaveBeenCalledWith(expect.objectContaining({ key: FOREIGN_KEY }));
+  });
+
+  it("uses the studio favicon when there is no branding profile", async () => {
+    tenantFindUnique.mockResolvedValue({ studioFaviconKey: STUDIO_KEY });
+    expect(await resolvePageFaviconUrl(T, null)).toBe(`signed:${STUDIO_KEY}`);
   });
 });

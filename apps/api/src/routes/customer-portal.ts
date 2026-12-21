@@ -19,7 +19,7 @@ import { z } from "zod";
 
 import { prisma } from "../db.js";
 import { logEvent } from "../services/audit.js";
-import { resolveFaviconUrl, resolveGalleryBranding } from "../services/branding.js";
+import { resolveGalleryBranding, resolvePageFaviconUrl } from "../services/branding.js";
 import {
   CUSTOMER_COOKIE,
   LOGIN_LINKS_PER_WINDOW,
@@ -65,7 +65,7 @@ async function studioLook(tenantId: string) {
   return {
     studioName: tenant?.displayName ?? tenant?.name ?? null,
     branding,
-    faviconUrl: await resolveFaviconUrl(tenantId, branding?.faviconUrl),
+    faviconUrl: await resolvePageFaviconUrl(tenantId, branding),
   };
 }
 

@@ -30,7 +30,7 @@ import { isTenantPubliclyVisible } from "../services/tenant.js";
 import { enqueue, Queues } from "../services/queue.js";
 import {
   resolveGalleryBranding,
-  resolveFaviconUrl,
+  resolvePageFaviconUrl,
 } from "../services/branding.js";
 import { logEvent } from "../services/audit.js";
 import {
@@ -2125,10 +2125,7 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
       galleryBrandingId: gallery.brandingId,
       tenantId: gallery.tenantId,
     });
-    const faviconUrl = await resolveFaviconUrl(
-      gallery.tenantId,
-      branding?.faviconUrl ?? null
-    );
+    const faviconUrl = await resolvePageFaviconUrl(gallery.tenantId, branding);
     const tenantRow = await prisma.tenant.findUnique({
       where: { id: gallery.tenantId },
       select: { displayName: true, name: true },

@@ -16,7 +16,7 @@
  * (see lib/tenant-asset-key.ts); nothing in Lumio writes such values.
  */
 import { prisma } from "../db.js";
-import { presignGet } from "./storage.js";
+import { deleteObject, presignGet } from "./storage.js";
 import { servableTenantAsset } from "../lib/tenant-asset-key.js";
 
 export interface ResolvedBranding {
@@ -48,6 +48,18 @@ export async function presignTenantAsset(
 ): Promise<string | null> {
   const key = servableTenantAsset(tenantId, value);
   return key ? presignGet({ key, ttlSeconds }) : null;
+}
+
+/**
+ * Deletes a stored asset from storage, but only a key under the tenant's
+ * own prefix: never a stored URL or another tenant's object.
+ */
+export async function deleteTenantAsset(
+  tenantId: string,
+  value: string | null | undefined
+): Promise<void> {
+  const key = servableTenantAsset(tenantId, value);
+  if (key) await deleteObject(key);
 }
 
 /**
@@ -90,7 +102,7 @@ export async function resolveGalleryBranding(opts: {
       branding.logoLightUrl,
       ASSET_TTL_SECONDS
     ),
-    faviconUrl: await resolveFaviconUrl(opts.tenantId, branding.faviconUrl),
+    faviconUrl: await brandingFaviconUrl(opts.tenantId, branding.faviconUrl),
     primaryColor: branding.primaryColor,
     accentColor: branding.accentColor,
     fontFamily: branding.fontFamily,
@@ -110,21 +122,38 @@ export async function resolveGalleryBranding(opts: {
  * resolveGalleryBranding null, und ein Studio, das nie ein Branding
  * angelegt hat (typischer Self-Hoster), haette sonst nie ein eigenes
  * Favicon, obwohl es eins hochgeladen hat.
+ *
+ * Takes the already resolved branding: its faviconUrl is final (presigned,
+ * studio fallback applied) and is not checked a second time.
  */
-export async function resolveFaviconUrl(
+export async function resolvePageFaviconUrl(
   tenantId: string,
-  brandingFaviconUrl: string | null | undefined
+  branding: ResolvedBranding | null
 ): Promise<string | null> {
-  // A branding favicon that is not one of the tenant's keys counts as unset,
-  // so the studio favicon still applies.
-  if (servableTenantAsset(tenantId, brandingFaviconUrl)) {
-    return presignTenantAsset(tenantId, brandingFaviconUrl, ASSET_TTL_SECONDS);
-  }
+  return branding ? branding.faviconUrl : resolveStudioFaviconUrl(tenantId);
+}
+
+/** Presigned studio favicon (tenant.studioFaviconKey), or null. */
+export async function resolveStudioFaviconUrl(tenantId: string): Promise<string | null> {
   const tenant = await prisma.tenant.findUnique({
     where: { id: tenantId },
     select: { studioFaviconKey: true },
   });
   return presignTenantAsset(tenantId, tenant?.studioFaviconKey, ASSET_TTL_SECONDS);
+}
+
+/**
+ * Favicon of a branding profile: its own key if servable, otherwise the
+ * studio favicon (a stored URL or foreign key counts as unset).
+ */
+async function brandingFaviconUrl(
+  tenantId: string,
+  storedKey: string | null
+): Promise<string | null> {
+  return (
+    (await presignTenantAsset(tenantId, storedKey, ASSET_TTL_SECONDS)) ??
+    resolveStudioFaviconUrl(tenantId)
+  );
 }
 
 /**
@@ -152,7 +181,7 @@ export async function resolveTenantBranding(
     name: branding.name,
     logoUrl: await presignTenantAsset(tenantId, branding.logoUrl, ASSET_TTL_SECONDS),
     logoLightUrl: await presignTenantAsset(tenantId, branding.logoLightUrl, ASSET_TTL_SECONDS),
-    faviconUrl: await resolveFaviconUrl(tenantId, branding.faviconUrl),
+    faviconUrl: await brandingFaviconUrl(tenantId, branding.faviconUrl),
     primaryColor: branding.primaryColor,
     accentColor: branding.accentColor,
     fontFamily: branding.fontFamily,

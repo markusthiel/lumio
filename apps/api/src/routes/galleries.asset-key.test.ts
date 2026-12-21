@@ -14,6 +14,7 @@ const resolveGalleryBySlug = vi.hoisted(() => vi.fn());
 const presignGet = vi.hoisted(() => vi.fn());
 const tenantFindUnique = vi.hoisted(() => vi.fn());
 const sectionFindMany = vi.hoisted(() => vi.fn());
+const resolveGalleryBranding = vi.hoisted(() => vi.fn());
 
 vi.mock("../config.js", () => ({
   config: { DEPLOYMENT_MODE: "single", PUBLIC_URL: "http://localhost:3000" },
@@ -25,9 +26,10 @@ vi.mock("../db.js", () => ({
     gallerySection: { findMany: sectionFindMany },
   },
 }));
-vi.mock("../services/branding.js", () => ({
-  resolveGalleryBranding: vi.fn().mockResolvedValue(null),
-  resolveFaviconUrl: vi.fn().mockResolvedValue(null),
+// Only the branding lookup is mocked; the favicon composition runs for real.
+vi.mock("../services/branding.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/branding.js")>()),
+  resolveGalleryBranding,
 }));
 vi.mock("../services/customer-auth.js", () => ({
   customerGalleryAccess: vi.fn().mockResolvedValue(null),
@@ -79,6 +81,7 @@ beforeEach(() => {
   presignGet.mockReset().mockResolvedValue("https://s3.example/presigned");
   tenantFindUnique.mockReset().mockResolvedValue({ displayName: "Studio", name: "Studio" });
   sectionFindMany.mockReset().mockResolvedValue([]);
+  resolveGalleryBranding.mockReset().mockResolvedValue(null);
 });
 
 describe("PATCH /galleries/:id asset keys", () => {
@@ -223,6 +226,54 @@ describe("GET /g/:slug (public gallery meta)", () => {
     expect(body).toContain("/api/v1/g/wedding/assets/logo?v=");
     expect(body).toContain("/api/v1/g/wedding/assets/audio?v=");
     expect(body).not.toContain(OWN_KEY);
+    await app.close();
+  });
+});
+
+describe("GET /g/:slug favicon", () => {
+  const liveGallery = {
+    id: G,
+    tenantId: T,
+    slug: "wedding",
+    title: "Wedding",
+    status: "live",
+    publicAccess: true,
+    passwordHash: null,
+    expiresAt: null,
+    brandingId: "b1",
+    heroFileId: null,
+    heroUrl: null,
+    eventLogoUrl: null,
+    eventLogoSize: "medium",
+    slideshowAudioUrl: null,
+    tenant: { status: "active" },
+  };
+  // What resolveGalleryBranding returns: favicon already presigned.
+  const BRANDING_FAVICON = "https://s3.example/presigned-brand-favicon";
+
+  it("uses the resolved branding profile's favicon", async () => {
+    resolveGalleryBranding.mockResolvedValue({ id: "b1", faviconUrl: BRANDING_FAVICON });
+    resolveGalleryBySlug.mockResolvedValue(liveGallery);
+    const app = await buildApp();
+    const res = await app.inject({ method: "GET", url: "/g/wedding" });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().gallery.faviconUrl).toBe(BRANDING_FAVICON);
+    await app.close();
+  });
+
+  it("falls back to the studio favicon when there is no branding profile", async () => {
+    const key = `t/${T}/appearance/studioFavicon.png`;
+    tenantFindUnique.mockResolvedValue({
+      displayName: "Studio",
+      name: "Studio",
+      studioFaviconKey: key,
+    });
+    resolveGalleryBySlug.mockResolvedValue(liveGallery);
+    const app = await buildApp();
+    const res = await app.inject({ method: "GET", url: "/g/wedding" });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().gallery.faviconUrl).toBe("https://s3.example/presigned");
+    expect(presignGet).toHaveBeenCalledWith(expect.objectContaining({ key }));
     await app.close();
   });
 });

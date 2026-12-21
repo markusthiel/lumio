@@ -15,10 +15,10 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
 import { prisma } from "../db.js";
-import { presignPut, deleteObject } from "../services/storage.js";
+import { presignPut } from "../services/storage.js";
 import { logEvent } from "../services/audit.js";
 import { enqueue, Queues } from "../services/queue.js";
-import { presignTenantAsset } from "../services/branding.js";
+import { deleteTenantAsset, presignTenantAsset } from "../services/branding.js";
 
 const colorRegex = /^#[0-9a-fA-F]{6}$/;
 const ASSET_TTL_SECONDS = 3600;
@@ -344,9 +344,10 @@ export async function registerAppearanceRoutes(app: FastifyInstance) {
     });
     if (!current) return reply.status(404).send({ error: "not_found" });
 
+    // Delete the replaced object, but only a key under the tenant's prefix.
     const oldKey = (current as Record<string, string | null>)[field];
-    if (oldKey && oldKey !== body.key) {
-      await deleteObject(oldKey).catch(() => {});
+    if (oldKey !== body.key) {
+      await deleteTenantAsset(req.tenantId, oldKey).catch(() => {});
     }
 
     const t = await prisma.tenant.update({
@@ -383,7 +384,7 @@ export async function registerAppearanceRoutes(app: FastifyInstance) {
       });
       if (!current) return reply.status(404).send({ error: "not_found" });
       const oldKey = (current as Record<string, string | null>)[field];
-      if (oldKey) await deleteObject(oldKey).catch(() => {});
+      await deleteTenantAsset(req.tenantId, oldKey).catch(() => {});
       const t = await prisma.tenant.update({
         where: { id: req.tenantId },
         data: { [field]: null },
@@ -405,18 +406,19 @@ export async function registerAppearanceRoutes(app: FastifyInstance) {
       if (!/^[0-9a-fA-F-]{36}$/.test(id)) {
         return reply.status(404).send({ error: "not_found" });
       }
-      let t: { emailLogoKey: string | null } | null = null;
+      let t: { id: string; emailLogoKey: string | null } | null = null;
       try {
         t = await prisma.tenant.findUnique({
           where: { id },
-          select: { emailLogoKey: true },
+          select: { id: true, emailLogoKey: true },
         });
       } catch {
         return reply.status(404).send({ error: "not_found" });
       }
       // Never redirect to a stored URL (open redirect from a public route)
-      // and never presign a key outside this tenant's prefix.
-      const url = await presignTenantAsset(id, t?.emailLogoKey, 3600);
+      // and never presign a key outside this tenant's prefix. The prefix
+      // comes from the row's id, not the URL parameter, whose case may differ.
+      const url = t ? await presignTenantAsset(t.id, t.emailLogoKey, 3600) : null;
       if (!url) {
         return reply.status(404).send({ error: "not_found" });
       }

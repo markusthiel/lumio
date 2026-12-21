@@ -19,7 +19,8 @@ import { z } from "zod";
 import { prisma } from "../db.js";
 import { config } from "../config.js";
 import { checkFeatureAvailable } from "../services/usage.js";
-import { presignPut, presignGet, deleteObject } from "../services/storage.js";
+import { presignPut } from "../services/storage.js";
+import { deleteTenantAsset, presignTenantAsset } from "../services/branding.js";
 import { logEvent } from "../services/audit.js";
 
 const colorRegex = /^#[0-9a-fA-F]{6}$/;
@@ -133,23 +134,19 @@ function extensionFor(contentType: string): string {
 // braucht echte, signierte URLs, um die Bilder zu laden.
 //
 // 24h TTL ist großzügig, weil Studio-Sessions länger laufen können.
+// A stored URL or a key outside the tenant's prefix is returned as null.
 async function serializeBranding<
   T extends {
     logoUrl: string | null;
     logoLightUrl: string | null;
     faviconUrl: string | null;
   }
->(branding: T): Promise<T> {
+>(tenantId: string, branding: T): Promise<T> {
+  const ttl = 24 * 3600;
   const [logoUrl, logoLightUrl, faviconUrl] = await Promise.all([
-    branding.logoUrl
-      ? presignGet({ key: branding.logoUrl, ttlSeconds: 24 * 3600 })
-      : Promise.resolve(null),
-    branding.logoLightUrl
-      ? presignGet({ key: branding.logoLightUrl, ttlSeconds: 24 * 3600 })
-      : Promise.resolve(null),
-    branding.faviconUrl
-      ? presignGet({ key: branding.faviconUrl, ttlSeconds: 24 * 3600 })
-      : Promise.resolve(null),
+    presignTenantAsset(tenantId, branding.logoUrl, ttl),
+    presignTenantAsset(tenantId, branding.logoLightUrl, ttl),
+    presignTenantAsset(tenantId, branding.faviconUrl, ttl),
   ]);
   return {
     ...branding,
@@ -174,7 +171,9 @@ export async function registerBrandingRoutes(app: FastifyInstance) {
       select: { brandingId: true },
     });
     return {
-      brandings: await Promise.all(brandings.map(serializeBranding)),
+      brandings: await Promise.all(
+        brandings.map((b) => serializeBranding(req.tenantId, b))
+      ),
       defaultBrandingId: tenant?.brandingId ?? null,
     };
   });
@@ -216,7 +215,7 @@ export async function registerBrandingRoutes(app: FastifyInstance) {
       payload: { name: body.name },
       ipAddress: req.ip,
     });
-    return reply.status(201).send({ branding: await serializeBranding(branding) });
+    return reply.status(201).send({ branding: await serializeBranding(req.tenantId, branding) });
   });
 
   // -------------------------------------------------------------------------
@@ -228,7 +227,7 @@ export async function registerBrandingRoutes(app: FastifyInstance) {
       req.requireAuth();
       const branding = await ownBranding(req, req.params.id);
       if (!branding) return reply.status(404).send({ error: "not_found" });
-      return { branding: await serializeBranding(branding) };
+      return { branding: await serializeBranding(req.tenantId, branding) };
     }
   );
 
@@ -280,7 +279,7 @@ export async function registerBrandingRoutes(app: FastifyInstance) {
         payload: { fields: changedFields },
         ipAddress: req.ip,
       });
-      return { branding: await serializeBranding(branding) };
+      return { branding: await serializeBranding(req.tenantId, branding) };
     }
   );
 
@@ -302,15 +301,9 @@ export async function registerBrandingRoutes(app: FastifyInstance) {
         data: { brandingId: null },
       });
 
-      // S3-Assets aufräumen
-      if (existing.logoUrl) {
-        await deleteObject(existing.logoUrl).catch(() => {});
-      }
-      if (existing.logoLightUrl) {
-        await deleteObject(existing.logoLightUrl).catch(() => {});
-      }
-      if (existing.faviconUrl) {
-        await deleteObject(existing.faviconUrl).catch(() => {});
+      // S3-Assets aufräumen (only keys under the tenant's own prefix)
+      for (const value of [existing.logoUrl, existing.logoLightUrl, existing.faviconUrl]) {
+        await deleteTenantAsset(req.tenantId, value).catch(() => {});
       }
       await prisma.branding.delete({ where: { id: existing.id } });
       await logEvent({
@@ -420,9 +413,9 @@ export async function registerBrandingRoutes(app: FastifyInstance) {
           ? existing.logoLightUrl
           : existing.faviconUrl;
 
-      // Altes File aufräumen, falls anderer Key
-      if (oldKey && oldKey !== body.key) {
-        await deleteObject(oldKey).catch(() => {});
+      // Altes File aufräumen, falls anderer Key (own prefix only)
+      if (oldKey !== body.key) {
+        await deleteTenantAsset(req.tenantId, oldKey).catch(() => {});
       }
 
       const branding = await prisma.branding.update({
@@ -430,7 +423,7 @@ export async function registerBrandingRoutes(app: FastifyInstance) {
         data: { [field]: body.key },
       });
 
-      return { branding: await serializeBranding(branding) };
+      return { branding: await serializeBranding(req.tenantId, branding) };
     }
   );
 
@@ -465,14 +458,12 @@ export async function registerBrandingRoutes(app: FastifyInstance) {
           : kind === "logoLight"
           ? existing.logoLightUrl
           : existing.faviconUrl;
-      if (oldKey) {
-        await deleteObject(oldKey).catch(() => {});
-      }
+      await deleteTenantAsset(req.tenantId, oldKey).catch(() => {});
       const branding = await prisma.branding.update({
         where: { id: existing.id },
         data: { [field]: null },
       });
-      return { branding: await serializeBranding(branding) };
+      return { branding: await serializeBranding(req.tenantId, branding) };
     }
   );
 }

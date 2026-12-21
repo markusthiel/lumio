@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const tenantFindUnique = vi.hoisted(() => vi.fn());
 const tenantUpdate = vi.hoisted(() => vi.fn());
 const presignGet = vi.hoisted(() => vi.fn());
+const deleteObject = vi.hoisted(() => vi.fn());
 
 vi.mock("../db.js", () => ({
   prisma: { tenant: { findUnique: tenantFindUnique, update: tenantUpdate } },
@@ -19,7 +20,7 @@ vi.mock("../db.js", () => ({
 vi.mock("../services/storage.js", () => ({
   presignGet,
   presignPut: vi.fn(),
-  deleteObject: vi.fn().mockResolvedValue(undefined),
+  deleteObject,
 }));
 vi.mock("../services/audit.js", () => ({ logEvent: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("../services/queue.js", () => ({
@@ -73,6 +74,9 @@ async function buildApp() {
   app.decorateRequest("requireAuth", function () {
     return { user: { id: "u1", tenantId: T, role: "owner" } };
   });
+  app.decorateRequest("requireOwner", function () {
+    return { user: { id: "u1", tenantId: T, role: "owner" } };
+  });
   await registerAppearanceRoutes(app);
   await app.ready();
   return app;
@@ -82,6 +86,7 @@ beforeEach(() => {
   tenantFindUnique.mockReset();
   tenantUpdate.mockReset();
   presignGet.mockReset().mockImplementation(async ({ key }: { key: string }) => `signed:${key}`);
+  deleteObject.mockReset().mockResolvedValue(undefined);
 });
 
 describe("GET /studio/appearance", () => {
@@ -134,7 +139,7 @@ describe("POST /studio/appearance/assets/complete", () => {
 
 describe("GET /public/email-logo/:tenantId", () => {
   it("does not redirect to a stored external URL", async () => {
-    tenantFindUnique.mockResolvedValue({ emailLogoKey: EXTERNAL_URL });
+    tenantFindUnique.mockResolvedValue({ id: T, emailLogoKey: EXTERNAL_URL });
     const app = await buildApp();
     const res = await app.inject({ method: "GET", url: `/public/email-logo/${T}` });
     expect(res.statusCode).toBe(404);
@@ -144,7 +149,7 @@ describe("GET /public/email-logo/:tenantId", () => {
   });
 
   it("does not presign a key in another tenant's prefix", async () => {
-    tenantFindUnique.mockResolvedValue({ emailLogoKey: FOREIGN_KEY });
+    tenantFindUnique.mockResolvedValue({ id: T, emailLogoKey: FOREIGN_KEY });
     const app = await buildApp();
     const res = await app.inject({ method: "GET", url: `/public/email-logo/${T}` });
     expect(res.statusCode).toBe(404);
@@ -154,11 +159,83 @@ describe("GET /public/email-logo/:tenantId", () => {
   });
 
   it("still redirects to a presigned URL for the tenant's own key", async () => {
-    tenantFindUnique.mockResolvedValue({ emailLogoKey: OWN_KEY });
+    tenantFindUnique.mockResolvedValue({ id: T, emailLogoKey: OWN_KEY });
     const app = await buildApp();
     const res = await app.inject({ method: "GET", url: `/public/email-logo/${T}` });
     expect(res.statusCode).toBe(302);
     expect(res.headers.location).toBe(`signed:${OWN_KEY}`);
+    await app.close();
+  });
+
+  it("serves the logo when the tenant id in the URL is upper-case", async () => {
+    // Postgres matches the uuid case-insensitively; the row carries the
+    // canonical lower-case id the key prefix is built from.
+    const id = "abcdef12-2222-4333-8444-5555555555ab";
+    const key = `t/${id}/appearance/emailLogo-abc.webp`;
+    tenantFindUnique.mockResolvedValue({ id, emailLogoKey: key });
+    const app = await buildApp();
+    const res = await app.inject({
+      method: "GET",
+      url: `/public/email-logo/${id.toUpperCase()}`,
+    });
+    expect(res.statusCode).toBe(302);
+    expect(res.headers.location).toBe(`signed:${key}`);
+    await app.close();
+  });
+});
+
+describe("appearance asset cleanup", () => {
+  const NEW_KEY = `t/${T}/appearance/emailLogo.png`;
+
+  for (const [label, value] of [
+    ["a stored URL", EXTERNAL_URL],
+    ["another tenant's key", FOREIGN_KEY],
+  ] as const) {
+    it(`replacing an asset does not delete ${label}`, async () => {
+      tenantFindUnique.mockResolvedValue(appearanceRow(value));
+      tenantUpdate.mockResolvedValue(appearanceRow(NEW_KEY));
+      const app = await buildApp();
+      const res = await app.inject({
+        method: "POST",
+        url: "/studio/appearance/assets/complete",
+        payload: { kind: "emailLogo", key: NEW_KEY },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(tenantUpdate).toHaveBeenCalled();
+      expect(deleteObject).not.toHaveBeenCalled();
+      await app.close();
+    });
+
+    it(`removing an asset does not delete ${label}`, async () => {
+      tenantFindUnique.mockResolvedValue(appearanceRow(value));
+      tenantUpdate.mockResolvedValue(appearanceRow(null));
+      const app = await buildApp();
+      const res = await app.inject({
+        method: "DELETE",
+        url: "/studio/appearance/assets/emailLogo",
+      });
+      expect(res.statusCode).toBe(200);
+      expect(tenantUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { emailLogoKey: null } })
+      );
+      expect(deleteObject).not.toHaveBeenCalled();
+      await app.close();
+    });
+  }
+
+  it("still deletes the tenant's own old key on replace and remove", async () => {
+    tenantFindUnique.mockResolvedValue(appearanceRow(OWN_KEY));
+    tenantUpdate.mockResolvedValue(appearanceRow(NEW_KEY));
+    const app = await buildApp();
+    await app.inject({
+      method: "POST",
+      url: "/studio/appearance/assets/complete",
+      payload: { kind: "emailLogo", key: NEW_KEY },
+    });
+    await app.inject({ method: "DELETE", url: "/studio/appearance/assets/emailLogo" });
+    expect(deleteObject).toHaveBeenCalledTimes(2);
+    expect(deleteObject).toHaveBeenNthCalledWith(1, OWN_KEY);
+    expect(deleteObject).toHaveBeenNthCalledWith(2, OWN_KEY);
     await app.close();
   });
 });
