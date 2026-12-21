@@ -35,7 +35,7 @@ import structlog
 from app import app  # isort: skip
 import db
 import storage
-from imaging import probe_dimensions
+from imaging import open_image, probe_dimensions
 
 log = structlog.get_logger("lumio.process_appearance_asset")
 
@@ -73,6 +73,11 @@ RAW_EXTENSIONS = {
     ".dng", ".raf", ".orf", ".rw2", ".pef", ".srw", ".raw",
     ".3fr", ".erf", ".kdc", ".mos", ".mrw", ".x3f",
 }
+
+
+# Allowed appearance formats (see apps/api/src/routes/appearance.ts) that
+# the restricted libvips cannot open: JPEG 2000 and BMP.
+PILLOW_FALLBACK_FORMATS = ["JPEG2000", "BMP"]
 
 
 @app.task(name="tasks.process_appearance_asset.optimize", bind=True)
@@ -197,9 +202,7 @@ def optimize(self, tenant_id: str, kind: str) -> dict:
             return {"ok": True, "skipped": True}
 
         # 3) Zielformat rendern (PNG für E-Mail-Logo, sonst WebP)
-        import pyvips  # type: ignore
-
-        img = pyvips.Image.new_from_file(work_path, access="sequential")
+        img = open_image(work_path, access="sequential")
         img = img.autorot()
         if needs_resize:
             scale = max_edge / long_edge
@@ -290,7 +293,9 @@ def _transcode_via_pillow(src_path: str, tmpdir: str) -> str | None:
         from PIL import Image as PILImage  # type: ignore
 
         out = os.path.join(tmpdir, "transcoded.jpg")
-        with PILImage.open(src_path) as im:
+        # Only the allowed asset formats libvips does not open itself;
+        # the upload's content picks the plugin, not its name.
+        with PILImage.open(src_path, formats=PILLOW_FALLBACK_FORMATS) as im:
             im.convert("RGB").save(out, "JPEG", quality=92)
         return out
     except Exception as err:

@@ -13,11 +13,15 @@
 
 FROM python:3.12-slim-bookworm AS base
 
+# VIPS_BLOCK_UNTRUSTED: libvips refuses its untrusted loaders (SVG, PDF,
+# ImageMagick, JPEG 2000, JPEG XL, ...) in every process of the image. The
+# worker code narrows this further, see ALLOWED_LOADERS in imaging.py.
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/app \
     PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    VIPS_BLOCK_UNTRUSTED=1
 
 # Native Dependencies:
 #   libvips42      — Image-Processing-Bibliothek (pyvips)
