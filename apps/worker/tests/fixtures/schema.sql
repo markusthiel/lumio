@@ -90,13 +90,16 @@ CREATE TABLE renditions (
   id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   "fileId"      UUID NOT NULL REFERENCES files(id) ON DELETE CASCADE,
   kind          TEXT NOT NULL,
+  -- Page index for multi-page documents (PDF); images/videos = 0.
+  page          INTEGER NOT NULL DEFAULT 0,
   "storageKey"  TEXT NOT NULL,
   format        TEXT NOT NULL,
   width         INTEGER,
   height        INTEGER,
   "sizeBytes"   BIGINT,
+  metadata      JSONB,
   "createdAt"   TIMESTAMP(3) DEFAULT NOW(),
-  UNIQUE ("fileId", kind)
+  UNIQUE ("fileId", kind, page)
 );
 
 -- ZIP-Downloads — für build_zip-Tests
