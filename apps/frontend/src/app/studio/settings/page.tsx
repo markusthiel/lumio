@@ -271,12 +271,9 @@ export default function StudioSettingsPage() {
         setCustomDomainStatus(null);
       }
     } catch (err) {
-      const msg = errText(err, t("common.error"));
-      setError(
-        msg.includes("domain_taken")
-          ? t("settings.domainInUse")
-          : msg
-      );
+      // domain_taken, domain_reserved, invalid_custom_domain: translated
+      // via apiError.* in useErrorText.
+      setError(errText(err, t("common.error")));
     } finally {
       setDomainSaving(false);
     }

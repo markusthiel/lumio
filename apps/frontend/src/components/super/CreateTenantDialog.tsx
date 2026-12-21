@@ -45,16 +45,9 @@ export function CreateTenantDialog({ onClose, onCreated }: Props) {
       });
       setResult(r);
     } catch (err) {
-      const msg = errText(err, t("common.error"));
-      setError(
-        msg.includes("slug_taken")
-          ? t("super.ctSlugTaken")
-          : msg.includes("domain_taken")
-          ? t("super.ctDomainTaken")
-          : msg.includes("email_taken")
-          ? t("super.invEmailTaken")
-          : msg
-      );
+      // slug_taken, domain_taken, domain_reserved, invalid_custom_domain:
+      // translated via apiError.* in useErrorText.
+      setError(errText(err, t("common.error")));
     } finally {
       setBusy(false);
     }
