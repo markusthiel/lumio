@@ -78,10 +78,19 @@ async function plugin(app: FastifyInstance) {
           // Cookie-Auth. SessionContext erwartet {user, session} — bei
           // Bearer-Tokens haben wir keine 'session'-Row, also bauen wir
           // eine pseudo aus dem ApiToken-Eintrag.
-          const user = await prisma.user.findUnique({
+          // Load the tenant status with the user: a token must follow the
+          // same rule as cookie sessions (validateSession), so suspended or
+          // archived tenants lose access, pending_deletion keeps it.
+          const row = await prisma.user.findUnique({
             where: { id: result.userId },
+            include: { tenant: { select: { status: true } } },
           });
-          if (user && user.status === "active") {
+          if (
+            row &&
+            row.status === "active" &&
+            isTenantOperational(row.tenant.status)
+          ) {
+            const { tenant: _tenant, ...user } = row;
             // Pseudo-Session-Objekt, damit req.session dieselbe Shape hat
             // wie bei Cookie-Login. Wir haben keine echte sessions-Row,
             // nutzen die Token-ID stattdessen — die Felder werden in
