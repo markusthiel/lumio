@@ -19,6 +19,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
 import { prisma } from "../db.js";
+import { contentDisposition, sanitizeOriginalFilename } from "../lib/filename.js";
 import { config } from "../config.js";
 import { detectFileKind } from "../services/filekind.js";
 import { uploadContentType } from "../services/served-content-type.js";
@@ -62,7 +63,9 @@ const uploadInitSchema = z.object({
   files: z
     .array(
       z.object({
-        filename: z.string().min(1).max(500),
+        // Stored, used for the storage key and later as ZIP entry and
+        // download name: cleaned here, see lib/filename.ts.
+        filename: z.string().min(1).max(500).transform(sanitizeOriginalFilename),
         sizeBytes: z.number().int().positive(),
         mimeType: z.string().min(1).max(200),
       })
@@ -615,9 +618,7 @@ export async function registerFileRoutes(app: FastifyInstance) {
 
       const url = await presignGet({
         key: file.storageKey,
-        responseContentDisposition: `attachment; filename="${encodeURIComponent(
-          file.originalFilename
-        )}"`,
+        responseContentDisposition: contentDisposition("attachment", file.originalFilename),
       });
       return reply.redirect(url);
     }

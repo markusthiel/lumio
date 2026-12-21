@@ -19,6 +19,7 @@
 import type { FastifyInstance } from "fastify";
 
 import { prisma } from "../db.js";
+import { contentDisposition } from "../lib/filename.js";
 import { createExport } from "../services/export-service.js";
 import { presignGet } from "../services/storage.js";
 import { logEvent } from "../services/audit.js";
@@ -166,7 +167,7 @@ export async function registerTenantExportRoutes(app: FastifyInstance) {
               // nicht Bookmark setzen. Längere Links sind Sicherheits-
               // risiko (geleakte URL = freier Zugriff).
               ttlSeconds: 3600,
-              responseContentDisposition: `attachment; filename="${sanitizeFilenameForHeader(it.gallerySlug)}.zip"`,
+              responseContentDisposition: contentDisposition("attachment", `${sanitizeFilenameForHeader(it.gallerySlug)}.zip`),
             });
           }
           return {
@@ -314,7 +315,7 @@ export async function registerTenantExportRoutes(app: FastifyInstance) {
       const url = await presignGet({
         key: item.storageKey,
         ttlSeconds: 600,
-        responseContentDisposition: `attachment; filename="${sanitizeFilenameForHeader(item.gallerySlug)}.zip"`,
+        responseContentDisposition: contentDisposition("attachment", `${sanitizeFilenameForHeader(item.gallerySlug)}.zip`),
       });
       return reply.redirect(url, 302);
     }

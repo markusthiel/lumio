@@ -20,6 +20,7 @@ import { z } from "zod";
 
 import { galleryFilesWhere } from "../lib/gallery-files.js";
 import { prisma } from "../db.js";
+import { contentDisposition } from "../lib/filename.js";
 import { presignGet } from "../services/storage.js";
 import { requestZipDownload } from "../services/zip.js";
 import { notifyZipReadyOnce } from "../services/notifier.js";
@@ -519,11 +520,11 @@ export async function registerZipRoutes(app: FastifyInstance) {
           }
           const url = await presignGet({
             key: part.storageKey,
-            responseContentDisposition: `attachment; filename="${zipPartFilename(
+            responseContentDisposition: contentDisposition("attachment", zipPartFilename(
               zip.id,
               part.partIndex,
               part.label
-            )}"`,
+            )),
             ttlSeconds: ZIP_DOWNLOAD_TTL_SECONDS,
           });
           await prisma.downloadLog
@@ -543,10 +544,10 @@ export async function registerZipRoutes(app: FastifyInstance) {
         if (zip.storageKey) {
           const url = await presignGet({
             key: zip.storageKey,
-            responseContentDisposition: `attachment; filename="lumio-${zip.id.slice(
+            responseContentDisposition: contentDisposition("attachment", `lumio-${zip.id.slice(
               0,
               8
-            )}.zip"`,
+            )}.zip`),
             ttlSeconds: ZIP_DOWNLOAD_TTL_SECONDS,
           });
           // Audit
@@ -733,11 +734,11 @@ export async function registerZipRoutes(app: FastifyInstance) {
           }
           const url = await presignGet({
             key: part.storageKey,
-            responseContentDisposition: `attachment; filename="${zipPartFilename(
+            responseContentDisposition: contentDisposition("attachment", zipPartFilename(
               zip.id,
               part.partIndex,
               part.label
-            )}"`,
+            )),
             ttlSeconds: ZIP_DOWNLOAD_TTL_SECONDS,
           });
           return reply.redirect(url);
@@ -745,10 +746,10 @@ export async function registerZipRoutes(app: FastifyInstance) {
         if (zip.storageKey) {
           const url = await presignGet({
             key: zip.storageKey,
-            responseContentDisposition: `attachment; filename="lumio-${zip.id.slice(
+            responseContentDisposition: contentDisposition("attachment", `lumio-${zip.id.slice(
               0,
               8
-            )}.zip"`,
+            )}.zip`),
             ttlSeconds: ZIP_DOWNLOAD_TTL_SECONDS,
           });
           return reply.redirect(url);
@@ -836,11 +837,11 @@ export async function registerZipRoutes(app: FastifyInstance) {
             fileCount: p.fileCount,
             url: await presignGet({
               key: p.storageKey,
-              responseContentDisposition: `attachment; filename="${zipPartFilename(
+              responseContentDisposition: contentDisposition("attachment", zipPartFilename(
                 zip.id,
                 p.partIndex,
                 p.label
-              )}"`,
+              )),
               ttlSeconds: SHARE_TTL_SECONDS,
             }),
           }))
@@ -856,10 +857,10 @@ export async function registerZipRoutes(app: FastifyInstance) {
 
       const url = await presignGet({
         key: zip.storageKey!,
-        responseContentDisposition: `attachment; filename="lumio-${zip.id.slice(
+        responseContentDisposition: contentDisposition("attachment", `lumio-${zip.id.slice(
           0,
           8
-        )}.zip"`,
+        )}.zip`),
         ttlSeconds: SHARE_TTL_SECONDS,
       });
       return {

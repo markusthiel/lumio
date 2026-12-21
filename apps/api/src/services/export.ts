@@ -20,6 +20,7 @@
  */
 import { applyCollectionOrder, collectionOrder, galleryFilesWhere } from "../lib/gallery-files.js";
 import { prisma } from "../db.js";
+import { sanitizeOriginalFilename } from "../lib/filename.js";
 import { FILE_ORDER_BY } from "./file-order.js";
 
 export interface FileExportRow {
@@ -228,7 +229,9 @@ function escapeXml(s: string): string {
  * Standard und wird auch von Camera Raw geschrieben.
  */
 export function xmpSidecarName(originalFilename: string): string {
-  const dot = originalFilename.lastIndexOf(".");
-  if (dot <= 0) return `${originalFilename}.xmp`;
-  return `${originalFilename.slice(0, dot)}.xmp`;
+  // Used as a ZIP entry name: never a path, see lib/filename.ts.
+  const name = sanitizeOriginalFilename(originalFilename);
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0) return `${name}.xmp`;
+  return `${name.slice(0, dot)}.xmp`;
 }

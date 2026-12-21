@@ -11,6 +11,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import archiver from "archiver";
 
 import { prisma } from "../db.js";
+import { contentDisposition } from "../lib/filename.js";
 import { galleryAccessWhere } from "../lib/gallery-access.js";
 import {
   loadProofingExport,
@@ -148,7 +149,7 @@ export async function registerExportRoutes(app: FastifyInstance) {
       reply.header("Content-Type", "text/csv; charset=utf-8");
       reply.header(
         "Content-Disposition",
-        `attachment; filename="lumio_${safeName}_selection.csv"`
+        contentDisposition("attachment", `lumio_${safeName}_selection.csv`)
       );
       return reply.send(csv);
     }
@@ -180,7 +181,7 @@ export async function registerExportRoutes(app: FastifyInstance) {
       reply.header("Content-Type", "application/zip");
       reply.header(
         "Content-Disposition",
-        `attachment; filename="lumio_${safeName}_xmp.zip"`
+        contentDisposition("attachment", `lumio_${safeName}_xmp.zip`)
       );
 
       const archive = archiver("zip", { zlib: { level: 6 } });

@@ -168,14 +168,17 @@ export function getBucket(): string {
 // ---------------------------------------------------------------------------
 // Key-Generation
 // ---------------------------------------------------------------------------
-// Sanitize: bewahrt Buchstaben/Ziffern/_-., ersetzt alles andere durch -
+// Sanitize: bewahrt Buchstaben/Ziffern/_-., ersetzt alles andere durch -.
+// Leading/trailing dots go too, so a name like ".." or "/.." cannot become
+// a "."/".." key segment (the worker's recovery ZIP uses the last key
+// segment as entry name).
 function sanitizeFilename(name: string): string {
   return name
     .normalize("NFKD")
     .replace(/[^\w.\-]+/g, "-")
     .replace(/-+/g, "-")
     .slice(0, 200) // S3-Keys sind großzügig, aber wir bleiben moderat
-    .replace(/^-+|-+$/g, "");
+    .replace(/^[-.]+|[-.]+$/g, "");
 }
 
 export function originalKey(opts: {

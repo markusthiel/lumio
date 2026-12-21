@@ -35,6 +35,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
 import { prisma } from "../db.js";
+import { contentDisposition } from "../lib/filename.js";
 import { Prisma } from "@prisma/client";
 import { PLANS, type PlanSlug } from "../services/plans.js";
 import { DPA_VERSION } from "../services/dpa.js";
@@ -2662,7 +2663,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
             downloadUrl = await presignGet({
               key: it.storageKey,
               ttlSeconds: 3600,
-              responseContentDisposition: `attachment; filename="${sanitize(it.gallerySlug)}.zip"`,
+              responseContentDisposition: contentDisposition("attachment", `${sanitize(it.gallerySlug)}.zip`),
             });
           }
           return {

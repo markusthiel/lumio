@@ -46,7 +46,7 @@ from tasks.export_zip import (
     _set_item_ready,
     _set_item_status,
 )
-from ziputil import prepare_entry
+from ziputil import prepare_entry, safe_entry_name
 
 log = structlog.get_logger(__name__)
 
@@ -140,8 +140,7 @@ def _build(*, tenant_id: str, gallery_id: str) -> dict[str, Any]:
         ) as zf:
             seen: set[str] = set()
             for key, version_id in recover:
-                filename = key.rsplit("/", 1)[-1] or key
-                arcname = _dedupe_name(filename, seen)
+                arcname = _dedupe_name(safe_entry_name(key.rsplit("/", 1)[-1]), seen)
                 try:
                     obj = s3.get_object(
                         Bucket=bucket, Key=key, VersionId=version_id

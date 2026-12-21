@@ -37,6 +37,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 
 import { prisma } from "../db.js";
+import { contentDisposition } from "../lib/filename.js";
 import { config } from "../config.js";
 import { isFeatureEnabled } from "../services/feature-flags.js";
 import {
@@ -774,7 +775,7 @@ export async function registerPrintShopRoutes(app: FastifyInstance) {
     reply.header("Content-Type", "application/json; charset=utf-8");
     reply.header(
       "Content-Disposition",
-      'attachment; filename="lumio-print-catalog-template.json"'
+      contentDisposition("attachment", "lumio-print-catalog-template.json")
     );
     return reply.send(JSON.stringify(buildImportTemplate(), null, 2));
   });
@@ -1095,7 +1096,7 @@ export async function registerPrintShopRoutes(app: FastifyInstance) {
       reply.header("Content-Type", "text/csv; charset=utf-8");
       reply.header(
         "Content-Disposition",
-        `attachment; filename="${order.orderNumber}.csv"`
+        contentDisposition("attachment", `${order.orderNumber}.csv`)
       );
       return reply.send(csv);
     }
@@ -1234,7 +1235,7 @@ export async function registerPrintShopRoutes(app: FastifyInstance) {
       reply.header("Content-Type", "text/markdown; charset=utf-8");
       reply.header(
         "Content-Disposition",
-        `attachment; filename="${order.orderNumber}.md"`
+        contentDisposition("attachment", `${order.orderNumber}.md`)
       );
       return reply.send(md);
     }
@@ -1318,7 +1319,7 @@ export async function registerPrintShopRoutes(app: FastifyInstance) {
       const url = await presignGet({
         key: item.printFileKey,
         ttlSeconds: 300,
-        responseContentDisposition: `attachment; filename="${stem.replace(/["\\]/g, "_")}_print.jpg"`,
+        responseContentDisposition: contentDisposition("attachment", `${stem}_print.jpg`),
       });
       return reply.redirect(url, 302);
     }
