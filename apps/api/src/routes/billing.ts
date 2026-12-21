@@ -203,7 +203,7 @@ export async function registerBillingRoutes(app: FastifyInstance) {
   //
   // Body: { plan: "solo"|"studio"|"pro", interval: "monthly"|"yearly" }
   app.post("/billing/subscription", async (req, reply) => {
-    const s = req.requireAuth();
+    const s = req.requireOwner();
     if (!req.tenantId) {
       return reply.status(400).send({ error: "no_tenant" });
     }
@@ -334,7 +334,7 @@ export async function registerBillingRoutes(app: FastifyInstance) {
   // no_payment_method und sollen den regulären Checkout öffnen (der zahlt
   // ohnehin sofort ohne Trial).
   app.post("/billing/subscription/end-trial", async (req, reply) => {
-    req.requireAuth();
+    req.requireOwner();
     if (!req.tenantId) {
       return reply.status(400).send({ error: "no_tenant" });
     }
@@ -369,7 +369,7 @@ export async function registerBillingRoutes(app: FastifyInstance) {
   // current_period läuft — nach Ablauf hat Stripe die Subscription
   // bereits gelöscht und der Tenant braucht einen kompletten Neu-Abo.
   app.post("/billing/subscription/reactivate", async (req, reply) => {
-    req.requireAuth();
+    req.requireOwner();
     if (!req.tenantId) {
       return reply.status(400).send({ error: "no_tenant" });
     }
@@ -410,7 +410,7 @@ export async function registerBillingRoutes(app: FastifyInstance) {
   // ansehen, Plan wechseln, kündigen. Wir generieren nur den Link mit
   // return_url zurück ins Studio.
   app.post("/billing/portal", async (req, reply) => {
-    req.requireAuth();
+    req.requireOwner();
     if (!req.tenantId) {
       return reply.status(400).send({ error: "no_tenant" });
     }
@@ -571,7 +571,7 @@ export async function registerMarketingOptOutRoutes(
   app.patch(
     "/billing/marketing-emails",
     async (req, reply) => {
-      const s = req.requireAuth();
+      const s = req.requireOwner();
       void s;
       if (!req.tenantId)
         return reply.status(400).send({ error: "no_tenant" });
