@@ -29,6 +29,18 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Security
+- **Super admin: the mail footer could be read and changed without signing in.** All super-admin marketing routes now check for a super admin before anything else runs. (#135)
+- **Custom domains: a studio could claim the instance's own hosts.** The base domain, any host under it (other studios' subdomains, `studio.`, …) and the `PUBLIC_URL` host are refused as a custom domain. Custom domains are stored in lower case. (#139)
+- **Exports ignored per-gallery access.** A gallery export needs access to that gallery, the export of all galleries is owner-only, and team members only see the exports they started themselves. (#128)
+- **Gallery header images, logos and slideshow music could point at any file in storage.** Only files uploaded for that gallery (or absolute URLs) are accepted and served. (#130)
+- **Billing, webhooks, audit log and studio-login appearance had no role check.** They now need owner or admin; team members no longer see these tabs. (#132)
+- **API tokens kept working for suspended or archived studios**, and a super admin impersonating a user could create a token for them. Tokens now follow the same studio status rules as sign-ins, and token creation is refused while impersonating. (#137)
+- **Comments: visitors could still read them after comments were switched off**, and a reply could be attached to a comment of another file or gallery. Both are refused now. (#123, #125)
+- **Upload links: file and size limits could be exceeded with parallel uploads.** The limits are now enforced when an upload completes; a file over the limit is rejected there. (#144)
+
+Thanks to NilsR0711 for finding and fixing all of these.
+
 ## [0.118.3] - 2026-12-21
 
 A pull is enough, no migration and no `.env` change. Update the main server **and** the worker nodes (worker code changed; no intended behaviour change). Everything else in this release is tests and CI.
