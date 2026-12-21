@@ -11,12 +11,13 @@
  * an Public-Galerien signieren wir den Key mit 24h TTL, sodass der
  * Browser ihn cachen kann.
  *
- * Wenn das Feld bereits eine externe URL ist (beginnt mit http(s)://),
- * geben wir sie unverändert weiter — erleichtert manuelles Setzen oder
- * spätere Migration zu öffentlichem CDN.
+ * Only keys under the tenant's own prefix are presigned. A stored
+ * http(s) URL or a key in another tenant's prefix counts as "no asset"
+ * (see lib/tenant-asset-key.ts); nothing in Lumio writes such values.
  */
 import { prisma } from "../db.js";
 import { presignGet } from "./storage.js";
+import { servableTenantAsset } from "../lib/tenant-asset-key.js";
 
 export interface ResolvedBranding {
   id: string;
@@ -36,11 +37,17 @@ export interface ResolvedBranding {
 
 const ASSET_TTL_SECONDS = 24 * 3600;
 
-async function maybePresign(value: string | null): Promise<string | null> {
-  if (!value) return null;
-  if (value.startsWith("http://") || value.startsWith("https://")) return value;
-  // S3-Key — signieren
-  return presignGet({ key: value, ttlSeconds: ASSET_TTL_SECONDS });
+/**
+ * Presigned URL for a tenant asset key, or null when the value is empty,
+ * an absolute URL or a key outside the tenant's own prefix.
+ */
+export async function presignTenantAsset(
+  tenantId: string,
+  value: string | null | undefined,
+  ttlSeconds: number
+): Promise<string | null> {
+  const key = servableTenantAsset(tenantId, value);
+  return key ? presignGet({ key, ttlSeconds }) : null;
 }
 
 /**
@@ -77,8 +84,12 @@ export async function resolveGalleryBranding(opts: {
   return {
     id: branding.id,
     name: branding.name,
-    logoUrl: await maybePresign(branding.logoUrl),
-    logoLightUrl: await maybePresign(branding.logoLightUrl),
+    logoUrl: await presignTenantAsset(opts.tenantId, branding.logoUrl, ASSET_TTL_SECONDS),
+    logoLightUrl: await presignTenantAsset(
+      opts.tenantId,
+      branding.logoLightUrl,
+      ASSET_TTL_SECONDS
+    ),
     faviconUrl: await resolveFaviconUrl(opts.tenantId, branding.faviconUrl),
     primaryColor: branding.primaryColor,
     accentColor: branding.accentColor,
@@ -104,14 +115,16 @@ export async function resolveFaviconUrl(
   tenantId: string,
   brandingFaviconUrl: string | null | undefined
 ): Promise<string | null> {
-  if (brandingFaviconUrl) return maybePresign(brandingFaviconUrl);
+  // A branding favicon that is not one of the tenant's keys counts as unset,
+  // so the studio favicon still applies.
+  if (servableTenantAsset(tenantId, brandingFaviconUrl)) {
+    return presignTenantAsset(tenantId, brandingFaviconUrl, ASSET_TTL_SECONDS);
+  }
   const tenant = await prisma.tenant.findUnique({
     where: { id: tenantId },
     select: { studioFaviconKey: true },
   });
-  return tenant?.studioFaviconKey
-    ? maybePresign(tenant.studioFaviconKey)
-    : null;
+  return presignTenantAsset(tenantId, tenant?.studioFaviconKey, ASSET_TTL_SECONDS);
 }
 
 /**
@@ -137,8 +150,8 @@ export async function resolveTenantBranding(
   return {
     id: branding.id,
     name: branding.name,
-    logoUrl: await maybePresign(branding.logoUrl),
-    logoLightUrl: await maybePresign(branding.logoLightUrl),
+    logoUrl: await presignTenantAsset(tenantId, branding.logoUrl, ASSET_TTL_SECONDS),
+    logoLightUrl: await presignTenantAsset(tenantId, branding.logoLightUrl, ASSET_TTL_SECONDS),
     faviconUrl: await resolveFaviconUrl(tenantId, branding.faviconUrl),
     primaryColor: branding.primaryColor,
     accentColor: branding.accentColor,

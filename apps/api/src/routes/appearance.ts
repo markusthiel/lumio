@@ -15,9 +15,10 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
 import { prisma } from "../db.js";
-import { presignPut, presignGet, deleteObject } from "../services/storage.js";
+import { presignPut, deleteObject } from "../services/storage.js";
 import { logEvent } from "../services/audit.js";
 import { enqueue, Queues } from "../services/queue.js";
+import { presignTenantAsset } from "../services/branding.js";
 
 const colorRegex = /^#[0-9a-fA-F]{6}$/;
 const ASSET_TTL_SECONDS = 3600;
@@ -152,12 +153,10 @@ function extensionFor(contentType: string, filename?: string): string {
   return "png";
 }
 
-// Storage-Key -> signierte URL. Externe http(s)-URLs werden unveraendert
-// durchgereicht, null bleibt null.
-async function presignKey(value: string | null): Promise<string | null> {
-  if (!value) return null;
-  if (value.startsWith("http://") || value.startsWith("https://")) return value;
-  return presignGet({ key: value, ttlSeconds: ASSET_TTL_SECONDS });
+// Storage key -> presigned URL. A stored http(s) URL or a key outside the
+// tenant's own prefix counts as no asset (null), see lib/tenant-asset-key.ts.
+function presignKey(tenantId: string, value: string | null): Promise<string | null> {
+  return presignTenantAsset(tenantId, value, ASSET_TTL_SECONDS);
 }
 
 type TenantAppearanceRow = {
@@ -178,7 +177,7 @@ type TenantAppearanceRow = {
   mailHeaderStyle: string | null;
 };
 
-async function serializeAppearance(t: TenantAppearanceRow) {
+async function serializeAppearance(tenantId: string, t: TenantAppearanceRow) {
   const [
     studioLogoUrl,
     studioLogoLightUrl,
@@ -187,12 +186,12 @@ async function serializeAppearance(t: TenantAppearanceRow) {
     loginBackgroundUrl,
     emailLogoUrl,
   ] = await Promise.all([
-    presignKey(t.studioLogoKey),
-    presignKey(t.studioLogoLightKey),
-    presignKey(t.studioFaviconKey),
-    presignKey(t.loginLogoKey),
-    presignKey(t.loginBackgroundKey),
-    presignKey(t.emailLogoKey),
+    presignKey(tenantId, t.studioLogoKey),
+    presignKey(tenantId, t.studioLogoLightKey),
+    presignKey(tenantId, t.studioFaviconKey),
+    presignKey(tenantId, t.loginLogoKey),
+    presignKey(tenantId, t.loginBackgroundKey),
+    presignKey(tenantId, t.emailLogoKey),
   ]);
   return {
     studioLogoUrl,
@@ -253,7 +252,7 @@ export async function registerAppearanceRoutes(app: FastifyInstance) {
       select: APPEARANCE_SELECT,
     });
     if (!t) return reply.status(404).send({ error: "not_found" });
-    return { appearance: await serializeAppearance(t) };
+    return { appearance: await serializeAppearance(req.tenantId, t) };
   });
 
   // PUT /studio/appearance — Farben / Theme / Greeting
@@ -300,7 +299,7 @@ export async function registerAppearanceRoutes(app: FastifyInstance) {
       targetId: req.tenantId,
       ipAddress: req.ip,
     }).catch(() => {});
-    return { appearance: await serializeAppearance(t) };
+    return { appearance: await serializeAppearance(req.tenantId, t) };
   });
 
   // POST /studio/appearance/assets — Presigned PUT
@@ -331,7 +330,10 @@ export async function registerAppearanceRoutes(app: FastifyInstance) {
     const body = completeAssetSchema.parse(req.body);
 
     // Sicherheitscheck: Key muss in den appearance-Bereich dieses Tenants
-    if (!body.key.startsWith(`t/${req.tenantId}/appearance/`)) {
+    if (
+      !body.key.startsWith(`t/${req.tenantId}/appearance/`) ||
+      body.key.includes("..")
+    ) {
       return reply.status(403).send({ error: "forbidden" });
     }
 
@@ -362,7 +364,7 @@ export async function registerAppearanceRoutes(app: FastifyInstance) {
       kind: body.kind,
     }).catch(() => {});
 
-    return { appearance: await serializeAppearance(t) };
+    return { appearance: await serializeAppearance(req.tenantId, t) };
   });
 
   // DELETE /studio/appearance/assets/:kind
@@ -387,7 +389,7 @@ export async function registerAppearanceRoutes(app: FastifyInstance) {
         data: { [field]: null },
         select: APPEARANCE_SELECT,
       });
-      return { appearance: await serializeAppearance(t) };
+      return { appearance: await serializeAppearance(req.tenantId, t) };
     }
   );
 
@@ -412,19 +414,12 @@ export async function registerAppearanceRoutes(app: FastifyInstance) {
       } catch {
         return reply.status(404).send({ error: "not_found" });
       }
-      if (!t?.emailLogoKey) {
+      // Never redirect to a stored URL (open redirect from a public route)
+      // and never presign a key outside this tenant's prefix.
+      const url = await presignTenantAsset(id, t?.emailLogoKey, 3600);
+      if (!url) {
         return reply.status(404).send({ error: "not_found" });
       }
-      if (
-        t.emailLogoKey.startsWith("http://") ||
-        t.emailLogoKey.startsWith("https://")
-      ) {
-        return reply.redirect(t.emailLogoKey, 302);
-      }
-      const url = await presignGet({
-        key: t.emailLogoKey,
-        ttlSeconds: 3600,
-      });
       return reply.redirect(url, 302);
     }
   );

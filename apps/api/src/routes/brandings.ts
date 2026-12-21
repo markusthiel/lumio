@@ -398,7 +398,10 @@ export async function registerBrandingRoutes(app: FastifyInstance) {
       const body = completeAssetSchema.parse(req.body);
 
       // Sicherheitscheck: Key muss zum Branding gehören
-      if (!body.key.startsWith(`t/${req.tenantId}/brand/${existing.id}/`)) {
+      if (
+        !body.key.startsWith(`t/${req.tenantId}/brand/${existing.id}/`) ||
+        body.key.includes("..")
+      ) {
         return reply.status(403).send({ error: "forbidden" });
       }
 

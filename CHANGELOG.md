@@ -29,6 +29,11 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Security
+- **Gallery header assets only come from the gallery's own uploads.** The hero image, event logo and slideshow music of a gallery (`heroUrl`, `eventLogoUrl`, `slideshowAudioUrl`) were stored as free text. A studio user could point them at any object in the storage bucket, including another studio's originals, and the public gallery served it; an external `http(s)` URL was passed on to visitors and the asset route redirected to it. Changing these fields now only accepts keys the gallery's own upload route hands out (`400 invalid_asset_key` otherwise), and the public gallery and its asset route ignore any other stored value. (#130)
+- **Studio, login and e-mail logos, favicons and the login background never point outside the studio.** A stored external URL in these fields (studio appearance and branding profiles) is no longer passed on to the browser, and the public e-mail logo link (`/api/v1/public/email-logo/<tenant>`) no longer redirects to it. Only storage keys inside the studio's own storage area are signed. Lumio itself never stored URLs or foreign keys here, so this only affects values written outside Lumio. Upload keys containing `..` are refused.
+- A value stored earlier (for example by a script that called the API with a URL) is no longer shown: the gallery or studio looks as if no image or music were set, until it is uploaded again in the studio. To find affected galleries: `SELECT id, "tenantId", "heroUrl", "eventLogoUrl", "slideshowAudioUrl" FROM galleries WHERE "heroUrl" ~ '^https?://' OR "eventLogoUrl" ~ '^https?://' OR "slideshowAudioUrl" ~ '^https?://';`
+
 ## [0.118.4] - 2026-12-21
 
 Security release. A pull is enough, no migration and no `.env` change; only the main server needs the update, worker nodes are not affected. Team members (role "member") no longer have access to billing, webhooks, the audit log and the studio-login appearance.
