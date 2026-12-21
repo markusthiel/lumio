@@ -18,6 +18,8 @@ import { prisma } from "../db.js";
 import { createExport } from "../services/export-service.js";
 import { presignGet } from "../services/storage.js";
 import { logEvent } from "../services/audit.js";
+import { galleryAccessWhere } from "../lib/gallery-access.js";
+import type { SessionContext } from "../services/auth.js";
 
 
 export async function registerTenantExportRoutes(app: FastifyInstance) {
@@ -29,7 +31,11 @@ export async function registerTenantExportRoutes(app: FastifyInstance) {
     async (req, reply) => {
       const s = req.requireAuth();
       const g = await prisma.gallery.findFirst({
-        where: { id: req.params.galleryId, tenantId: req.tenantId },
+        where: {
+          id: req.params.galleryId,
+          tenantId: req.tenantId,
+          ...galleryAccessWhere(s),
+        },
         select: { id: true, title: true },
       });
       if (!g) return reply.status(404).send({ error: "not_found" });
@@ -64,6 +70,14 @@ export async function registerTenantExportRoutes(app: FastifyInstance) {
   // -------------------------------------------------------------------------
   app.post("/exports/tenant", async (req, reply) => {
     const s = req.requireAuth();
+    // Only owners can access every gallery of the tenant (see
+    // gallery-access.ts), so only they may export all of them.
+    if (s.user.role !== "owner") {
+      return reply.status(403).send({
+        error: "forbidden",
+        message: "Nur der Owner kann alle Galerien exportieren.",
+      });
+    }
     try {
       const result = await createExport({
         tenantId: req.tenantId,
@@ -100,9 +114,9 @@ export async function registerTenantExportRoutes(app: FastifyInstance) {
   // Studio: GET /exports — Liste
   // -------------------------------------------------------------------------
   app.get("/exports", async (req) => {
-    req.requireAuth();
+    const s = req.requireAuth();
     const exports = await prisma.tenantExport.findMany({
-      where: { tenantId: req.tenantId },
+      where: { tenantId: req.tenantId, ...exportAccessWhere(s) },
       orderBy: { createdAt: "desc" },
       take: 50,
       include: {
@@ -127,9 +141,9 @@ export async function registerTenantExportRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>(
     "/exports/:id",
     async (req, reply) => {
-      req.requireAuth();
+      const s = req.requireAuth();
       const exp = await prisma.tenantExport.findFirst({
-        where: { id: req.params.id, tenantId: req.tenantId },
+        where: { id: req.params.id, tenantId: req.tenantId, ...exportAccessWhere(s) },
         include: {
           items: { orderBy: { createdAt: "asc" } },
         },
@@ -192,7 +206,7 @@ export async function registerTenantExportRoutes(app: FastifyInstance) {
     async (req, reply) => {
       const s = req.requireAuth();
       const exp = await prisma.tenantExport.findFirst({
-        where: { id: req.params.id, tenantId: req.tenantId },
+        where: { id: req.params.id, tenantId: req.tenantId, ...exportAccessWhere(s) },
       });
       if (!exp) return reply.status(404).send({ error: "not_found" });
       await prisma.tenantExport.delete({ where: { id: exp.id } });
@@ -301,6 +315,14 @@ export async function registerTenantExportRoutes(app: FastifyInstance) {
       return reply.redirect(url, 302);
     }
   );
+}
+
+/** Owners see every export of the tenant; everyone else only the exports
+ *  they triggered themselves (exports may contain galleries they cannot
+ *  access). */
+function exportAccessWhere(s: SessionContext): { triggeredByUserId?: string } {
+  if (s.user.role === "owner") return {};
+  return { triggeredByUserId: s.user.id };
 }
 
 /** Sanitisiert einen Filename für den Content-Disposition-Header.
