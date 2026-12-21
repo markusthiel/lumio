@@ -58,6 +58,16 @@ export default function ExportsPage() {
   const [selectedGalleryId, setSelectedGalleryId] = useState("");
   const [creating, setCreating] = useState<null | "single" | "all">(null);
   const [error, setError] = useState<string | null>(null);
+  // The whole-studio export is owner-only on the API (only owners can
+  // access every gallery), so the button is hidden for everyone else.
+  const [isOwner, setIsOwner] = useState(false);
+
+  useEffect(() => {
+    api
+      .me()
+      .then((r) => setIsOwner(r.user.role === "owner"))
+      .catch(() => undefined);
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -167,22 +177,24 @@ export default function ExportsPage() {
           </div>
         </div>
 
-        <div className="border-t border-line-subtle pt-5 space-y-2">
-          <div className="text-ui-sm text-ink-primary">{t("exportsList.allGalleries")}</div>
-          <div className="text-ui-xs text-ink-tertiary mb-2">
-            {t("exportsList.allGalleriesDesc")}
+        {isOwner && (
+          <div className="border-t border-line-subtle pt-5 space-y-2">
+            <div className="text-ui-sm text-ink-primary">{t("exportsList.allGalleries")}</div>
+            <div className="text-ui-xs text-ink-tertiary mb-2">
+              {t("exportsList.allGalleriesDesc")}
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={startTenantExport}
+              disabled={creating !== null || galleries.length === 0}
+            >
+              {creating === "all"
+                ? t("exportsList.starting")
+                : t("exportsList.exportAllN", { n: galleries.length })}
+            </Button>
           </div>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={startTenantExport}
-            disabled={creating !== null || galleries.length === 0}
-          >
-            {creating === "all"
-              ? t("exportsList.starting")
-              : t("exportsList.exportAllN", { n: galleries.length })}
-          </Button>
-        </div>
+        )}
       </section>
 
       {/* Sektion 2: Liste der Exports */}
