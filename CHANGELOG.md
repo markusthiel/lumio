@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [0.118.2] - 2026-12-21
+
+A pull is enough: frontend and API only, no migration. Update the main server; worker nodes are not affected.
+
 ### Fixed
 - **A submitted selection could be submitted again, mailing the studio each time.** Since 0.118.0 a submitted selection is locked, but the submit endpoint did not check the lock: every further call sent the "selection finished" mail again, moved the submission date and fired the webhook once more. It now refuses with `selection_finalized` until the selection is reopened, and two submits at the same moment (two tabs, a retry) send only one mail. Share links without permission to select can no longer submit. (#105, thanks to NilsR0711)
 - **Gallery overview sorted titles by German rules in every language.** Sorting by name now follows the interface language, like the other studio lists (in Finnish, "Ä" comes after "Z"). Numbers in titles sort naturally: "Shooting 2" before "Shooting 10". (#106, thanks to NilsR0711)
