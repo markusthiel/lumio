@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useT } from "@/lib/i18n";
 import { api } from "@/lib/api";
+import { subTabRedirect } from "@/lib/subtab-redirect";
 
 type Role = "owner" | "admin" | "member";
 
@@ -39,7 +40,7 @@ const SUB_GROUPS: SubGroup[] = [
     match: ["/studio/brandings", "/studio/templates", "/studio/tags", "/studio/appearance"],
     tabs: [
       { href: "/studio/brandings", label: "nav.branding" },
-      { href: "/studio/appearance", label: "subtabs.studioLogin" },
+      { href: "/studio/appearance", label: "subtabs.studioLogin", rolesAllowed: ["owner", "admin"] },
       { href: "/studio/templates", label: "nav.templates" },
       { href: "/studio/tags", label: "nav.tags" },
     ],
@@ -57,9 +58,9 @@ const SUB_GROUPS: SubGroup[] = [
     tabs: [
       { href: "/studio/settings", label: "subtabs.general" },
       { href: "/studio/team", label: "subtabs.team", rolesAllowed: ["owner", "admin"] },
-      { href: "/studio/webhooks", label: "subtabs.integrations" },
+      { href: "/studio/webhooks", label: "subtabs.integrations", rolesAllowed: ["owner", "admin"] },
       { href: "/studio/exports", label: "subtabs.dataExport" },
-      { href: "/studio/audit", label: "nav.audit" },
+      { href: "/studio/audit", label: "nav.audit", rolesAllowed: ["owner", "admin"] },
       { href: "/studio/avv", label: "subtabs.dpa", rolesAllowed: ["owner", "admin"], saasOnly: true },
     ],
   },
@@ -68,7 +69,7 @@ const SUB_GROUPS: SubGroup[] = [
     match: ["/studio/account", "/studio/billing"],
     tabs: [
       { href: "/studio/account", label: "subtabs.myAccount" },
-      { href: "/studio/billing", label: "nav.billing" },
+      { href: "/studio/billing", label: "nav.billing", rolesAllowed: ["owner", "admin"] },
     ],
   },
 ];
@@ -80,7 +81,11 @@ function isOn(pathname: string, href: string): boolean {
 export function StudioSubTabs() {
   const t = useT();
   const pathname = usePathname();
+  const router = useRouter();
   const [userRole, setUserRole] = useState<Role | null>(null);
+  // Set only when /me answered. userRole falls back to "member" on a failed
+  // request, and that guess must not redirect an owner away from a page.
+  const [confirmedRole, setConfirmedRole] = useState<Role | null>(null);
   const [features, setFeatures] = useState<string[]>([]);
   // null = noch unbekannt → saasOnly-Tabs erst zeigen, wenn bestätigt SaaS
   // (gleiches Erscheinen-nach-Laden-Muster wie bei rolesAllowed).
@@ -96,6 +101,7 @@ export function StudioSubTabs() {
         ]);
         if (cancelled) return;
         setUserRole(r.user.role);
+        setConfirmedRole(r.user.role);
         setFeatures(r.features ?? []);
         setBillingEnabled(info ? info.billingEnabled : null);
       } catch {
@@ -110,6 +116,16 @@ export function StudioSubTabs() {
   const group = SUB_GROUPS.find((g) =>
     g.match.some((p) => isOn(pathname, p))
   );
+
+  // A tab the role may not see is hidden below, but its address still works.
+  // Send the user to the first tab of the group they are allowed to open.
+  const redirectTo = group
+    ? subTabRedirect(group.tabs, pathname, confirmedRole)
+    : null;
+  useEffect(() => {
+    if (redirectTo) router.replace(redirectTo);
+  }, [redirectTo, router]);
+
   if (!group) return null;
 
   const tabs = group.tabs.filter((tab) => {

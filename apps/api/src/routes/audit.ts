@@ -3,7 +3,7 @@
  *
  *   GET /events  — Studio-seitige Audit-Log-Liste, paginiert, filterbar.
  *
- * Sichtbar nur für eingeloggte Studio-User. Wir liefern Events nur aus
+ * Owner and admin only (tenant-wide log). Wir liefern Events nur aus
  * dem eigenen Tenant — auch Owner sehen NICHT die Events anderer Tenants.
  *
  * Filter:
@@ -58,7 +58,7 @@ export async function registerAuditRoutes(app: FastifyInstance) {
       cursor?: string;
     };
   }>("/events", async (req, reply) => {
-    req.requireAuth();
+    req.requireOwner();
 
     const q = req.query;
     const galleryId =

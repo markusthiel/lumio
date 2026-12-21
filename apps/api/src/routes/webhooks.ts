@@ -77,7 +77,7 @@ export async function registerWebhookRoutes(app: FastifyInstance) {
   // GET /webhooks
   // -------------------------------------------------------------------------
   app.get("/webhooks", async (req) => {
-    req.requireAuth();
+    req.requireOwner();
     const webhooks = await prisma.webhook.findMany({
       where: { tenantId: req.tenantId },
       orderBy: { createdAt: "asc" },
@@ -100,7 +100,7 @@ export async function registerWebhookRoutes(app: FastifyInstance) {
   // POST /webhooks
   // -------------------------------------------------------------------------
   app.post("/webhooks", async (req, reply) => {
-    const s = req.requireAuth();
+    const s = req.requireOwner();
     const body = createSchema.parse(req.body);
     const secret = generateSecret();
     const webhook = await prisma.webhook.create({
@@ -141,7 +141,7 @@ export async function registerWebhookRoutes(app: FastifyInstance) {
   // GET /webhooks/:id
   // -------------------------------------------------------------------------
   app.get<{ Params: { id: string } }>("/webhooks/:id", async (req, reply) => {
-    req.requireAuth();
+    req.requireOwner();
     const wh = await ownedWebhook(req.tenantId, req.params.id);
     if (!wh) return reply.status(404).send({ error: "not_found" });
     return {
@@ -164,7 +164,7 @@ export async function registerWebhookRoutes(app: FastifyInstance) {
   app.patch<{ Params: { id: string } }>(
     "/webhooks/:id",
     async (req, reply) => {
-      const s = req.requireAuth();
+      const s = req.requireOwner();
       const existing = await ownedWebhook(req.tenantId, req.params.id);
       if (!existing) return reply.status(404).send({ error: "not_found" });
       const body = updateSchema.parse(req.body);
@@ -206,7 +206,7 @@ export async function registerWebhookRoutes(app: FastifyInstance) {
   app.delete<{ Params: { id: string } }>(
     "/webhooks/:id",
     async (req, reply) => {
-      const s = req.requireAuth();
+      const s = req.requireOwner();
       const existing = await ownedWebhook(req.tenantId, req.params.id);
       if (!existing) return reply.status(404).send({ error: "not_found" });
       await prisma.webhook.delete({ where: { id: existing.id } });
@@ -232,7 +232,7 @@ export async function registerWebhookRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>(
     "/webhooks/:id/test",
     async (req, reply) => {
-      req.requireAuth();
+      req.requireOwner();
       const wh = await ownedWebhook(req.tenantId, req.params.id);
       if (!wh) return reply.status(404).send({ error: "not_found" });
       const result = await sendTestDelivery({
@@ -258,7 +258,7 @@ export async function registerWebhookRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>(
     "/webhooks/:id/deliveries",
     async (req, reply) => {
-      req.requireAuth();
+      req.requireOwner();
       const wh = await ownedWebhook(req.tenantId, req.params.id);
       if (!wh) return reply.status(404).send({ error: "not_found" });
       const deliveries = await prisma.webhookDelivery.findMany({

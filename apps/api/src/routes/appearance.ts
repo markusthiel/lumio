@@ -258,7 +258,7 @@ export async function registerAppearanceRoutes(app: FastifyInstance) {
 
   // PUT /studio/appearance — Farben / Theme / Greeting
   app.put("/studio/appearance", async (req, reply) => {
-    const s = req.requireAuth();
+    const s = req.requireOwner();
     const body = updateSchema.parse(req.body);
     const t = await prisma.tenant.update({
       where: { id: req.tenantId },
@@ -305,7 +305,7 @@ export async function registerAppearanceRoutes(app: FastifyInstance) {
 
   // POST /studio/appearance/assets — Presigned PUT
   app.post("/studio/appearance/assets", async (req) => {
-    req.requireAuth();
+    req.requireOwner();
     const body = initAssetSchema.parse(req.body);
     const ext = extensionFor(body.contentType, body.filename);
     const key = `t/${req.tenantId}/appearance/${body.kind}.${ext}`;
@@ -327,7 +327,7 @@ export async function registerAppearanceRoutes(app: FastifyInstance) {
 
   // POST /studio/appearance/assets/complete
   app.post("/studio/appearance/assets/complete", async (req, reply) => {
-    req.requireAuth();
+    req.requireOwner();
     const body = completeAssetSchema.parse(req.body);
 
     // Sicherheitscheck: Key muss in den appearance-Bereich dieses Tenants
@@ -369,7 +369,7 @@ export async function registerAppearanceRoutes(app: FastifyInstance) {
   app.delete<{ Params: { kind: string } }>(
     "/studio/appearance/assets/:kind",
     async (req, reply) => {
-      req.requireAuth();
+      req.requireOwner();
       const kind = req.params.kind;
       if (!(kind in FIELD_MAP)) {
         return reply.status(400).send({ error: "bad_kind" });
