@@ -256,6 +256,38 @@ export interface WebhookDelivery {
   updatedAt: string;
 }
 
+/** Confirmation data of a print order, as the gallery visitor sees it. */
+export interface GalleryPrintOrder {
+  orderNumber: string;
+  guestName: string;
+  status: string;
+  paymentMode: string;
+  currency: string;
+  totals: {
+    subtotalCents: number;
+    shippingCents: number;
+    taxCents: number;
+    totalCents: number;
+  };
+  items: Array<{
+    quantity: number;
+    variantName: string;
+    productName: string;
+    widthMm: number;
+    heightMm: number;
+    finishName: string | null;
+    totalPriceCents: number;
+  }>;
+  shippingMethod: string | null;
+  trackingNumber: string | null;
+  trackingCarrier: string | null;
+  trackingUrl: string | null;
+  providerLabel: string;
+  paidAt: string | null;
+  shippedAt: string | null;
+  deliveredAt: string | null;
+}
+
 // -----------------------------------------------------------------------------
 // Core request
 // -----------------------------------------------------------------------------
@@ -4285,6 +4317,8 @@ export const api = {
     request<{
       orderId: string;
       orderNumber: string;
+      /** Goes into the confirmation URL; see printOrderConfirmationPath. */
+      confirmationToken: string;
       totals: {
         subtotalCents: number;
         shippingCents: number;
@@ -4300,37 +4334,18 @@ export const api = {
       body: JSON.stringify(input),
     }),
 
-  getGalleryPrintOrder: (slug: string, orderNumber: string) =>
-    request<{
-      orderNumber: string;
-      guestName: string;
-      status: string;
-      paymentMode: string;
-      currency: string;
-      totals: {
-        subtotalCents: number;
-        shippingCents: number;
-        taxCents: number;
-        totalCents: number;
-      };
-      items: Array<{
-        quantity: number;
-        variantName: string;
-        productName: string;
-        widthMm: number;
-        heightMm: number;
-        finishName: string | null;
-        totalPriceCents: number;
-      }>;
-      shippingMethod: string | null;
-      trackingNumber: string | null;
-      trackingCarrier: string | null;
-      trackingUrl: string | null;
-      providerLabel: string;
-      paidAt: string | null;
-      shippedAt: string | null;
-      deliveredAt: string | null;
-    }>(`/g/${slug}/print-shop/order/${orderNumber}`),
+  // The order number alone does not open an order: the confirmation URL
+  // carries a token (#134); links without one fall back to the e-mail check.
+  getGalleryPrintOrder: (slug: string, orderNumber: string, token: string) =>
+    request<GalleryPrintOrder>(
+      `/g/${slug}/print-shop/order/${encodeURIComponent(orderNumber)}?token=${encodeURIComponent(token)}`
+    ),
+
+  lookupGalleryPrintOrder: (slug: string, orderNumber: string, email: string) =>
+    request<GalleryPrintOrder>(
+      `/g/${slug}/print-shop/order/${encodeURIComponent(orderNumber)}/lookup`,
+      { method: "POST", body: JSON.stringify({ email }) }
+    ),
 
   // ===========================================================================
   // Analytics (Feature-Flag 'advanced_analytics')

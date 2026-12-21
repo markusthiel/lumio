@@ -24,6 +24,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { loadStripe, Stripe } from "@stripe/stripe-js";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
+import { printOrderConfirmationPath } from "@/lib/print-order-url";
 import { api, type PublicFile } from "@/lib/api";
 import { shareFilename } from "@/lib/fileLabel";
 import { useT, useFormat} from "@/lib/i18n";
@@ -163,8 +164,10 @@ export default function GalleryPrintShopPage({
             onBack={() => setStep("browse")}
             onUpdateCart={setCart}
             onRequirePayment={() => setStep("payment")}
-            onConfirmed={(orderNumber) => {
-              router.push(`/g/${slug}/print-shop/order/${orderNumber}`);
+            onConfirmed={(orderNumber, confirmationToken) => {
+              router.push(
+                printOrderConfirmationPath(slug, orderNumber, confirmationToken)
+              );
             }}
           />
         )}
@@ -746,7 +749,7 @@ function CartStep({
   onBack: () => void;
   onUpdateCart: (c: CartItem[]) => void;
   onRequirePayment: () => void;
-  onConfirmed: (orderNumber: string) => void;
+  onConfirmed: (orderNumber: string, confirmationToken: string) => void;
 }) {
   const errText = useErrorText();
   const fmt = useFormat();
@@ -785,6 +788,7 @@ function CartStep({
     publishableKey: string;
     stripeAccountId: string;
     orderNumber: string;
+    confirmationToken: string;
   } | null>(null);
 
   // Live-Preis-Berechnung
@@ -889,10 +893,11 @@ function CartStep({
           publishableKey: catalog.payment.stripePublishableKey,
           stripeAccountId: catalog.payment.stripeAccountId,
           orderNumber: r.orderNumber,
+          confirmationToken: r.confirmationToken,
         });
       } else {
         // Offline: direkt zur Bestaetigung
-        onConfirmed(r.orderNumber);
+        onConfirmed(r.orderNumber, r.confirmationToken);
       }
     } catch (err) {
       setError(errText(err, t("printShop.error")));
@@ -923,7 +928,9 @@ function CartStep({
     return (
       <StripePaymentStep
         stripeIntent={stripeIntent}
-        onSuccess={() => onConfirmed(stripeIntent.orderNumber)}
+        onSuccess={() =>
+          onConfirmed(stripeIntent.orderNumber, stripeIntent.confirmationToken)
+        }
         onCancel={() => setStripeIntent(null)}
       />
     );

@@ -1,45 +1,67 @@
 "use client";
 
 /**
- * Lumio — Bestaetigungs-Page nach erfolgreichem Print-Shop-Checkout
+ * Lumio — confirmation page after a print-shop checkout.
+ *
+ * The order number alone does not open the order (#134): the URL carries
+ * the confirmation token from the checkout. Links without it (all links
+ * from before the token existed), or with a wrong one, show no order data
+ * but ask for the e-mail address the order was placed with. The data that
+ * check returns is kept in memory only; a reload asks again.
  */
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
-import { api } from "@/lib/api";
+import { api, ApiError, type GalleryPrintOrder } from "@/lib/api";
 import { useT, useFormat} from "@/lib/i18n";
 import type { Formatters } from "@/lib/i18n/format";
 import { useErrorText } from "@/lib/error-i18n";
 
-type Order = Awaited<ReturnType<typeof api.getGalleryPrintOrder>>;
+type Order = GalleryPrintOrder;
 
 export default function PrintOrderConfirmationPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string; orderNumber: string }>;
+  searchParams: Promise<{ token?: string | string[] }>;
 }) {
   const errText = useErrorText();
   const fmt = useFormat();
   const { slug, orderNumber } = use(params);
+  const { token: rawToken } = use(searchParams);
+  const token = typeof rawToken === "string" ? rawToken : "";
   const t = useT();
   const [order, setOrder] = useState<Order | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // No usable token: ask for the buyer's e-mail instead.
+  const [needsLookup, setNeedsLookup] = useState(!token);
 
   useEffect(() => {
+    if (!token) return;
     (async () => {
       try {
-        const r = await api.getGalleryPrintOrder(slug, orderNumber);
+        const r = await api.getGalleryPrintOrder(slug, orderNumber, token);
         setOrder(r);
       } catch (err) {
-        setError(errText(err, t("common.error")));
+        if (err instanceof ApiError && err.status === 404) {
+          setNeedsLookup(true);
+        } else {
+          setError(errText(err, t("common.error")));
+        }
       }
     })();
-  }, [slug, orderNumber]);
+  }, [slug, orderNumber, token]);
 
   if (error) {
     return (
       <div className="min-h-screen flex items-center justify-center px-4">
         <div className="text-sm text-semantic-danger">{error}</div>
       </div>
+    );
+  }
+  if (!order && needsLookup) {
+    return (
+      <EmailLookup slug={slug} orderNumber={orderNumber} onFound={setOrder} />
     );
   }
   if (!order) {
@@ -178,4 +200,82 @@ export default function PrintOrderConfirmationPage({
 
 function formatPrice(fmt: Formatters, cents: number, currency = "EUR"): string {
   return fmt.currencyFromMinor(cents, currency);
+}
+
+function EmailLookup({
+  slug,
+  orderNumber,
+  onFound,
+}: {
+  slug: string;
+  orderNumber: string;
+  onFound: (order: Order) => void;
+}) {
+  const t = useT();
+  const [email, setEmail] = useState("");
+  const [busy, setBusy] = useState(false);
+  // "failed": one generic text for every refusal, like the API's single
+  // 404. "tooMany": the per-IP limit (429), which says nothing about the order.
+  const [failed, setFailed] = useState<null | "failed" | "tooMany">(null);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setFailed(null);
+    try {
+      onFound(await api.lookupGalleryPrintOrder(slug, orderNumber, email));
+    } catch (err) {
+      setFailed(
+        err instanceof ApiError && err.status === 429 ? "tooMany" : "failed"
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-surface-canvas">
+      <div className="max-w-md mx-auto px-4 sm:px-6 py-10">
+        <form
+          onSubmit={submit}
+          className="rounded-md border border-line-subtle bg-surface-raised p-6 space-y-4"
+        >
+          <h1 className="text-lg font-semibold">{t("orderPage.lookupTitle")}</h1>
+          <p className="text-sm text-ink-tertiary">
+            {t("orderPage.lookupIntro", { orderNumber })}
+          </p>
+          <label className="block text-sm">
+            {t("orderPage.lookupEmailLabel")}
+            <input
+              type="email"
+              required
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="mt-1 w-full rounded border border-line-subtle bg-surface-raised px-3 py-2 text-sm"
+            />
+          </label>
+          {failed && (
+            <div className="rounded-md border border-semantic-danger/30 bg-semantic-danger/8 px-3 py-2 text-sm text-semantic-danger">
+              {failed === "tooMany"
+                ? t("orderPage.lookupTooMany")
+                : t("orderPage.lookupFailed")}
+            </div>
+          )}
+          <button
+            type="submit"
+            disabled={busy || !email.trim()}
+            className="w-full px-4 py-2 rounded bg-accent text-white font-medium disabled:opacity-50"
+          >
+            {t("orderPage.lookupSubmit")}
+          </button>
+        </form>
+        <div className="text-center mt-6">
+          <Link href={`/g/${slug}`} className="text-sm text-accent hover:underline">
+            {t("orderPage.backToGallery")}
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
 }

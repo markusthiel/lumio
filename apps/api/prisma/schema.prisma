@@ -2492,6 +2492,13 @@ model PrintOrder {
   /// Service-Layer.
   orderNumber     String   @unique
 
+  /// SHA-256 (hex) of the confirmation token in the buyer's confirmation
+  /// URL. The order number alone is guessable, so the public confirmation
+  /// route needs this token too (#134). Orders from before the column got
+  /// the hash of a random value nobody knows; their old links fall back to
+  /// the e-mail check.
+  confirmationTokenHash String
+
   tenantId        String   @db.Uuid
   tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 

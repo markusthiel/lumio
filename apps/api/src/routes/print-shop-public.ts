@@ -8,7 +8,8 @@
  *   GET  /g/:slug/print-shop/catalog      — Produkte + Versand + Settings
  *   POST /g/:slug/print-shop/price        — Preise berechnen (Vorschau)
  *   POST /g/:slug/print-shop/checkout     — Order anlegen + PaymentIntent
- *   GET  /g/:slug/print-shop/order/:n     — Bestellungs-Bestaetigung
+ *   GET  /g/:slug/print-shop/order/:n?token=  — order confirmation (token)
+ *   POST /g/:slug/print-shop/order/:n/lookup  — same, by buyer e-mail
  *
  * Sichtbarkeit: alle Routes pruefen
  *   - Galerie existiert + live + nicht expired
@@ -35,6 +36,16 @@ import {
 } from "../services/print/shop.js";
 import { createPaymentIntentForOrder } from "../services/print/payment.js";
 import { getPrintProvider } from "../services/print/providers.js";
+import {
+  confirmationTokenMatches,
+  NO_ORDER_TOKEN_HASH,
+} from "../services/print/confirmation-token.js";
+import {
+  countEmailCheckAttempt,
+  emailMatches,
+  NO_ORDER_EMAIL,
+  refundEmailCheckAttempt,
+} from "../services/print/order-email-check.js";
 
 /** Prueft Sichtbarkeit + liefert tenantId/galleryId zurueck. */
 async function resolveGalleryForPrintShop(req: {
@@ -394,6 +405,8 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
           return {
             orderId: created.orderId,
             orderNumber: created.orderNumber,
+            // Only in this answer, to the visitor who placed the order.
+            confirmationToken: created.confirmationToken,
             totals: created.totals,
             payment: {
               mode: "stripe_connect",
@@ -405,6 +418,7 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
         return {
           orderId: created.orderId,
           orderNumber: created.orderNumber,
+          confirmationToken: created.confirmationToken,
           totals: created.totals,
           payment: { mode: "offline_invoice" },
         };
@@ -428,14 +442,52 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
   );
 
   // ----------------------------------------------------------------------
-  // GET /g/:slug/print-shop/order/:orderNumber
+  // GET /g/:slug/print-shop/order/:orderNumber?token=...
   // ----------------------------------------------------------------------
-  // Bestaetigungsseite — kann mit Order-Number aufgerufen werden.
-  // Schutz: Order muss zu derselben Galerie gehoeren wie der Slug, und
-  // Visitor muss freigeschaltet sein. Plus: wir liefern KEINE sensiblen
-  // Daten (z.B. komplette Adresse), nur fuer die Bestaetigung Noetiges.
-  app.get<{ Params: { slug: string; orderNumber: string } }>(
-    "/g/:slug/print-shop/order/:orderNumber",
+  // Confirmation page. The order number alone is guessable
+  // (LP-YYYYMMDD + 4 hex), so the order is shown only with the confirmation
+  // token the checkout handed to the buyer (#134). Unknown number, order of
+  // another gallery, missing or wrong token: all the same 404, so the
+  // answer says nothing about which order numbers exist.
+  app.get<{
+    Params: { slug: string; orderNumber: string };
+    Querystring: { token?: string };
+  }>("/g/:slug/print-shop/order/:orderNumber", async (req, reply) => {
+    const gal = await resolveGalleryForPrintShop(req);
+    if (!gal) return reply.status(404).send({ error: "not_found" });
+    const visitor = await loadVisitor(req as Parameters<typeof loadVisitor>[0]);
+    if (!visitor) return reply.status(401).send({ error: "unauthorized" });
+
+    // First only what the comparison needs, and the same comparison for an
+    // unknown number (against a stand-in hash), so an existing and a
+    // missing order cost the same. Details only after a match.
+    const candidate = await prisma.printOrder.findFirst({
+      where: { orderNumber: req.params.orderNumber, galleryId: gal.galleryId },
+      select: { id: true, confirmationTokenHash: true },
+    });
+    const tokenOk = confirmationTokenMatches(
+      req.query.token,
+      candidate?.confirmationTokenHash ?? NO_ORDER_TOKEN_HASH
+    );
+    const order =
+      tokenOk && candidate ? await loadConfirmationOrder(candidate.id) : null;
+    if (!order) return reply.status(404).send({ error: "not_found" });
+    return serializeConfirmationOrder(order);
+  });
+
+  // ----------------------------------------------------------------------
+  // POST /g/:slug/print-shop/order/:orderNumber/lookup   { email }
+  // ----------------------------------------------------------------------
+  // Fallback for confirmation links without a token (all links from before
+  // #134): the visitor proves the order is theirs with the e-mail address
+  // it was placed with. The e-mail travels in the body only. Same 404 for
+  // wrong e-mail, unknown number, other gallery and a locked counter.
+  // The answer carries the order data only, no token: the page keeps it in
+  // memory, and a reload asks again.
+  const lookupSchema = z.object({ email: z.string().max(320) });
+  app.post<{ Params: { slug: string; orderNumber: string } }>(
+    "/g/:slug/print-shop/order/:orderNumber/lookup",
+    { config: { rateLimit: ORDER_EMAIL_LOOKUP_RATE_LIMIT } },
     async (req, reply) => {
       const gal = await resolveGalleryForPrintShop(req);
       if (!gal) return reply.status(404).send({ error: "not_found" });
@@ -444,63 +496,108 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
       );
       if (!visitor) return reply.status(401).send({ error: "unauthorized" });
 
-      const order = await prisma.printOrder.findFirst({
-        where: {
-          orderNumber: req.params.orderNumber,
-          galleryId: gal.galleryId,
-        },
-        include: {
-          items: {
-            include: {
-              printProductVariant: {
-                select: {
-                  name: true,
-                  widthMm: true,
-                  heightMm: true,
-                  printProduct: { select: { name: true, category: true } },
-                },
-              },
-            },
-          },
-          shippingMethod: { select: { name: true } },
-        },
+      const notFound = () => reply.status(404).send({ error: "not_found" });
+      const parsed = lookupSchema.safeParse(req.body ?? {});
+      const orderNumber = req.params.orderNumber;
+      if (orderNumber.length > 40) return notFound();
+
+      // Count first, atomically, and decide on the returned counts: no
+      // comparison happens beyond the caps, however many requests run at
+      // once. Without the counters there is no limit, so refuse.
+      try {
+        if (!(await countEmailCheckAttempt(gal.galleryId, orderNumber))) {
+          return notFound();
+        }
+      } catch (err) {
+        req.log.warn({ err }, "print.order_email_check.redis_failed");
+        return notFound();
+      }
+
+      // Same shape as the GET route: compare first (against a stand-in for
+      // an unknown number), load details only after a match.
+      const candidate = await prisma.printOrder.findFirst({
+        where: { orderNumber, galleryId: gal.galleryId },
+        select: { id: true, guestEmail: true },
       });
-      if (!order) return reply.status(404).send({ error: "not_found" });
+      const emailOk = emailMatches(
+        parsed.success ? parsed.data.email : "",
+        candidate?.guestEmail ?? NO_ORDER_EMAIL
+      );
+      if (!emailOk || !candidate) return notFound();
 
-      const provider = getPrintProvider(order.providerKey);
-
-      return {
-        orderNumber: order.orderNumber,
-        guestName: order.guestName,
-        status: order.status,
-        paymentMode: order.paymentMode,
-        currency: order.currency,
-        totals: {
-          subtotalCents: order.subtotalCents,
-          shippingCents: order.shippingCents,
-          taxCents: order.taxCents,
-          totalCents: order.totalCents,
-        },
-        items: order.items.map((i) => ({
-          quantity: i.quantity,
-          variantName: i.printProductVariant.name,
-          productName: i.printProductVariant.printProduct.name,
-          widthMm: i.printProductVariant.widthMm,
-          heightMm: i.printProductVariant.heightMm,
-          finishName: i.finishOptionName,
-          totalPriceCents: i.totalPriceCents,
-        })),
-        shippingMethod: order.shippingMethod?.name ?? null,
-        trackingNumber: order.trackingNumber,
-        trackingCarrier: order.trackingCarrier,
-        trackingUrl: order.trackingUrl,
-        providerLabel: provider?.label ?? order.providerKey,
-        paidAt: order.paidAt ? order.paidAt.toISOString() : null,
-        shippedAt: order.shippedAt ? order.shippedAt.toISOString() : null,
-        deliveredAt: order.deliveredAt
-          ? order.deliveredAt.toISOString()
-          : null,
-      };
+      await refundEmailCheckAttempt(gal.galleryId, orderNumber).catch((err) =>
+        req.log.warn({ err }, "print.order_email_check.redis_failed")
+      );
+      const order = await loadConfirmationOrder(candidate.id);
+      if (!order) return notFound();
+      return serializeConfirmationOrder(order);
     }
   );
+}
+
+/** Per-IP limit of the e-mail check; the per-order and per-gallery
+ *  counters in order-email-check.ts come on top. */
+export const ORDER_EMAIL_LOOKUP_RATE_LIMIT = {
+  max: 10,
+  timeWindow: "10 minutes",
+} as const;
+
+/** Full confirmation data; called only after the token or e-mail matched. */
+async function loadConfirmationOrder(id: string) {
+  return prisma.printOrder.findUnique({
+    where: { id },
+    include: {
+      items: {
+        include: {
+          printProductVariant: {
+            select: {
+              name: true,
+              widthMm: true,
+              heightMm: true,
+              printProduct: { select: { name: true, category: true } },
+            },
+          },
+        },
+      },
+      shippingMethod: { select: { name: true } },
+    },
+  });
+}
+
+/** What the confirmation page shows — no address, no e-mail, no token
+ *  hash. */
+function serializeConfirmationOrder(
+  order: NonNullable<Awaited<ReturnType<typeof loadConfirmationOrder>>>
+) {
+  const provider = getPrintProvider(order.providerKey);
+  return {
+    orderNumber: order.orderNumber,
+    guestName: order.guestName,
+    status: order.status,
+    paymentMode: order.paymentMode,
+    currency: order.currency,
+    totals: {
+      subtotalCents: order.subtotalCents,
+      shippingCents: order.shippingCents,
+      taxCents: order.taxCents,
+      totalCents: order.totalCents,
+    },
+    items: order.items.map((i) => ({
+      quantity: i.quantity,
+      variantName: i.printProductVariant.name,
+      productName: i.printProductVariant.printProduct.name,
+      widthMm: i.printProductVariant.widthMm,
+      heightMm: i.printProductVariant.heightMm,
+      finishName: i.finishOptionName,
+      totalPriceCents: i.totalPriceCents,
+    })),
+    shippingMethod: order.shippingMethod?.name ?? null,
+    trackingNumber: order.trackingNumber,
+    trackingCarrier: order.trackingCarrier,
+    trackingUrl: order.trackingUrl,
+    providerLabel: provider?.label ?? order.providerKey,
+    paidAt: order.paidAt ? order.paidAt.toISOString() : null,
+    shippedAt: order.shippedAt ? order.shippedAt.toISOString() : null,
+    deliveredAt: order.deliveredAt ? order.deliveredAt.toISOString() : null,
+  };
 }

@@ -3748,6 +3748,12 @@ export const fr = {
     trackingNumber: "Numéro de suivi :",
     trackPackage: "Suivre le colis →",
     backToGallery: "← Retour à la galerie",
+    lookupTitle: "Afficher votre commande",
+    lookupIntro: "Pour voir les détails de la commande {orderNumber}, saisissez l'adresse e-mail utilisée lors de la commande. Les détails de votre commande figurent aussi dans votre e-mail de confirmation.",
+    lookupEmailLabel: "Adresse e-mail",
+    lookupSubmit: "Afficher la commande",
+    lookupFailed: "Nous ne pouvons pas afficher la commande avec cette adresse e-mail. Vérifiez-la ou contactez le studio.",
+    lookupTooMany: "Trop de tentatives. Veuillez réessayer plus tard.",
   },
 
   printAdmin: {

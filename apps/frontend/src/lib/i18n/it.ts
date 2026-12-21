@@ -3760,6 +3760,12 @@ export const it: LocaleDict = {
     trackingNumber: "Numero di tracciamento:",
     trackPackage: "Traccia il pacco →",
     backToGallery: "← Torna alla galleria",
+    lookupTitle: "Visualizza il tuo ordine",
+    lookupIntro: "Per vedere i dettagli dell'ordine {orderNumber}, inserisci l'indirizzo email che hai usato per ordinare. I dettagli dell'ordine sono anche nell'email di conferma.",
+    lookupEmailLabel: "Indirizzo email",
+    lookupSubmit: "Mostra ordine",
+    lookupFailed: "Non possiamo mostrare l'ordine con questo indirizzo email. Controllalo oppure contatta lo studio.",
+    lookupTooMany: "Troppi tentativi. Riprova più tardi.",
   },
 
   printAdmin: {
