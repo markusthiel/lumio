@@ -36,6 +36,7 @@ const T = "t1";
 const G = "11111111-2222-4333-8444-555555555555";
 const OWN_KEY = `t/${T}/galleries/${G}/assets/logo-0123456789abcdef.png`;
 const FOREIGN_KEY = `t/other-tenant/g/22222222-2222-4333-8444-555555555555/orig/secret.jpg`;
+const EXTERNAL_URL = "https://evil.example/track.png";
 
 async function buildApp() {
   const app = Fastify();
@@ -80,6 +81,21 @@ describe("PATCH /galleries/:id asset keys", () => {
     });
   }
 
+  for (const field of ["heroUrl", "eventLogoUrl", "slideshowAudioUrl"] as const) {
+    it(`rejects an external URL as ${field}`, async () => {
+      const app = await buildApp();
+      const res = await app.inject({
+        method: "PATCH",
+        url: `/galleries/${G}`,
+        payload: { [field]: EXTERNAL_URL },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error).toBe("invalid_asset_key");
+      expect(galleryUpdate).not.toHaveBeenCalled();
+      await app.close();
+    });
+  }
+
   it("accepts the gallery's own uploaded key and null", async () => {
     const app = await buildApp();
     const res = await app.inject({
@@ -116,6 +132,16 @@ describe("GET /g/:slug/assets/:kind", () => {
     const app = await buildApp();
     const res = await app.inject({ method: "GET", url: "/g/wedding/assets/logo" });
     expect(res.statusCode).toBe(404);
+    expect(presignGet).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it("does not redirect to an external URL stored before PATCH refused them", async () => {
+    resolveGalleryBySlug.mockResolvedValue(liveGallery(EXTERNAL_URL));
+    const app = await buildApp();
+    const res = await app.inject({ method: "GET", url: "/g/wedding/assets/logo" });
+    expect(res.statusCode).toBe(404);
+    expect(res.headers.location).toBeUndefined();
     expect(presignGet).not.toHaveBeenCalled();
     await app.close();
   });
