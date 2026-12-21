@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [0.120.0] - 2026-12-21
+
+Security release. A pull is enough: one database migration runs automatically at start, no `.env` change. Update the main server **and** the worker nodes. Please read the heads-up below about the S3 keys.
+
 ### ⚠️ Heads-up for the next major release
 - **The API will refuse to start in production with the placeholder S3 keys from `.env.example`.** With the bundled MinIO/RustFS, `S3_ACCESS_KEY` and `S3_SECRET_KEY` are the root credentials of the storage, and the placeholders are public. Installations set up with the commands from the README already have random keys and are not affected. To check yours: `grep -E '^S3_(ACCESS|SECRET)_KEY=' .env` — if a value contains `CHANGEME`, change both keys now as described in `docs/OPERATIONS.md` ("Boot guard"); the stored files are kept. If an installation is not changed in time, the start-up error names the setting that lets the API start anyway and links the same instructions.
 
