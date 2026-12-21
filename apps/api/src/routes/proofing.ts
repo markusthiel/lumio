@@ -12,6 +12,7 @@
  *   GET    /galleries/:id/proofing/summary    — Übersicht: pro File die
  *                                                Auswahl aller Access-Teams
  */
+import type { Prisma } from "@prisma/client";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
@@ -24,6 +25,7 @@ import { checkSelectionLimit } from "../services/selectionLimit.js";
 import { publishEvent } from "../services/webhooks.js";
 import { publish as publishRealtime } from "../services/events.js";
 import { galleryAccessWhere } from "../lib/gallery-access.js";
+import { visitorCommentWhere } from "../lib/visitor-comments.js";
 
 const selectionSchema = z.object({
   color: z.enum(["red", "yellow", "green"]).nullable().optional(),
@@ -58,14 +60,15 @@ const commentSchema = z
 // A reply must hang under a comment on the same file in the same gallery.
 // Without this check a parentId could point into another file or another
 // gallery (and tenant), and an unknown id would fail on the foreign key.
+// Visitor replies pass the visitor's visibility rule as `where`, so the
+// parent must also be a comment that visitor can read.
 async function parentInScope(
   parentId: string | undefined,
-  galleryId: string,
-  fileId: string
+  where: Prisma.CommentWhereInput
 ): Promise<boolean> {
   if (!parentId) return true;
   const parent = await prisma.comment.findFirst({
-    where: { id: parentId, galleryId, fileId },
+    where: { id: parentId, ...where },
     select: { id: true },
   });
   return !!parent;
@@ -244,7 +247,7 @@ export async function registerProofingRoutes(app: FastifyInstance) {
 
       const access = await prisma.galleryAccess.findFirst({
         where: { id: visitor.accessId, galleryId: visitor.galleryId },
-        select: { canComment: true, label: true },
+        select: { canComment: true, label: true, canSeeOthers: true },
       });
       if (!access || !access.canComment) {
         return reply.status(403).send({ error: "not_allowed" });
@@ -265,7 +268,18 @@ export async function registerProofingRoutes(app: FastifyInstance) {
       if (!file) return reply.status(404).send({ error: "not_found" });
 
       const body = commentSchema.parse(req.body);
-      if (!(await parentInScope(body.parentId, visitor.galleryId, file.id))) {
+      // A visitor may only reply to a comment they can see. An invisible
+      // parent gets the same answer as a foreign or unknown one, so the
+      // route does not reveal whether the id exists.
+      const visibleToVisitor = visitorCommentWhere(
+        {
+          galleryId: visitor.galleryId,
+          accessId: visitor.accessId,
+          canSeeOthers: access.canSeeOthers,
+        },
+        file.id
+      );
+      if (!(await parentInScope(body.parentId, visibleToVisitor))) {
         return reply.status(400).send({ error: "invalid_parent" });
       }
 
@@ -353,20 +367,14 @@ export async function registerProofingRoutes(app: FastifyInstance) {
       }
 
       const comments = await prisma.comment.findMany({
-        where: {
-          fileId: req.params.fileId,
-          // Nur Kommentare aus dieser Galerie (#104: eine Datei kann in
-          // mehreren Sammelgalerien stecken).
-          galleryId: visitor.galleryId,
-          OR: canSeeOthers
-            ? undefined
-            : [
-                { authorIsStudio: true },
-                ...(visitor.accessId
-                  ? [{ accessId: visitor.accessId }]
-                  : []),
-              ],
-        },
+        where: visitorCommentWhere(
+          {
+            galleryId: visitor.galleryId,
+            accessId: visitor.accessId,
+            canSeeOthers,
+          },
+          req.params.fileId
+        ),
         orderBy: { createdAt: "asc" },
         select: {
           id: true,
@@ -422,7 +430,12 @@ export async function registerProofingRoutes(app: FastifyInstance) {
       if (!file) return reply.status(404).send({ error: "not_found" });
 
       const body = commentSchema.parse(req.body);
-      if (!(await parentInScope(body.parentId, gallery.id, file.id))) {
+      if (
+        !(await parentInScope(body.parentId, {
+          galleryId: gallery.id,
+          fileId: file.id,
+        }))
+      ) {
         return reply.status(400).send({ error: "invalid_parent" });
       }
 
