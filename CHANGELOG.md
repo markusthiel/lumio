@@ -34,11 +34,8 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 A pull is enough, no migration and no `.env` change. Update the main server **and** the worker nodes (worker code changed; no intended behaviour change). Everything else in this release is tests and CI.
 
 ### Changed
-- Development: the Forgejo image build no longer has an SSH deploy job. It was never configured and is not used; deploys stay manual (`git pull` + `docker compose up -d --build`). No effect on self-hosted installations. (#113, thanks to NilsR0711)
-- Development: the frontend has unit tests now (`npm test` in `apps/frontend`, vitest), the Forgejo CI runs all worker unit tests instead of two hand-picked files, and pull requests on GitHub run the API, frontend and worker unit tests. No effect on self-hosted installations. (#109, #111, #112, thanks to NilsR0711)
-- Development: test coverage can be measured for the API (`npm run test:coverage`) and the worker (`pytest --cov`); the Forgejo CI prints the API coverage summary. No effect on self-hosted installations. (#116, thanks to NilsR0711)
-- Development: the worker's end-to-end integration test runs again (its test database schema and expected renditions were out of date). No effect on self-hosted installations. (#118, thanks to NilsR0711)
 - Worker code cleanup: all lint findings fixed (import order, type hints, deprecated `log.warn` and `datetime.utcnow()`), and the lint check now blocks CI with a pinned ruff version. No intended behaviour change. (#120, thanks to NilsR0711)
+- Development, no effect on self-hosted installations: the frontend has unit tests (`npm test` in `apps/frontend`, vitest); CI runs all worker unit tests and the worker's end-to-end test again; pull requests run the API, frontend and worker unit tests; test coverage can be measured for the API (`npm run test:coverage`) and the worker (`pytest --cov`); an unused deploy job was removed from the image build. (#109, #111, #112, #113, #116, #118, thanks to NilsR0711)
 
 ## [0.118.2] - 2026-12-21
 
