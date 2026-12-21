@@ -29,6 +29,25 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### ⚠️ Heads-up for the next major release
+- **The API will refuse to start in production with the placeholder S3 keys from `.env.example`.** With the bundled MinIO/RustFS, `S3_ACCESS_KEY` and `S3_SECRET_KEY` are the root credentials of the storage, and the placeholders are public. Installations set up with the commands from the README already have random keys and are not affected. To check yours: `grep -E '^S3_(ACCESS|SECRET)_KEY=' .env` — if a value contains `CHANGEME`, change both keys now as described in `docs/OPERATIONS.md` ("Boot guard"); the stored files are kept. If an installation is not changed in time, the start-up error names the setting that lets the API start anyway and links the same instructions.
+
+### Security
+- **Print shop: order confirmations could be read by guessing the order number.** The confirmation page now needs a per-order token that only the buyer gets after checkout. Without it (for example an old bookmark), the order is shown after entering the e-mail address it was placed with; attempts are limited. (#134)
+- **Custom domains could still take over other studios' subdomains or platform hosts** when such a value was stored before 0.118.4. One rule now decides for routing, TLS certificates and links: platform hosts are never served through a custom domain, and `<name>.<base>` belongs to the studio with that name. At start-up the API logs custom domains that are no longer served; please clear them. (#169)
+- **Deleting a studio could overwrite a cancel or a reactivation made during the run** and delete a studio that should stay. Deletions now only go through if the studio is still in the checked state; a late cancel says so. (#174)
+- **Worker: libvips decoded uploads with any loader it has.** Only the JPEG, PNG, WebP, TIFF, GIF and HEIF loaders are enabled; TIFFs with unusual compressions (JPEG 2000, old-style JPEG, ZSTD, …) are refused. (#171)
+- **The storage console (port 9001) was published on all interfaces.** It is now bound to `127.0.0.1` by default; set `MINIO_CONSOLE_BIND_IP` to change it. Port 9000 is unchanged. (#143)
+
+### Fixed
+- **Deleting a studio left part of its files in storage.** The whole storage folder of a deleted studio is removed now (on versioned buckets including old versions). Files of studios deleted before this update stay in the bucket. Deleting a studio or a gallery now fails with a clear error while Redis is unreachable, instead of leaving files behind. (#166)
+
+### Changed
+- **Images in rare formats are no longer processed**: JPEG 2000, JPEG XL, BMP, PPM, OpenEXR and similar files uploaded to galleries fail with a clear message. Logos and backgrounds in JPEG 2000 or BMP still work.
+- The API request log no longer contains query strings (so tokens in links do not end up in the log).
+
+Thanks to NilsR0711 for all of these.
+
 ## [0.119.0] - 2026-12-21
 
 Security release. A pull is enough, no migration and no `.env` change. Update the main server **and** the worker nodes (video, PSD and ZIP processing changed). Please read "Changed" below: some uploads and stored values are now refused that were accepted before.

@@ -160,8 +160,6 @@ export const en = {
       "This tenant has an active or open subscription. Immediate deletion is only for non-paying tenants.",
     userNotFound: "User not found, or not active.",
     wrongCurrentPassword: "Your current password is not correct.",
-    domainReserved:
-      "This domain belongs to the instance itself and cannot be used as a custom domain.",
     impersonationNotAllowed:
       "Not available in a support session (impersonation). Only the account holder can do this.",
       zipNoFiles:
