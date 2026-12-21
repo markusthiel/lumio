@@ -472,8 +472,19 @@ docker compose exec api npx prisma migrate deploy
 ```bash
 cd apps/api && npm test         # Vitest
 cd apps/frontend && npm test    # not set up yet
-cd apps/worker && pytest        # not set up yet
+cd apps/worker && pytest tests --ignore=tests/integration   # test unitari
+cd apps/worker && pytest tests/integration                  # richiede Docker (Postgres + MinIO)
 ```
+
+### Copertura
+
+```bash
+cd apps/api && npm run test:coverage    # riepilogo nel terminale, HTML in coverage/
+cd apps/worker && pip install -r requirements-test.txt \
+  && pytest tests --ignore=tests/integration --cov    # impostazioni in .coveragerc
+```
+
+Entrambi contano ogni file sorgente, anche quelli che nessun test importa.
 
 ## Code style
 

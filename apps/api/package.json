@@ -19,7 +19,8 @@
     "create-super-admin": "node dist/scripts/create-super-admin.js",
     "create-super-admin:dev": "tsx src/scripts/create-super-admin.ts",
     "stripe-bootstrap": "node dist/scripts/stripe-bootstrap.js",
-    "stripe-bootstrap:dev": "tsx src/scripts/stripe-bootstrap.ts"
+    "stripe-bootstrap:dev": "tsx src/scripts/stripe-bootstrap.ts",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.658.0",
@@ -52,6 +53,7 @@
     "@types/node": "^22.7.4",
     "@types/nodemailer": "^6.4.16",
     "@types/qrcode": "^1.5.5",
+    "@vitest/coverage-v8": "^2.1.9",
     "tsx": "^4.19.1",
     "typescript": "^5.6.2",
     "vitest": "^2.1.2"
