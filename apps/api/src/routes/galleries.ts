@@ -40,6 +40,7 @@ import {
 import { checkActiveGalleriesLimit, checkFeatureAvailable } from "../services/usage.js";
 import { publishEvent } from "../services/webhooks.js";
 import { galleryAccessWhere, canDeleteGallery } from "../lib/gallery-access.js";
+import { isGalleryAssetRef } from "../lib/gallery-asset-key.js";
 import {
   createVisitorToken,
   passwordFingerprint,
@@ -993,6 +994,7 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
         },
         select: {
           id: true,
+          tenantId: true,
           slug: true,
           watermarkEnabled: true,
           status: true,
@@ -1002,6 +1004,13 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
         },
       });
       if (!existing) return reply.status(404).send({ error: "not_found" });
+      // Header assets only from this gallery's own upload prefix: the public
+      // asset route presigns whatever key is stored here.
+      for (const key of [body.heroUrl, body.eventLogoUrl, body.slideshowAudioUrl]) {
+        if (key && !isGalleryAssetRef(existing.tenantId, existing.id, key)) {
+          return reply.status(400).send({ error: "invalid_asset_key" });
+        }
+      }
       if (!resolveDownloadFlags(existing, body).ok) {
         return reply.status(400).send({ error: "download_variant_required" });
       }
@@ -3048,6 +3057,8 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
           eventLogoSize: true,
           heroUrl: true,
           slideshowAudioUrl: true,
+          id: true,
+          tenantId: true,
           tenant: { select: { status: true } },
         },
       });
@@ -3067,6 +3078,11 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
           ? gallery.slideshowAudioUrl
           : null;
       if (!key) return reply.status(404).send({ error: "not_set" });
+      // Rows written before PATCH validated these keys may point anywhere in
+      // the bucket; never presign those.
+      if (!isGalleryAssetRef(gallery.tenantId, gallery.id, key)) {
+        return reply.status(404).send({ error: "not_found" });
+      }
 
       // Wenn ein absoluter URL drinsteht (z.B. CDN), direkt durchreichen.
       // Sonst S3-Key → presignen.
