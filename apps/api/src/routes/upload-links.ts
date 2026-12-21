@@ -58,6 +58,10 @@ import { galleryAccessWhere } from "../lib/gallery-access.js";
 import { nextFileSortIndex } from "../services/file-order.js";
 import { isFeatureEnabled } from "../services/feature-flags.js";
 
+/** Thrown inside the completion transaction to roll back the file claim
+ *  when the upload link has no room left for the file. */
+class LinkHasNoRoom extends Error {}
+
 const MAX_FILES_PER_INIT = 100; // bewusst niedriger als bei /uploads/init
                                  // weil die UX einer Drag-Drop-Page anders ist
 
@@ -1118,22 +1122,93 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
           .send({ error: sizeCheck.error, fileId: file.id });
       }
 
-      // Status auf processing setzen
-      await prisma.file.update({
-        where: { id: file.id },
-        data: { status: "processing" },
-      });
+      // Claim the file (uploading -> processing) and count it against the
+      // link's limits in one transaction. Init only checks the completed
+      // counters, so this is where maxFiles/maxBytesTotal are enforced: the
+      // counter update only matches while the file still fits, and the
+      // claim makes sure a file is counted once even if it is completed
+      // twice in parallel.
+      let outcome: "counted" | "already_claimed" | "no_room";
+      try {
+        outcome = await prisma.$transaction(async (tx) => {
+          const claimed = await tx.file.updateMany({
+            where: { id: file.id, status: "uploading" },
+            data: { status: "processing" },
+          });
+          if (claimed.count === 0) return "already_claimed" as const;
 
-      // Link-Counter inkrementieren — atomisch, damit parallele
-      // Uploads sich nicht in die Quere kommen.
-      await prisma.uploadLink.update({
-        where: { id: link.id },
-        data: {
-          uploadCount: { increment: 1 },
-          bytesUploaded: { increment: file.sizeBytes },
-          lastUploadAt: new Date(),
-        },
-      });
+          const counted = await tx.uploadLink.updateMany({
+            where: {
+              id: link.id,
+              ...(link.maxFiles !== null && {
+                uploadCount: { lte: link.maxFiles - 1 },
+              }),
+              ...(link.maxBytesTotal !== null && {
+                bytesUploaded: { lte: link.maxBytesTotal - file.sizeBytes },
+              }),
+            },
+            data: {
+              uploadCount: { increment: 1 },
+              bytesUploaded: { increment: file.sizeBytes },
+              lastUploadAt: new Date(),
+            },
+          });
+          // Roll the claim back: the file is not taken.
+          if (counted.count === 0) throw new LinkHasNoRoom();
+          return "counted" as const;
+        });
+      } catch (err) {
+        if (!(err instanceof LinkHasNoRoom)) throw err;
+        outcome = "no_room";
+      }
+
+      if (outcome === "already_claimed") {
+        // Completed (or failed) by a parallel request; answer like for any
+        // file that is no longer uploading.
+        const current = await prisma.file.findUnique({
+          where: { id: file.id },
+          select: { status: true },
+        });
+        if (!current) return reply.status(404).send({ error: "not_found" });
+        return { fileId: file.id, status: current.status };
+      }
+
+      if (outcome === "no_room") {
+        const fresh = await prisma.uploadLink.findUnique({
+          where: { id: link.id },
+          select: { uploadCount: true },
+        });
+        // The link was deleted meanwhile: that is not a full link. Leave
+        // the file and its object alone.
+        if (!fresh) {
+          return reply.status(404).send({ error: "not_found_or_expired" });
+        }
+        const error =
+          link.maxFiles !== null && fresh.uploadCount + 1 > link.maxFiles
+            ? ("link_file_limit_reached" as const)
+            : ("link_size_limit_reached" as const);
+        await rejectUpload(
+          {
+            id: file.id,
+            galleryId: link.galleryId,
+            storageKey: file.storageKey,
+            sizeBytes: file.sizeBytes,
+          },
+          {
+            ok: false,
+            error,
+            // checkUploadedSize confirmed the stored size.
+            actualBytes: file.sizeBytes,
+            versionId: sizeCheck.versionId,
+          }
+        );
+        // Same texts as in init: the upload page shows `message` to the guest.
+        const message =
+          error === "link_file_limit_reached"
+            ? `Dieser Link erlaubt nur ${link.maxFiles} Dateien insgesamt.`
+            : `Dieser Link hat sein Gesamt-Größen-Limit erreicht.`;
+        return reply.status(403).send({ error, message, fileId: file.id });
+      }
 
       // Studio-Benachrichtigung (gebündelt/gethrottlet, fire-and-forget).
       void notifyUploadReceived({ uploadLinkId: link.id });

@@ -20,6 +20,11 @@ describe("checkUploadedSize", () => {
     expect(await checkUploadedSize(KEY, 1234n, head)).toEqual({ ok: true });
   });
 
+  it("returns the version of an accepted object, so a later rejection can delete it", async () => {
+    const head = async () => ({ sizeBytes: 1234n, versionId: "v7" });
+    expect(await checkUploadedSize(KEY, 1234n, head)).toEqual({ ok: true, versionId: "v7" });
+  });
+
   it("rejects more bytes than declared (multipart parts are not size-bound)", async () => {
     const head = async () => ({ sizeBytes: 50n * 1024n ** 3n, versionId: "v1" });
     expect(await checkUploadedSize(KEY, 10n * 1024n ** 2n, head)).toEqual({
