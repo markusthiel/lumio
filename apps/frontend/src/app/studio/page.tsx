@@ -23,7 +23,7 @@ import {
   useFolders,
 } from "@/lib/folders";
 import { MoveToFolderDialog } from "@/components/studio/MoveToFolderDialog";
-import { useT } from "@/lib/i18n";
+import { useFormat, useT } from "@/lib/i18n";
 import { PageHeader } from "@/components/studio/PageHeader";
 import { Button, Input, Textarea, Select } from "@/components/ui";
 import { TagChip } from "@/components/studio/TagPicker";
@@ -48,6 +48,7 @@ function StudioPage() {
   const errText = useErrorText();
   const router = useRouter();
   const t = useT();
+  const fmt = useFormat();
   // Ordner (#73): ?folder=<id> zeigt einen Ordner, ?folder=none die
   // Galerien ohne Ordner, ohne Parameter alle Galerien flach wie bisher.
   const searchParams = useSearchParams();
@@ -161,9 +162,9 @@ function StudioPage() {
     const sorted = [...filtered].sort((a, b) => {
       switch (sortBy) {
         case "name_asc":
-          return (a.title ?? "").localeCompare(b.title ?? "", "de");
+          return fmt.compare(a.title ?? "", b.title ?? "");
         case "name_desc":
-          return (b.title ?? "").localeCompare(a.title ?? "", "de");
+          return fmt.compare(b.title ?? "", a.title ?? "");
         case "oldest":
           return a.createdAt.localeCompare(b.createdAt);
         case "activity":
@@ -181,7 +182,7 @@ function StudioPage() {
     return sorted.sort(
       (a, b) => (pinned.has(b.id) ? 1 : 0) - (pinned.has(a.id) ? 1 : 0)
     );
-  }, [galleries, searchQuery, sortBy, pinned, folderParam]);
+  }, [galleries, searchQuery, sortBy, pinned, folderParam, fmt]);
 
   // Ordnerpfad je Galerie — in „Alle Galerien" und bei Suchtreffern
   // unter dem Titel angezeigt.
