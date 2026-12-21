@@ -11,12 +11,13 @@
  * an Public-Galerien signieren wir den Key mit 24h TTL, sodass der
  * Browser ihn cachen kann.
  *
- * Wenn das Feld bereits eine externe URL ist (beginnt mit http(s)://),
- * geben wir sie unverändert weiter — erleichtert manuelles Setzen oder
- * spätere Migration zu öffentlichem CDN.
+ * Only keys under the tenant's own prefix are presigned. A stored
+ * http(s) URL or a key in another tenant's prefix counts as "no asset"
+ * (see lib/tenant-asset-key.ts); nothing in Lumio writes such values.
  */
 import { prisma } from "../db.js";
-import { presignGet } from "./storage.js";
+import { deleteObject, presignGet } from "./storage.js";
+import { servableTenantAsset } from "../lib/tenant-asset-key.js";
 
 export interface ResolvedBranding {
   id: string;
@@ -52,11 +53,29 @@ export async function isTenantBranding(
 
 const ASSET_TTL_SECONDS = 24 * 3600;
 
-async function maybePresign(value: string | null): Promise<string | null> {
-  if (!value) return null;
-  if (value.startsWith("http://") || value.startsWith("https://")) return value;
-  // S3-Key — signieren
-  return presignGet({ key: value, ttlSeconds: ASSET_TTL_SECONDS });
+/**
+ * Presigned URL for a tenant asset key, or null when the value is empty,
+ * an absolute URL or a key outside the tenant's own prefix.
+ */
+export async function presignTenantAsset(
+  tenantId: string,
+  value: string | null | undefined,
+  ttlSeconds: number
+): Promise<string | null> {
+  const key = servableTenantAsset(tenantId, value);
+  return key ? presignGet({ key, ttlSeconds }) : null;
+}
+
+/**
+ * Deletes a stored asset from storage, but only a key under the tenant's
+ * own prefix: never a stored URL or another tenant's object.
+ */
+export async function deleteTenantAsset(
+  tenantId: string,
+  value: string | null | undefined
+): Promise<void> {
+  const key = servableTenantAsset(tenantId, value);
+  if (key) await deleteObject(key);
 }
 
 /**
@@ -96,9 +115,13 @@ export async function resolveGalleryBranding(opts: {
   return {
     id: branding.id,
     name: branding.name,
-    logoUrl: await maybePresign(branding.logoUrl),
-    logoLightUrl: await maybePresign(branding.logoLightUrl),
-    faviconUrl: await resolveFaviconUrl(opts.tenantId, branding.faviconUrl),
+    logoUrl: await presignTenantAsset(opts.tenantId, branding.logoUrl, ASSET_TTL_SECONDS),
+    logoLightUrl: await presignTenantAsset(
+      opts.tenantId,
+      branding.logoLightUrl,
+      ASSET_TTL_SECONDS
+    ),
+    faviconUrl: await brandingFaviconUrl(opts.tenantId, branding.faviconUrl),
     primaryColor: branding.primaryColor,
     accentColor: branding.accentColor,
     fontFamily: branding.fontFamily,
@@ -118,19 +141,38 @@ export async function resolveGalleryBranding(opts: {
  * resolveGalleryBranding null, und ein Studio, das nie ein Branding
  * angelegt hat (typischer Self-Hoster), haette sonst nie ein eigenes
  * Favicon, obwohl es eins hochgeladen hat.
+ *
+ * Takes the already resolved branding: its faviconUrl is final (presigned,
+ * studio fallback applied) and is not checked a second time.
  */
-export async function resolveFaviconUrl(
+export async function resolvePageFaviconUrl(
   tenantId: string,
-  brandingFaviconUrl: string | null | undefined
+  branding: ResolvedBranding | null
 ): Promise<string | null> {
-  if (brandingFaviconUrl) return maybePresign(brandingFaviconUrl);
+  return branding ? branding.faviconUrl : resolveStudioFaviconUrl(tenantId);
+}
+
+/** Presigned studio favicon (tenant.studioFaviconKey), or null. */
+export async function resolveStudioFaviconUrl(tenantId: string): Promise<string | null> {
   const tenant = await prisma.tenant.findUnique({
     where: { id: tenantId },
     select: { studioFaviconKey: true },
   });
-  return tenant?.studioFaviconKey
-    ? maybePresign(tenant.studioFaviconKey)
-    : null;
+  return presignTenantAsset(tenantId, tenant?.studioFaviconKey, ASSET_TTL_SECONDS);
+}
+
+/**
+ * Favicon of a branding profile: its own key if servable, otherwise the
+ * studio favicon (a stored URL or foreign key counts as unset).
+ */
+async function brandingFaviconUrl(
+  tenantId: string,
+  storedKey: string | null
+): Promise<string | null> {
+  return (
+    (await presignTenantAsset(tenantId, storedKey, ASSET_TTL_SECONDS)) ??
+    resolveStudioFaviconUrl(tenantId)
+  );
 }
 
 /**
@@ -156,9 +198,9 @@ export async function resolveTenantBranding(
   return {
     id: branding.id,
     name: branding.name,
-    logoUrl: await maybePresign(branding.logoUrl),
-    logoLightUrl: await maybePresign(branding.logoLightUrl),
-    faviconUrl: await resolveFaviconUrl(tenantId, branding.faviconUrl),
+    logoUrl: await presignTenantAsset(tenantId, branding.logoUrl, ASSET_TTL_SECONDS),
+    logoLightUrl: await presignTenantAsset(tenantId, branding.logoLightUrl, ASSET_TTL_SECONDS),
+    faviconUrl: await brandingFaviconUrl(tenantId, branding.faviconUrl),
     primaryColor: branding.primaryColor,
     accentColor: branding.accentColor,
     fontFamily: branding.fontFamily,

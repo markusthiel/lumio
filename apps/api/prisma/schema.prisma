@@ -524,7 +524,7 @@ model Gallery {
   // verbietet es nicht hart, weil das Studio später beide haben dürfen
   // könnte (z.B. "Fallback wenn File gelöscht").
   heroFileId       String?  @db.Uuid
-  heroUrl          String?  // S3-Key oder absolute URL (CDN), nullable
+  heroUrl          String?  // storage key under t/<tenant>/galleries/<gallery>/assets/, nullable
   
   // Optional Overlay-Farbe über dem Hero. Hex-RGBA-String wie "#00000066"
   // (alpha = 0x66 ~ 40%). Wenn null, kein Overlay. Wird im Frontend als
@@ -538,8 +538,9 @@ model Gallery {
   // "#0f172a". Default null → Frontend nutzt globale Surface-Farbe.
   heroBackgroundColor String? @db.VarChar(7)
   
-  // Galerie-spezifisches Logo (Event-Logo, Monogramm, ...). S3-Key oder
-  // absolute URL. Wird klein im Header über/neben dem Titel angezeigt.
+  // Galerie-spezifisches Logo (Event-Logo, Monogramm, ...). Storage key
+  // under t/<tenant>/galleries/<gallery>/assets/ (no external URLs).
+  // Wird klein im Header über/neben dem Titel angezeigt.
   // UNABHÄNGIG vom Branding-Logo (das ist Studio-weit) — beide können
   // gleichzeitig vorhanden sein.
   eventLogoUrl     String?

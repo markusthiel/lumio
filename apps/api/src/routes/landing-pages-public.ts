@@ -32,7 +32,7 @@ import { isFeatureEnabled } from "../services/feature-flags.js";
 import { logEvent } from "../services/audit.js";
 import { presignGet } from "../services/storage.js";
 import { isTenantPubliclyVisible } from "../services/tenant.js";
-import { resolveFaviconUrl, resolveGalleryBranding } from "../services/branding.js";
+import { resolveGalleryBranding, resolvePageFaviconUrl } from "../services/branding.js";
 import { resolveCoverThumbs } from "../services/gallery-covers.js";
 import {
   resolveDefaultPage,
@@ -293,10 +293,7 @@ async function pageResponse(page: PublicPage, unlocked: boolean) {
     galleryBrandingId: page.brandingId,
     tenantId: page.tenantId,
   });
-  const faviconUrl = await resolveFaviconUrl(
-    page.tenantId,
-    branding?.faviconUrl ?? null
-  );
+  const faviconUrl = await resolvePageFaviconUrl(page.tenantId, branding);
   const access = page.access as PageAccess;
   return {
     page: {

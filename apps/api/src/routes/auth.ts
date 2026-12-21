@@ -60,8 +60,7 @@ import { logEvent } from "../services/audit.js";
 import { notifyTeamMemberJoined } from "../services/notifier.js";
 import { getEffectiveFlags } from "../services/feature-flags.js";
 import { getStripe } from "../services/stripe-client.js";
-import { resolveTenantBranding } from "../services/branding.js";
-import { presignGet } from "../services/storage.js";
+import { presignTenantAsset, resolveTenantBranding } from "../services/branding.js";
 import { userMailLocale, normalizeLocale} from "../services/mail-i18n.js";
 
 const loginSchema = z.object({
@@ -693,11 +692,9 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       status: row.status as "active" | "suspended" | "archived",
     };
     const branding = await resolveTenantBranding(tenant.id);
-    const signLogin = async (key: string | null) => {
-      if (!key) return null;
-      if (key.startsWith("http://") || key.startsWith("https://")) return key;
-      return presignGet({ key, ttlSeconds: 3600 });
-    };
+    // Only the tenant's own storage keys; a stored URL or foreign key is
+    // treated as no asset (lib/tenant-asset-key.ts).
+    const signLogin = (key: string | null) => presignTenantAsset(row.id, key, 3600);
     const [loginLogoUrl, loginBackgroundUrl] = await Promise.all([
       signLogin(row.loginLogoKey),
       signLogin(row.loginBackgroundKey),
@@ -757,11 +754,10 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           archiveScheduledAt: tenantRow.archiveScheduledAt,
         }
       : null;
-    const signAsset = async (key: string | null | undefined) => {
-      if (!key) return null;
-      if (key.startsWith("http://") || key.startsWith("https://")) return key;
-      return presignGet({ key, ttlSeconds: 3600 });
-    };
+    // Only the tenant's own storage keys; a stored URL or foreign key is
+    // treated as no asset (lib/tenant-asset-key.ts).
+    const signAsset = async (key: string | null | undefined) =>
+      tenantRow ? presignTenantAsset(tenantRow.id, key, 3600) : null;
     const [studioLogoUrl, studioLogoLightUrl, studioFaviconUrl] =
       await Promise.all([
         signAsset(tenantRow?.studioLogoKey),

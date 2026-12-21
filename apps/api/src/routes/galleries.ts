@@ -32,7 +32,7 @@ import { enqueue, Queues } from "../services/queue.js";
 import {
   isTenantBranding,
   resolveGalleryBranding,
-  resolveFaviconUrl,
+  resolvePageFaviconUrl,
 } from "../services/branding.js";
 import { logEvent } from "../services/audit.js";
 import {
@@ -42,7 +42,7 @@ import {
 import { checkActiveGalleriesLimit, checkFeatureAvailable } from "../services/usage.js";
 import { publishEvent } from "../services/webhooks.js";
 import { galleryAccessWhere, canDeleteGallery } from "../lib/gallery-access.js";
-import { isGalleryAssetRef } from "../lib/gallery-asset-key.js";
+import { isGalleryAssetRef, servableGalleryAsset } from "../lib/gallery-asset-key.js";
 import {
   createVisitorToken,
   passwordFingerprint,
@@ -2148,10 +2148,7 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
       galleryBrandingId: gallery.brandingId,
       tenantId: gallery.tenantId,
     });
-    const faviconUrl = await resolveFaviconUrl(
-      gallery.tenantId,
-      branding?.faviconUrl ?? null
-    );
+    const faviconUrl = await resolvePageFaviconUrl(gallery.tenantId, branding);
     const tenantRow = await prisma.tenant.findUnique({
       where: { id: gallery.tenantId },
       select: { displayName: true, name: true },
@@ -2199,14 +2196,27 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
     // der URL, und der Browser holt das neue Bild sofort.
     const cacheBust = (key: string) =>
       "?v=" + createHash("sha1").update(key).digest("hex").slice(0, 8);
-    const heroUploadUrl = gallery.heroUrl
-      ? `/api/v1/g/${gallery.slug}/assets/hero${cacheBust(gallery.heroUrl)}`
+    // A stored value outside the gallery's own asset prefix (foreign key,
+    // external URL from before PATCH refused them) counts as no asset.
+    const heroKey = servableGalleryAsset(gallery.tenantId, gallery.id, gallery.heroUrl);
+    const eventLogoKey = servableGalleryAsset(
+      gallery.tenantId,
+      gallery.id,
+      gallery.eventLogoUrl
+    );
+    const slideshowAudioKey = servableGalleryAsset(
+      gallery.tenantId,
+      gallery.id,
+      gallery.slideshowAudioUrl
+    );
+    const heroUploadUrl = heroKey
+      ? `/api/v1/g/${gallery.slug}/assets/hero${cacheBust(heroKey)}`
       : null;
-    const eventLogoPublicUrl = gallery.eventLogoUrl
-      ? `/api/v1/g/${gallery.slug}/assets/logo${cacheBust(gallery.eventLogoUrl)}`
+    const eventLogoPublicUrl = eventLogoKey
+      ? `/api/v1/g/${gallery.slug}/assets/logo${cacheBust(eventLogoKey)}`
       : null;
-    const slideshowAudioPublicUrl = gallery.slideshowAudioUrl
-      ? `/api/v1/g/${gallery.slug}/assets/audio${cacheBust(gallery.slideshowAudioUrl)}`
+    const slideshowAudioPublicUrl = slideshowAudioKey
+      ? `/api/v1/g/${gallery.slug}/assets/audio${cacheBust(slideshowAudioKey)}`
       : null;
 
     // Sections (Kapitel) der Galerie. Wenn keine Sections angelegt
@@ -3113,15 +3123,10 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
           : null;
       if (!key) return reply.status(404).send({ error: "not_set" });
       // Rows written before PATCH validated these keys may point anywhere in
-      // the bucket; never presign those.
+      // the bucket or hold an external URL; never presign or redirect to
+      // those.
       if (!isGalleryAssetRef(gallery.tenantId, gallery.id, key)) {
         return reply.status(404).send({ error: "not_found" });
-      }
-
-      // Wenn ein absoluter URL drinsteht (z.B. CDN), direkt durchreichen.
-      // Sonst S3-Key → presignen.
-      if (/^https?:\/\//.test(key)) {
-        return reply.redirect(key);
       }
 
       const url = await presignGet({

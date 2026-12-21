@@ -30,6 +30,7 @@ import {
 import { studioNotifyEnabled } from "./notifications.js";
 import { renderCommentSnapshot } from "./comment-snapshot.js";
 import { tenantPublicOrigin } from "./tenant.js";
+import { servableTenantAsset } from "../lib/tenant-asset-key.js";
 
 function studioUrl(galleryId: string): string {
   return `${config.PUBLIC_URL}/studio/${galleryId}`;
@@ -60,6 +61,7 @@ export async function tenantMailBranding(
     const t = await prisma.tenant.findUnique({
       where: { id: tenantId },
       select: {
+        id: true,
         displayName: true,
         name: true,
         emailLogoKey: true,
@@ -72,7 +74,9 @@ export async function tenantMailBranding(
     });
     if (!t) return undefined;
     return {
-      logoUrl: t.emailLogoKey
+      // The public route only serves a key under the tenant's own prefix;
+      // for anything else the link would be a broken image.
+      logoUrl: servableTenantAsset(t.id, t.emailLogoKey)
         ? `${config.PUBLIC_URL}/api/v1/public/email-logo/${tenantId}`
         : null,
       accentColor: t.studioAccentColor ?? t.loginAccentColor ?? null,
