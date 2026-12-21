@@ -9,9 +9,11 @@ import { prisma } from "./db.js";
 import { config } from "./config.js";
 import { logger } from "./logger.js";
 import { PLANS, type PlanSlug } from "./services/plans.js";
+import { isPlatformHost, subdomainLabel } from "./lib/reserved-host.js";
 
 export async function bootstrap(): Promise<void> {
   await ensureTenant();
+  await warnCollidingCustomDomains();
   if (config.BILLING_ENABLED) {
     await seedDefaultPlans();
   }
@@ -49,6 +51,53 @@ async function ensureTenant(): Promise<void> {
     );
   } else {
     logger.info({ count }, "bootstrap: multi-mode, tenants found");
+  }
+}
+
+/**
+ * Lists custom-domain rows that the tenant resolver never serves through
+ * the custom domain (lib/custom-domain customDomainBlock): platform hosts
+ * and another tenant's <slug>.<base>. Such rows predate the write checks;
+ * the slug owner keeps its host, the holder's custom domain is inert. One
+ * warning with tenant id and domain only, so the operator can clean up.
+ */
+async function warnCollidingCustomDomains(): Promise<void> {
+  const rows = await prisma.tenant.findMany({
+    where: { customDomain: { not: null } },
+    select: { id: true, slug: true, customDomain: true },
+  });
+  const hosts = { baseDomain: config.LUMIO_DOMAIN_BASE, publicUrl: config.PUBLIC_URL };
+  const labelOf = (domain: string) => subdomainLabel(domain, config.LUMIO_DOMAIN_BASE);
+
+  const labels = [
+    ...new Set(rows.map((r) => labelOf(r.customDomain!)).filter((l): l is string => !!l)),
+  ];
+  const owned =
+    labels.length > 0
+      ? new Set(
+          (
+            await prisma.tenant.findMany({
+              where: { slug: { in: labels } },
+              select: { slug: true },
+            })
+          ).map((t) => t.slug),
+        )
+      : new Set<string>();
+
+  const colliding = rows
+    .filter((r) => {
+      const domain = r.customDomain!;
+      if (isPlatformHost(domain, hosts)) return true;
+      const label = labelOf(domain);
+      return !!label && label !== r.slug && owned.has(label);
+    })
+    .map((r) => ({ id: r.id, customDomain: r.customDomain }));
+
+  if (colliding.length > 0) {
+    logger.warn(
+      { tenants: colliding },
+      "bootstrap: custom domain is a platform host or another tenant's subdomain and is ignored; clear or change it in the super admin",
+    );
   }
 }
 
