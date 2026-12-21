@@ -8,6 +8,10 @@
  *   GET    /exports/:id                    Detail mit Items + Download-URLs
  *   DELETE /exports/:id                    Manuell löschen
  *
+ * Starting an export answers 403 impersonation_not_allowed in a super-admin
+ * impersonation session: its download links stay valid long after that
+ * session ends. Listing, reading and deleting stay available.
+ *
  * Public-Routes (auth via Token):
  *   GET    /e/:token                       Token-Lookup, liefert Export-Detail
  *   GET    /e/:token/items/:itemId/download  Signed-URL für ZIP-Download
@@ -29,7 +33,7 @@ export async function registerTenantExportRoutes(app: FastifyInstance) {
   app.post<{ Params: { galleryId: string } }>(
     "/exports/galleries/:galleryId",
     async (req, reply) => {
-      const s = req.requireAuth();
+      const s = req.requireNotImpersonated();
       const g = await prisma.gallery.findFirst({
         where: {
           id: req.params.galleryId,
@@ -69,7 +73,7 @@ export async function registerTenantExportRoutes(app: FastifyInstance) {
   // Studio: POST /exports/tenant — alle Galerien des Tenants exportieren
   // -------------------------------------------------------------------------
   app.post("/exports/tenant", async (req, reply) => {
-    const s = req.requireAuth();
+    const s = req.requireNotImpersonated();
     // Only owners can access every gallery of the tenant (see
     // gallery-access.ts), so only they may export all of them.
     if (s.user.role !== "owner") {

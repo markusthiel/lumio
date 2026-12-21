@@ -378,7 +378,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   // POST /auth/totp/setup
   // -------------------------------------------------------------------------
   app.post("/auth/totp/setup", async (req, reply) => {
-    const s = req.requireAuth();
+    const s = req.requireNotImpersonated();
     try {
       const result = await setupTotp(s.user.id);
       // secret NICHT zurückgeben — der QR-Code enthält ihn schon und das
@@ -397,7 +397,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   // POST /auth/totp/activate
   // -------------------------------------------------------------------------
   app.post("/auth/totp/activate", async (req, reply) => {
-    const s = req.requireAuth();
+    const s = req.requireNotImpersonated();
     const body = activateTotpSchema.parse(req.body);
     try {
       const { backupCodes } = await activateTotp(s.user.id, body.token);
@@ -413,7 +413,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   // POST /auth/totp/disable
   // -------------------------------------------------------------------------
   app.post("/auth/totp/disable", async (req, reply) => {
-    const s = req.requireAuth();
+    const s = req.requireNotImpersonated();
     const body = disableTotpSchema.parse(req.body);
     const ok = await disableTotp(s.user.id, body.token);
     if (!ok) {
@@ -435,9 +435,13 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   //
   //   GET    /auth/webauthn          — Liste der eigenen Credentials
   //   DELETE /auth/webauthn/:id      — Credential entfernen
+  //
+  // Registering or removing a passkey and every TOTP route use
+  // requireNotImpersonated(): a second factor set up by an impersonating
+  // super admin would outlive the one-hour support session.
 
   app.post("/auth/webauthn/register/start", async (req, reply) => {
-    const s = req.requireAuth();
+    const s = req.requireNotImpersonated();
     try {
       const options = await webauthnStartRegistration(s.user.id);
       return { options };
@@ -453,7 +457,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   });
 
   app.post("/auth/webauthn/register/finish", async (req, reply) => {
-    const s = req.requireAuth();
+    const s = req.requireNotImpersonated();
     const body = webauthnRegisterFinishSchema.parse(req.body);
     const result = await webauthnFinishRegistration({
       userId: s.user.id,
@@ -591,7 +595,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   app.delete<{ Params: { id: string } }>(
     "/auth/webauthn/:id",
     async (req, reply) => {
-      const s = req.requireAuth();
+      const s = req.requireNotImpersonated();
       const ok = await webauthnDeleteCredential(s.user.id, req.params.id);
       if (!ok) return reply.status(404).send({ error: "not_found" });
       await logEvent({
@@ -1261,7 +1265,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   //
   // Wir invalidieren ALLE bestehenden Sessions des Users — wenn jemand
   // einen Reset gemacht hat, wollen wir verhindern dass eine evtl.
-  // geklaute alte Session weiterlaeuft.
+  // geklaute alte Session weiterlaeuft. The same goes for all API tokens.
   app.post<{ Body: { token: string; password: string } }>(
     "/auth/reset-password",
     {
@@ -1290,7 +1294,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       }
 
       const newHash = await hashPassword(body.password);
-      await prisma.$transaction(async (tx) => {
+      const revokedTokens = await prisma.$transaction(async (tx) => {
         await tx.user.update({
           where: { id: user.id },
           data: { passwordHash: newHash },
@@ -1302,6 +1306,13 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         // Alle Sessions des Users invalidieren — Reset ist auch ein
         // 'evict everywhere'-Trigger.
         await tx.session.deleteMany({ where: { userId: user.id } });
+        // API tokens are credentials too: a token minted with a stolen
+        // session must not survive the reset. Plugins (Lightroom, Capture
+        // One) have to be reconnected afterwards, which is intended.
+        const { count } = await tx.apiToken.deleteMany({
+          where: { userId: user.id },
+        });
+        return count;
       });
 
       await logEvent({
@@ -1311,6 +1322,18 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         action: "auth.password_reset_completed",
         ipAddress: req.ip,
       });
+      if (revokedTokens > 0) {
+        await logEvent({
+          tenantId: user.tenantId,
+          actorType: "user",
+          actorId: user.id,
+          action: "auth.token.revoke_all",
+          targetType: "user",
+          targetId: user.id,
+          payload: { reason: "password_reset", count: revokedTokens },
+          ipAddress: req.ip,
+        });
+      }
 
       return { ok: true };
     }

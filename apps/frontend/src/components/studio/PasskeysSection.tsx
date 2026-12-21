@@ -98,11 +98,13 @@ export function PasskeysSection() {
       !(await confirm({ message: `Passkey "${label}" wirklich entfernen?` }))
     )
       return;
+    setError(null);
     try {
       await api.deleteWebauthnCredential(id);
       await load();
     } catch (err) {
       console.error("removePasskey failed:", err);
+      setError(errText(err, t("common.error")));
     }
   }
 

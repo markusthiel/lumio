@@ -1,4 +1,4 @@
-import Fastify from "fastify";
+import Fastify, { type FastifyRequest } from "fastify";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -42,6 +42,10 @@ async function buildApp(role: "owner" | "admin" | "member", userId: string) {
   app.decorateRequest("tenantId", "t1");
   app.decorateRequest("requireAuth", function () {
     return { user: { id: userId, tenantId: "t1", role } };
+  });
+  // Not an impersonation session: behaves like requireAuth.
+  app.decorateRequest("requireNotImpersonated", function (this: FastifyRequest) {
+    return this.requireAuth();
   });
   await registerTenantExportRoutes(app);
   await app.ready();

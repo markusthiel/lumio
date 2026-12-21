@@ -155,6 +155,8 @@ export const fr = {
       "Ce studio dispose d'un abonnement actif ou ouvert. La suppression immédiate concerne uniquement les studios non payants.",
     userNotFound: "Utilisateur introuvable ou inactif.",
     wrongCurrentPassword: "Votre mot de passe actuel n'est pas correct.",
+    impersonationNotAllowed:
+      "Impossible dans une session d'assistance (impersonation). Seul le titulaire du compte peut effectuer cette action.",
       zipNoFiles:
       "Il n’y avait aucun fichier à empaqueter. La sélection a peut-être été vidée entre-temps.",
     storageUnavailable:

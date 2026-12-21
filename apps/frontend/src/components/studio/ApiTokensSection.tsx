@@ -5,6 +5,7 @@ import { api, type ApiTokenSummary } from "@/lib/api";
 import { useT, useFormat} from "@/lib/i18n";
 import type { Formatters } from "@/lib/i18n/format";
 import { useConfirm } from "@/components/ui/dialogs";
+import { useErrorText } from "@/lib/error-i18n";
 
 /**
  * Studio-Settings-Sektion zum Verwalten von API-Tokens.
@@ -21,6 +22,8 @@ export function ApiTokensSection() {
   const confirm = useConfirm();
   const fmt = useFormat();
   const t = useT();
+  const errText = useErrorText();
+  const [error, setError] = useState<string | null>(null);
   const [tokens, setTokens] = useState<ApiTokenSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [newName, setNewName] = useState("");
@@ -50,6 +53,7 @@ export function ApiTokensSection() {
   async function create(e: React.FormEvent) {
     e.preventDefault();
     if (!newName.trim()) return;
+    setError(null);
     setCreating(true);
     try {
       const res = await api.createApiToken(newName.trim());
@@ -58,6 +62,7 @@ export function ApiTokensSection() {
       await load();
     } catch (err) {
       console.error("createApiToken failed:", err);
+      setError(errText(err, t("common.error")));
     } finally {
       setCreating(false);
     }
@@ -65,11 +70,13 @@ export function ApiTokensSection() {
 
   async function revoke(id: string, name: string) {
     if (!(await confirm({ message: t("apiTokens.revokeConfirm", { name }) }))) return;
+    setError(null);
     try {
       await api.revokeApiToken(id);
       await load();
     } catch (err) {
       console.error("revokeApiToken failed:", err);
+      setError(errText(err, t("common.error")));
     }
   }
 
@@ -115,6 +122,15 @@ export function ApiTokensSection() {
               ✕
             </button>
           </div>
+        </div>
+      )}
+
+      {error && (
+        <div
+          role="alert"
+          className="text-xs text-semantic-danger bg-rose-50 border border-rose-200 rounded p-2"
+        >
+          {error}
         </div>
       )}
 

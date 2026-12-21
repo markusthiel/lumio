@@ -169,7 +169,8 @@ export async function registerAccountRoutes(app: FastifyInstance) {
   // POST /account/password — Passwort aendern
   // -------------------------------------------------------------------------
   // Erfordert das aktuelle Passwort als Re-Auth. Bei Erfolg werden
-  // alle ANDEREN Sessions invalidiert — die aktuelle bleibt aktiv
+  // alle ANDEREN Sessions und die API-Tokens (bis auf den Token, mit dem
+  // die Anfrage kommt) invalidiert — die aktuelle bleibt aktiv
   // (sonst wuerde der User direkt rausfliegen, was schlechtes UX
   // waere; und ein Angreifer mit alter Session kann nichts mehr
   // damit anfangen).
@@ -206,7 +207,7 @@ export async function registerAccountRoutes(app: FastifyInstance) {
       }
 
       const newHash = await hashPassword(body.newPassword);
-      await prisma.$transaction(async (tx) => {
+      const revokedTokens = await prisma.$transaction(async (tx) => {
         await tx.user.update({
           where: { id: u.id },
           data: { passwordHash: newHash },
@@ -215,6 +216,14 @@ export async function registerAccountRoutes(app: FastifyInstance) {
         await tx.session.deleteMany({
           where: { userId: u.id, tokenHash: { not: s.session.tokenHash } },
         });
+        // API tokens follow the other sessions. For a Bearer request the
+        // pseudo session id is the token id, so the token the change is
+        // made with stays, like the current cookie session does. A cookie
+        // session id never matches a token id.
+        const { count } = await tx.apiToken.deleteMany({
+          where: { userId: u.id, id: { not: s.session.id } },
+        });
+        return count;
       });
 
       await logEvent({
@@ -224,6 +233,18 @@ export async function registerAccountRoutes(app: FastifyInstance) {
         action: "account.password_changed",
         ipAddress: req.ip,
       });
+      if (revokedTokens > 0) {
+        await logEvent({
+          tenantId: s.user.tenantId,
+          actorType: "user",
+          actorId: s.user.id,
+          action: "auth.token.revoke_all",
+          targetType: "user",
+          targetId: s.user.id,
+          payload: { reason: "password_change", count: revokedTokens },
+          ipAddress: req.ip,
+        });
+      }
 
       return { ok: true };
     }

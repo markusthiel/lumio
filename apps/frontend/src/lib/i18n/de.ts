@@ -155,6 +155,8 @@ export const de: LocaleDict = {
       "Tenant hat eine aktive/offene Subscription. Sofort-Löschen ist nur für nicht-zahlende Tenants.",
     userNotFound: "User nicht gefunden oder nicht aktiv.",
     wrongCurrentPassword: "Aktuelles Passwort ist nicht korrekt.",
+    impersonationNotAllowed:
+      "In einer Support-Sitzung (Impersonation) nicht möglich. Das kann nur die Person selbst tun, der das Konto gehört.",
       zipNoFiles:
       "Es gab keine Dateien zum Verpacken. Möglicherweise wurde die Auswahl zwischenzeitlich geleert.",
     storageUnavailable:

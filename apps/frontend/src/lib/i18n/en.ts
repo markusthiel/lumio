@@ -155,6 +155,8 @@ export const en = {
       "This tenant has an active or open subscription. Immediate deletion is only for non-paying tenants.",
     userNotFound: "User not found, or not active.",
     wrongCurrentPassword: "Your current password is not correct.",
+    impersonationNotAllowed:
+      "Not available in a support session (impersonation). Only the account holder can do this.",
       zipNoFiles:
       "There were no files to package. The selection may have been emptied in the meantime.",
     storageUnavailable:

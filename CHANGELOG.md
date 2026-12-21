@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Security
+- **API tokens are revoked together with sessions.** Resetting the password deletes all API tokens of the user; changing it while signed in deletes all of them except the one the change is made with. Disabling a user (in the team settings or by a super admin) now deletes their sessions and API tokens; before, tokens came back to life when the user was enabled again, and a super admin disabling a user left even the sessions in place. Each revocation is recorded in the audit log (`auth.token.revoke_all`). Plug-ins such as Lightroom have to be connected again afterwards. Removing a user already deleted both.
+- **A super admin impersonating a user can no longer set up anything that outlasts the support session.** Besides API tokens (already in 0.118.4), the following now answer "not available in a support session": setting up, activating or disabling two-factor authentication, adding or removing passkeys, inviting team members, resending setup links, changing a member's role or status, creating or changing webhooks, and starting exports. Deliberately still allowed: reading and listing everything, renaming and removing team members, revoking API tokens, testing and deleting webhooks, deleting exports, working in galleries, upload links and customer-portal sign-ins. The studio shows the message instead of failing silently.
+
 ### Added
 - `SECURITY.md`: security problems can now be reported privately through GitHub instead of public issues. (#127, thanks to NilsR0711)
 
