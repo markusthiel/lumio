@@ -17,15 +17,101 @@ keinen messbaren Aufwand bedeutet (~50 ms bei einem typischen Foto).
 """
 from __future__ import annotations
 
+import io
+import threading
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
+from tiff_guard import check_tiff
 
-def _pyvips():
-    """Lazy import — pyvips ist eine schwere native Abhängigkeit; in CI
-    laufen logic-Tests auch ohne libvips am System."""
+# The only libvips loaders an upload may reach. libvips picks the loader
+# from the file content, not the extension, so without this a "photo.jpg"
+# that is really SVG, PDF, JPEG 2000, JPEG XL, PPM, FITS, Radiance or
+# anything ImageMagick reads would be parsed by that loader. libvips itself
+# marks most of those as untrusted (not fuzzed). PSD, RAW and PDF uploads
+# never reach libvips directly: Pillow, rawpy and pdftoppm turn them into
+# JPEG/PNG first. HEIF covers HEIC and AVIF. The TIFF loader can still
+# reach OpenJPEG for JPEG 2000 compressed tiles; open_image() runs
+# tiff_guard.check_tiff() first to refuse those.
+ALLOWED_LOADERS = (
+    "VipsForeignLoadJpeg",
+    "VipsForeignLoadPng",
+    "VipsForeignLoadWebp",
+    "VipsForeignLoadTiff",
+    "VipsForeignLoadNsgif",
+    "VipsForeignLoadHeif",
+)
+
+_loaders_restricted = False
+_restrict_lock = threading.Lock()
+
+# A tiny SVG: svgload is blocked by the restriction, so loading this must
+# fail. If it succeeds, the block has no effect.
+_BLOCK_PROBE_SVG = (
+    b'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'
+)
+
+
+def _restrict_loaders(pyvips) -> None:
+    # pyvips 2.2.3 always has the block functions, but before libvips 8.13
+    # they silently do nothing. Fail closed: opening uploads with every
+    # loader is the hole this guards against.
+    if (pyvips.version(0), pyvips.version(1)) < (8, 13):
+        raise RuntimeError(
+            "libvips >= 8.13 is needed to block loaders; refusing to open images"
+        )
+    pyvips.block_untrusted_set(True)
+    # Block every loader, then unblock the needed ones (and their file,
+    # buffer and source subclasses). Order matters.
+    pyvips.operation_block_set("VipsForeignLoad", True)
+    for name in ALLOWED_LOADERS:
+        pyvips.operation_block_set(name, False)
+    try:
+        pyvips.Image.svgload_buffer(_BLOCK_PROBE_SVG)
+    except pyvips.Error:
+        # Refused, or svgload is not built in at all: both are fine.
+        return
+    raise RuntimeError("libvips loader block is not effective; refusing to open images")
+
+
+def vips():
+    """Returns pyvips with the loaders restricted to ALLOWED_LOADERS.
+
+    The only way worker code may get pyvips (a test enforces it), so no
+    task, script or entry point can use libvips unrestricted. The
+    restriction is process-wide and runs once per process, before the
+    first image is opened. The worker images also set
+    VIPS_BLOCK_UNTRUSTED=1 as a second layer. Open images with
+    open_image()/open_image_buffer(), which also run the TIFF guard.
+
+    Lazy import: pyvips is a heavy native dependency; logic tests in CI
+    run without libvips on the system.
+    """
+    global _loaders_restricted
     import pyvips  # type: ignore
+    if not _loaders_restricted:
+        with _restrict_lock:
+            if not _loaders_restricted:
+                _restrict_loaders(pyvips)
+                _loaders_restricted = True
     return pyvips
+
+
+def open_image(src_path: str | Path, **kwargs):
+    """The only way worker code opens an image file with libvips (a test
+    enforces it). Refuses TIFFs with compressions the worker does not
+    decode (see tiff_guard) before libvips sees the file."""
+    pyvips = vips()
+    with open(src_path, "rb") as fh:
+        check_tiff(fh)
+    return pyvips.Image.new_from_file(str(src_path), **kwargs)
+
+
+def open_image_buffer(data: bytes, options: str = "", **kwargs):
+    """Like open_image() for an in-memory image."""
+    pyvips = vips()
+    check_tiff(io.BytesIO(data))
+    return pyvips.Image.new_from_buffer(data, options, **kwargs)
 
 
 def probe_dimensions(src_path: str | Path, autorotate: bool = True) -> tuple[int, int]:
@@ -34,8 +120,7 @@ def probe_dimensions(src_path: str | Path, autorotate: bool = True) -> tuple[int
     Wir öffnen mit sequential-Access und verwerfen sofort wieder — das
     bedeutet keinen Decode, libvips liest nur den JPEG/PNG-Header.
     """
-    pyvips = _pyvips()
-    img = pyvips.Image.new_from_file(str(src_path), access="sequential")
+    img = open_image(src_path, access="sequential")
     if autorotate:
         img = img.autorot()
     return img.width, img.height
@@ -63,7 +148,6 @@ def render_image_sizes(
         aufgerufen mit ``(kind, out_path, width, height, format)``.
     :returns: ``(orig_width, orig_height)`` des Quell-Bilds.
     """
-    pyvips = _pyvips()
     src_path = Path(src_path)
     out_dir = Path(out_dir)
 
@@ -77,7 +161,7 @@ def render_image_sizes(
         out_path = out_dir / f"{kind}.{fmt}"
 
         # Frisches Handle pro Rendition — sequential-Access ist single-pass.
-        img = pyvips.Image.new_from_file(str(src_path), access="sequential")
+        img = open_image(src_path, access="sequential")
         if autorotate:
             img = img.autorot()
         resized = img.resize(scale) if scale < 1.0 else img
@@ -154,8 +238,7 @@ def render_print_crop(
 
     :returns: ``(width, height)`` der geschriebenen Datei.
     """
-    pyvips = _pyvips()
-    img = pyvips.Image.new_from_file(str(src_path), access="sequential")
+    img = open_image(src_path, access="sequential")
     img = img.autorot()
 
     w, h = img.width, img.height

@@ -25,6 +25,7 @@ import structlog
 
 from app import app
 from db import fetch_file, get_conn, upsert_rendition
+from imaging import open_image, vips
 from storage import (
     download_to_file,
     rendition_key,
@@ -73,8 +74,6 @@ def generate_watermark(self, file_id: str) -> dict:
 
 def _process(*, file_row: dict, web_key: str,
              text: str, image_key: str | None) -> None:
-    import pyvips  # type: ignore
-
     file_id = file_row["id"]
     tenant_id = file_row["tenant_id"]
     gallery_id = file_row["gallery_id"]
@@ -84,7 +83,7 @@ def _process(*, file_row: dict, web_key: str,
         src_path = tmpdir / "web.webp"
         download_to_file(web_key, str(src_path))
 
-        img = pyvips.Image.new_from_file(str(src_path), access="sequential")
+        img = open_image(src_path, access="sequential")
         # Wir brauchen einen Buffer-Modus für composite — re-load mit
         # `random` Access oder `.copy_memory()`.
         img = img.copy_memory()
@@ -115,7 +114,7 @@ def _apply_watermark(*, img, text: str, image_path: Path | None):
     """Komponiert Watermark über das Bild. Bei image_path: PNG-Overlay
     mittig, leicht transparent. Sonst: Text diagonal als wiederholtes
     Pattern."""
-    import pyvips  # type: ignore
+    pyvips = vips()
 
     # Composite verlangt einen gemeinsamen Farbraum. Die web-Rendition ist
     # i.d.R. srgb, aber Graustufen-/CMYK-Quellen koennen abweichen → hart
@@ -125,7 +124,7 @@ def _apply_watermark(*, img, text: str, image_path: Path | None):
         img = img.colourspace("srgb")
 
     if image_path is not None:
-        overlay = pyvips.Image.new_from_file(str(image_path), access="sequential")
+        overlay = open_image(image_path, access="sequential")
         # Auf ~40 % der Bildbreite skalieren
         target_w = int(img.width * 0.4)
         scale = target_w / overlay.width if overlay.width > 0 else 1
