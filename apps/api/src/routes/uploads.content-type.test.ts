@@ -26,6 +26,8 @@ vi.mock("../db.js", () => ({
       create: fileCreate,
       update: fileUpdate,
       findFirst: fileFindFirst,
+      // resign records activity first (stale-upload sweep, #147)
+      updateMany: async () => ({ count: 1 }),
       aggregate: async () => ({ _max: { sortIndex: null } }),
     },
     gallery: { findFirst: galleryFindFirst },

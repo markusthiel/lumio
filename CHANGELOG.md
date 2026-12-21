@@ -30,11 +30,31 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 ## [Unreleased]
 
 ### Security
-- **API tokens are revoked together with sessions.** Resetting the password deletes all API tokens of the user; changing it while signed in deletes all of them except the one the change is made with. Disabling a user (in the team settings or by a super admin) now deletes their sessions and API tokens; before, tokens came back to life when the user was enabled again, and a super admin disabling a user left even the sessions in place. Each revocation is recorded in the audit log (`auth.token.revoke_all`). Plug-ins such as Lightroom have to be connected again afterwards. Removing a user already deleted both.
-- **A super admin impersonating a user can no longer set up anything that outlasts the support session.** Besides API tokens (already in 0.118.4), the following now answer "not available in a support session": setting up, activating or disabling two-factor authentication, adding or removing passkeys, inviting team members, resending setup links, changing a member's role or status, creating or changing webhooks, and starting exports. Deliberately still allowed: reading and listing everything, renaming and removing team members, revoking API tokens, testing and deleting webhooks, deleting exports, working in galleries, upload links and customer-portal sign-ins. The studio shows the message instead of failing silently.
+- **Uploaded files could be served as a web page (stored XSS).** Download and preview links now take the file type from the file extension through an allow-list instead of the type the uploader declared; anything that is not an image, video or audio (SVG, PDF, RAW, PSD, HTML, unknown) is sent as a download. (#156)
+- **Checkout auto-login could sign in as the owner with any checkout session of the studio.** The automatic login after the Stripe checkout now only works once, within an hour, for a completed sign-up checkout and only for the user who signed up, never for accounts with two-factor authentication. Otherwise the customer simply signs in with the password chosen at sign-up. (#160)
+- **API tokens survived a password reset or a disabled account.** Resetting or changing the password and disabling a user now delete their API tokens together with their sessions. (#162)
+- **A super admin impersonating a user could leave lasting access behind.** In a support session, two-factor and passkey settings, team invitations, role and status changes, webhooks and exports are refused. (#162)
+- **Stored external URLs were passed on for gallery, studio and branding images**, and keys outside the studio's own storage area could be signed. Only files uploaded in the studio are served now. (#154)
+- **A gallery could use a branding profile of another studio.** (#164)
+- **Team members saw analytics of galleries they have no access to.** (#148)
+- **Uploader-chosen file names went unfiltered into ZIP archives and download headers.** Names are cleaned on upload and again when an archive is built; download headers are built per RFC 6266. (#158)
+- **Worker: ffmpeg opened uploaded videos without protocol and format limits.** Inputs are restricted to local files or the signed storage URL and a list of video containers. (#150)
+- **Worker: processing a PSD switched off Pillow's decompression-bomb guard for the whole process.** The guard stays on; PSDs are checked against a size limit before their pixels are loaded. (#152)
+
+### Changed
+- **Uploads that were started but never completed are removed after 7 days without activity** (database row, stored object and multipart parts), up to 1,000 per run of the periodic cleanup. The first run after the update also removes such leftovers from the past. (#146)
+- **SVG is no longer accepted as a gallery file** (it was never a listed gallery format). SVG logos for studio, branding, galleries and landing pages still work. Gallery header uploads accept common image and audio formats; rarer ones such as JPEG XL or WMA are refused.
+- **PDF, RAW, PSD and other non-media files open as a download** when a storage link is opened directly.
+- **Videos in rare formats** (raw H.264/HEVC streams, RealMedia, nut, ivf, swf) are no longer processed; the common containers (MP4/MOV, MKV/WebM, AVI, WMV, FLV, MPEG-TS, MPG, OGV, MXF, DV) are unaffected.
+- **PSDs over 250 megapixels fail with a clear message**; PDF pages are rendered with their long edge at 2560 px.
+- **Characters `<>:"|?*` in uploaded file names become `_`**, trailing dots and spaces are dropped, names are cut at 200 bytes. Existing files keep their names.
+- **Plug-ins (Lightroom, Capture One) have to be connected again** after a password reset or change.
+- Values written into gallery, studio or branding image fields outside Lumio (for example a CDN URL set via SQL) are no longer shown and have to be uploaded again in the studio. Installations that only used the studio are not affected.
 
 ### Added
-- `SECURITY.md`: security problems can now be reported privately through GitHub instead of public issues. (#127, thanks to NilsR0711)
+- `SECURITY.md`: security problems can now be reported privately through GitHub instead of public issues. (#127)
+
+Thanks to NilsR0711 for finding and fixing all of these.
 
 ## [0.118.4] - 2026-12-21
 

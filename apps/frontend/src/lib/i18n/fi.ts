@@ -155,6 +155,8 @@ export const fi = {
       "Tällä studiolla on aktiivinen tai avoin tilaus. Välitön poisto on mahdollinen vain studioille, jotka eivät maksa.",
     userNotFound: "Käyttäjää ei löytynyt tai se ei ole aktiivinen.",
     wrongCurrentPassword: "Nykyinen salasanasi ei ole oikein.",
+    domainReserved:
+      "Tämä verkkotunnus kuuluu itse instanssiin, eikä sitä voi käyttää omana verkkotunnuksena.",
     impersonationNotAllowed:
       "Ei käytettävissä tukiistunnossa (käyttäjänä esiintyminen). Vain tilin omistaja voi tehdä tämän.",
       zipNoFiles:

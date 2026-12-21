@@ -66,6 +66,7 @@ beforeEach(() => {
     id: FILE_ID,
     status: "uploading",
     storageKey: "t/1/g/2/orig/3/photo.jpg",
+    originalFilename: "photo.jpg",
     mimeType: "image/jpeg",
     sizeBytes: 1000n,
     uploadLinkId: LINK_ID,

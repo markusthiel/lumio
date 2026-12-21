@@ -44,7 +44,7 @@ describe("GET /public/email-logo/:tenantId", () => {
   beforeEach(() => tenantFindUnique.mockReset());
 
   async function target(emailLogoKey: string) {
-    tenantFindUnique.mockResolvedValue({ emailLogoKey });
+    tenantFindUnique.mockResolvedValue({ id: TENANT, emailLogoKey });
     const app = await buildApp();
     const res = await app.inject({ url: `/public/email-logo/${TENANT}` });
     await app.close();

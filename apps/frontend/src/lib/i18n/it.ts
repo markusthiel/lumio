@@ -155,6 +155,8 @@ export const it: LocaleDict = {
       "Questo tenant ha un abbonamento attivo o aperto. L'eliminazione immediata è riservata ai tenant non paganti.",
     userNotFound: "Utente non trovato o non attivo.",
     wrongCurrentPassword: "La password attuale non è corretta.",
+    domainReserved:
+      "Questo dominio appartiene all'istanza stessa e non può essere usato come dominio personalizzato.",
     impersonationNotAllowed:
       "Non disponibile in una sessione di assistenza (impersonificazione). Solo il titolare dell'account può farlo.",
       zipNoFiles:
