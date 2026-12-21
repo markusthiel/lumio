@@ -16,6 +16,11 @@
  *     Wird für Super-Admin-Storage-View und Capacity-Planning gebraucht.
  *     Limit-Checks im Studio gehen weiter live über computeStorageBytes().
  *
+ *   - stale uploads: every 6h. Removes uploads that were started but never
+ *     completed and have had no activity for 7 days (row, open multipart
+ *     upload and storage object),
+ *     see services/stale-uploads.ts.
+ *
  * Warum hier und nicht im Worker selbst: der Worker hat keinen
  * eingebauten Scheduler (kein Celery-Beat-Container). Die API läuft
  * als langlebiger Prozess und kann das easy übernehmen. Bei
@@ -32,6 +37,7 @@ import { logEvent } from "./audit.js";
 import { writeMrrSnapshot } from "./mrr.js";
 import { processBroadcast } from "./broadcast.js";
 import { computeStorageBytes } from "./usage.js";
+import { cleanupStaleUploads } from "./stale-uploads.js";
 import { getPlan, effectiveStorageBytes } from "./plans.js";
 import { tmplStorageWarning, tmplGalleryExpiring, tmplTrialReminder, tmplTrialCancelled, tmplWinback } from "./mail.js";
 import { studioNotifyEnabled } from "./notifications.js";
@@ -76,6 +82,8 @@ async function runOnce() {
     // gebraucht. Studio-UI nutzt computeStorageBytes() live, also für die
     // Limit-Checks ist Drift unkritisch.
     recalculateStorageUsage(),
+    // Uploads never completed: free their storage and quota.
+    cleanupStaleUploads(),
     // Galerien, die bald ablaufen → Studio-Mail (einmalig, mit Reset).
     checkExpiringGalleries(),
     // Mail-Log auf 30 Tage begrenzen.

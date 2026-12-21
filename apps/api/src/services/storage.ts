@@ -16,6 +16,7 @@ import {
   DeleteObjectCommand,
   HeadObjectCommand,
   ListObjectVersionsCommand,
+  ListMultipartUploadsCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { getRequestHostname } from "../lib/request-context.js";
@@ -375,6 +376,68 @@ export async function abortMultipartUpload(opts: {
     .catch((err) => {
       logger.warn({ err, key: opts.key }, "failed to abort multipart upload");
     });
+}
+
+/** Upload ids of every unfinished multipart upload of exactly `key`.
+ *  Read-only; listing errors are thrown (a store may not support or allow
+ *  the listing, which the caller has to be able to tell apart). */
+export async function listMultipartUploadIds(key: string): Promise<string[]> {
+  const client = getS3Client();
+  const bucket = getBucket();
+  const ids: string[] = [];
+  let keyMarker: string | undefined;
+  let uploadIdMarker: string | undefined;
+  // Safety limit against an endless listing; a single key has a handful
+  // of open uploads at most.
+  for (let page = 0; page < 100; page++) {
+    const res = await client.send(
+      new ListMultipartUploadsCommand({
+        Bucket: bucket,
+        Prefix: key,
+        KeyMarker: keyMarker,
+        UploadIdMarker: uploadIdMarker,
+      })
+    );
+    for (const u of res.Uploads ?? []) {
+      // The prefix also matches longer keys; only this one counts.
+      if (u.Key === key && u.UploadId && !ids.includes(u.UploadId)) ids.push(u.UploadId);
+    }
+    if (!res.IsTruncated) break;
+    // A store that says "truncated" without moving the markers on would
+    // hand out the same page forever.
+    if (
+      (!res.NextKeyMarker && !res.NextUploadIdMarker) ||
+      (res.NextKeyMarker === keyMarker && res.NextUploadIdMarker === uploadIdMarker)
+    ) {
+      break;
+    }
+    keyMarker = res.NextKeyMarker;
+    uploadIdMarker = res.NextUploadIdMarker;
+  }
+  return ids;
+}
+
+/** Aborts every unfinished multipart upload of exactly `key`, so its parts
+ *  stop taking up space. The upload id lives only in the client, so the
+ *  open uploads are looked up by key. Unlike abortMultipartUpload, errors
+ *  are thrown: a caller that cleans up needs to know whether it worked. An
+ *  upload that is already gone (NoSuchUpload: completed or aborted in the
+ *  meantime) counts as done. Returns the number of uploads aborted. */
+export async function abortMultipartUploadsForKey(key: string): Promise<number> {
+  const client = getS3Client();
+  const bucket = getBucket();
+  let aborted = 0;
+  for (const uploadId of await listMultipartUploadIds(key)) {
+    try {
+      await client.send(
+        new AbortMultipartUploadCommand({ Bucket: bucket, Key: key, UploadId: uploadId })
+      );
+    } catch (err) {
+      if ((err as { name?: string }).name !== "NoSuchUpload") throw err;
+    }
+    aborted++;
+  }
+  return aborted;
 }
 
 // ---------------------------------------------------------------------------

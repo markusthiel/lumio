@@ -532,6 +532,18 @@ export async function registerFileRoutes(app: FastifyInstance) {
         });
       }
 
+      // Record activity: the stale upload sweep (services/stale-uploads.ts)
+      // gives up uploads by their last updatedAt, so a client that is still
+      // re-signing keeps its upload. Conditional on "uploading": if the row
+      // was swept or completed in the meantime, hand out no new URLs.
+      const touched = await prisma.file.updateMany({
+        where: { id: file.id, status: "uploading" },
+        data: { updatedAt: new Date() },
+      });
+      if (touched.count === 0) {
+        return reply.status(409).send({ error: "not_uploadable" });
+      }
+
       // Single oder Multipart? Wir entscheiden anhand der File-Größe,
       // genauso wie beim Init.
       if (Number(file.sizeBytes) <= MULTIPART_THRESHOLD) {
