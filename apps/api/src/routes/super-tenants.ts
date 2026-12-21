@@ -3683,6 +3683,12 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
  *   PUT  /super/tenants/:id/marketing-emails — per-Tenant Override
  */
 export async function registerSuperMarketingRoutes(app: FastifyInstance) {
+  // Gate: every route here needs a super admin. Checked before any handler
+  // runs, so no handler can read or write before its own check.
+  app.addHook("preHandler", async (req) => {
+    req.requireSuperAdmin();
+  });
+
   // -------------------------------------------------------------------------
   // GET /super/marketing-config
   // -------------------------------------------------------------------------
