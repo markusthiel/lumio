@@ -29,6 +29,9 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Security
+- **The auto-login after a signup checkout can no longer be used to take over a studio.** `POST /auth/checkout-login` logged in the studio owner for any Stripe Checkout Session id of the studio, also one that was never paid, any number of times, without age limit and past two-factor authentication. Every logged-in team member can start a checkout from the billing page and so obtain such an id. The route now only accepts a checkout started by the public signup that is complete and paid (or has nothing to pay yet because of the trial), at most one hour after it was started, once, and only if the owner has no TOTP or passkey; otherwise the owner signs in normally. The login is recorded in the audit log (`auth.login.checkout`).
+
 ### Added
 - `SECURITY.md`: security problems can now be reported privately through GitHub instead of public issues. (#127, thanks to NilsR0711)
 

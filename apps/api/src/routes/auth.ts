@@ -31,6 +31,7 @@ import {
   lookupSetupToken,
   createSetupToken,
   buildResetUrl,
+  claimCheckoutLogin,
 } from "../services/setupToken.js";
 import { sendMail, tmplPasswordReset,
   tmplImpersonationNotice,
@@ -105,6 +106,13 @@ const cookieOpts = (maxAgeDays: number, req: FastifyRequest) => ({
   secure: req.protocol === "https",
   maxAge: maxAgeDays * 24 * 60 * 60,
 });
+
+/** How long after its creation a signup Checkout Session may still log in
+ *  (POST /auth/checkout-login). Stripe redirects to the success_url right
+ *  after the checkout is completed; an hour leaves room for filling in the
+ *  checkout form, and after it the owner simply logs in with the password
+ *  they chose at signup. */
+const CHECKOUT_LOGIN_MAX_AGE_S = 60 * 60;
 
 export async function registerAuthRoutes(app: FastifyInstance) {
   // -------------------------------------------------------------------------
@@ -1441,29 +1449,26 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   // -------------------------------------------------------------------------
   // POST /auth/checkout-login
   // -------------------------------------------------------------------------
-  // Auto-Login nach erfolgreichem Stripe-Checkout. Frontend Welcome-Page
-  // ruft das mit der session_id aus dem success_url-Query auf. Wir
-  // validieren via Stripe-API (Stripe ist die canonical Source: die
-  // Session-ID ist signiert, nur Stripe könnte sie ausgeben), holen
-  // metadata.lumio_tenant_id + customer.id, prüfen Konsistenz mit
-  // unserer DB (Customer-ID muss zum Tenant gehören), suchen den
-  // Owner-User und stellen das Session-Cookie aus.
+  // Auto-login on /welcome after the public signup checkout (signup.ts):
+  // the new owner pays on Stripe and comes back to their tenant subdomain,
+  // where no session cookie exists yet. The welcome page calls this route
+  // with the session_id from the success_url query string.
   //
-  // Sicherheit:
-  //   - Session-ID hat hohe Entropie (~28 Bytes Base64). Brute-Force
-  //     nicht praktikabel. Plus Rate-Limit 5/min.
-  //   - Session wird nur akzeptiert wenn Stripe sie noch "open" oder
-  //     "complete" (subscription mode) zurückliefert. Sehr alte oder
-  //     gecancelte Sessions können nicht missbraucht werden.
-  //   - Wir prüfen dass die Stripe-Session WIRKLICH zu dem Tenant
-  //     gehört (metadata + customer.id-Cross-Check), damit ein
-  //     User nicht via fremder Session-ID in einen anderen Tenant
-  //     einbrechen kann.
-  //
-  // Anti-Abuse: ein User kann mit derselben Session-ID natürlich
-  // mehrfach einloggen — das ist ok, wir limitieren nur den Brute-
-  // Force durch Rate-Limit. Stripe-Session-IDs sind nicht
-  // wiederverwendbar zum Sign-up (das macht Stripe selbst).
+  // A Checkout Session id is not a secret credential: it sits in the
+  // success_url (browser history, proxy logs) and POST /billing/subscription
+  // hands one to any logged-in team member. So a session id only logs in if
+  //   - the session was created by the public signup (metadata
+  //     lumio_signup = "true"; checkouts started from the studio never log
+  //     anyone in),
+  //   - the checkout is complete and paid, or needs no payment now (the
+  //     signup always starts a trial, for which Stripe reports
+  //     payment_status "no_payment_required"),
+  //   - it was created at most CHECKOUT_LOGIN_MAX_AGE_S ago,
+  //   - its customer is the tenant's Stripe customer,
+  //   - it was not used for a login before (claimCheckoutLogin),
+  //   - the owner has no second factor; otherwise they log in normally.
+  // Plus rate limit 5/min. If the auto-login is refused, the welcome page
+  // sends the user to the regular login.
   if (config.BILLING_ENABLED) {
     app.post<{ Body: { sessionId?: string } }>(
       "/auth/checkout-login",
@@ -1510,6 +1515,21 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           });
         }
 
+        if (
+          session.metadata?.lumio_signup !== "true" ||
+          session.status !== "complete" ||
+          (session.payment_status !== "paid" &&
+            session.payment_status !== "no_payment_required")
+        ) {
+          return reply.status(403).send({ error: "session_not_eligible" });
+        }
+        const loginWindowEndsAt = new Date(
+          (session.created + CHECKOUT_LOGIN_MAX_AGE_S) * 1000
+        );
+        if (loginWindowEndsAt.getTime() < Date.now()) {
+          return reply.status(410).send({ error: "session_expired" });
+        }
+
         // Konsistenz-Check: Tenant existiert UND die in der DB
         // gespeicherte stripeCustomerId stimmt mit der Session.
         // Verhindert dass jemand mit einer fremden cs_-ID Zugang
@@ -1521,7 +1541,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
             stripeCustomerId: true,
             users: {
               where: { role: "owner", status: "active" },
-              select: { id: true },
+              select: { id: true, totpEnabled: true },
               take: 1,
               orderBy: { createdAt: "asc" },
             },
@@ -1550,6 +1570,26 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           return reply.status(404).send({ error: "no_owner_user" });
         }
 
+        // Never skip a second factor: with TOTP or a passkey the owner
+        // logs in through /auth/login and its challenge.
+        const passkeyCount = await prisma.webauthnCredential.count({
+          where: { userId: owner.id },
+        });
+        if (owner.totpEnabled || passkeyCount > 0) {
+          return reply.status(403).send({ error: "two_factor_required" });
+        }
+
+        // Claim the session before creating the login, so a replay fails
+        // even if the session creation below fails.
+        const claimed = await claimCheckoutLogin({
+          sessionId: body.data.sessionId,
+          userId: owner.id,
+          expiresAt: loginWindowEndsAt,
+        });
+        if (!claimed) {
+          return reply.status(409).send({ error: "session_already_used" });
+        }
+
         // Session-Cookie ausstellen. 30 Tage wie bei /auth/login.
         const { token } = await createSession({
           userId: owner.id,
@@ -1557,6 +1597,14 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           userAgent: req.headers["user-agent"] ?? null,
         });
         reply.setCookie(SESSION_COOKIE, token, cookieOpts(30, req));
+
+        await logEvent({
+          tenantId,
+          actorType: "user",
+          actorId: owner.id,
+          action: "auth.login.checkout",
+          ipAddress: req.ip,
+        });
 
         app.log.info(
           { tenantId, userId: owner.id, sessionId: body.data.sessionId },

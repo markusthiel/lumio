@@ -13,6 +13,7 @@
  *     nicht mehr einlösbar
  */
 import { randomBytes, createHash } from "node:crypto";
+import { Prisma } from "@prisma/client";
 
 import { prisma } from "../db.js";
 import { config } from "../config.js";
@@ -163,4 +164,39 @@ export async function consumeSetupToken(tokenId: string): Promise<void> {
     where: { id: tokenId },
     data: { usedAt: new Date() },
   });
+}
+
+/** Records that a Stripe Checkout Session was used for the auto-login after
+ *  signup (POST /auth/checkout-login). The row is stored as already used and
+ *  only the hash of the session id is kept. Because tokenHash is unique, a
+ *  second claim of the same session fails, so a session id logs in at most
+ *  once. expiresAt should not end before the login window does, so the
+ *  record outlives every attempt that could still be accepted.
+ *
+ *  Returns false if the session was claimed before. */
+export async function claimCheckoutLogin(args: {
+  sessionId: string;
+  userId: string;
+  expiresAt: Date;
+}): Promise<boolean> {
+  try {
+    await prisma.passwordResetToken.create({
+      data: {
+        userId: args.userId,
+        tokenHash: hashToken(`checkout_login:${args.sessionId}`),
+        kind: "checkout_login",
+        expiresAt: args.expiresAt,
+        usedAt: new Date(),
+      },
+    });
+    return true;
+  } catch (err) {
+    if (
+      err instanceof Prisma.PrismaClientKnownRequestError &&
+      err.code === "P2002"
+    ) {
+      return false;
+    }
+    throw err;
+  }
 }
