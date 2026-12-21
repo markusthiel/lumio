@@ -378,7 +378,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   // POST /auth/totp/setup
   // -------------------------------------------------------------------------
   app.post("/auth/totp/setup", async (req, reply) => {
-    const s = req.requireAuth();
+    const s = req.requireNotImpersonated();
     try {
       const result = await setupTotp(s.user.id);
       // secret NICHT zurückgeben — der QR-Code enthält ihn schon und das
@@ -397,7 +397,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   // POST /auth/totp/activate
   // -------------------------------------------------------------------------
   app.post("/auth/totp/activate", async (req, reply) => {
-    const s = req.requireAuth();
+    const s = req.requireNotImpersonated();
     const body = activateTotpSchema.parse(req.body);
     try {
       const { backupCodes } = await activateTotp(s.user.id, body.token);
@@ -413,7 +413,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   // POST /auth/totp/disable
   // -------------------------------------------------------------------------
   app.post("/auth/totp/disable", async (req, reply) => {
-    const s = req.requireAuth();
+    const s = req.requireNotImpersonated();
     const body = disableTotpSchema.parse(req.body);
     const ok = await disableTotp(s.user.id, body.token);
     if (!ok) {
@@ -435,9 +435,13 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   //
   //   GET    /auth/webauthn          — Liste der eigenen Credentials
   //   DELETE /auth/webauthn/:id      — Credential entfernen
+  //
+  // Registering or removing a passkey and every TOTP route use
+  // requireNotImpersonated(): a second factor set up by an impersonating
+  // super admin would outlive the one-hour support session.
 
   app.post("/auth/webauthn/register/start", async (req, reply) => {
-    const s = req.requireAuth();
+    const s = req.requireNotImpersonated();
     try {
       const options = await webauthnStartRegistration(s.user.id);
       return { options };
@@ -453,7 +457,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   });
 
   app.post("/auth/webauthn/register/finish", async (req, reply) => {
-    const s = req.requireAuth();
+    const s = req.requireNotImpersonated();
     const body = webauthnRegisterFinishSchema.parse(req.body);
     const result = await webauthnFinishRegistration({
       userId: s.user.id,
@@ -591,7 +595,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   app.delete<{ Params: { id: string } }>(
     "/auth/webauthn/:id",
     async (req, reply) => {
-      const s = req.requireAuth();
+      const s = req.requireNotImpersonated();
       const ok = await webauthnDeleteCredential(s.user.id, req.params.id);
       if (!ok) return reply.status(404).send({ error: "not_found" });
       await logEvent({

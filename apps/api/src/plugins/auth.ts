@@ -10,6 +10,9 @@
  *
  *   request.requireAuth():    wirft 401, wenn nicht eingeloggt
  *   request.requireOwner():   wirft 403, wenn user.role !== "owner"
+ *   request.requireNotImpersonated(): like requireAuth, but answers 403
+ *                             impersonation_not_allowed in a super-admin
+ *                             impersonation session
  *
  * Tenant-Auflösung (in dieser Reihenfolge):
  *   1) Eingeloggter User → user.tenantId
@@ -30,12 +33,29 @@ import { validateApiToken } from "../services/apiToken.js";
 
 export const SESSION_COOKIE = "lumio_session";
 
+/**
+ * Thrown by requireNotImpersonated(). The error handler in server.ts turns
+ * it into 403 { error: "impersonation_not_allowed" } (it sends err.name as
+ * the error code).
+ */
+export class ImpersonationNotAllowedError extends Error {
+  readonly statusCode = 403;
+  constructor() {
+    super("not allowed in an impersonation session");
+    this.name = "impersonation_not_allowed";
+  }
+}
+
 declare module "fastify" {
   interface FastifyRequest {
     session: SessionContext | null;
     tenantId: string;
     requireAuth(): SessionContext;
     requireOwner(): SessionContext;
+    /** For actions that create or change something that outlives the
+     *  one-hour impersonation session: login credentials, second factors,
+     *  recovery codes, API tokens, team membership and roles. */
+    requireNotImpersonated(): SessionContext;
   }
 }
 
@@ -54,6 +74,14 @@ async function plugin(app: FastifyInstance) {
     const s = this.requireAuth();
     if (s.user.role !== "owner" && s.user.role !== "admin") {
       throw app.httpErrors.forbidden("owner role required");
+    }
+    return s;
+  });
+
+  app.decorateRequest("requireNotImpersonated", function (this: FastifyRequest) {
+    const s = this.requireAuth();
+    if (s.isImpersonated) {
+      throw new ImpersonationNotAllowedError();
     }
     return s;
   });

@@ -26,6 +26,9 @@
  *     unter den Füßen wegziehen und ist als Sicherung gegen Fehlklicks
  *     sinnvoll. Demoten (zu admin/member) ist erlaubt, falls der User
  *     bewusst zurückstufen will.
+ *   - Impersonation: invite, resend and role/status changes answer 403
+ *     impersonation_not_allowed in a super-admin impersonation session
+ *     (req.requireNotImpersonated()); renaming and removing stay possible.
  *   - Passwort-Reset: bewusst NICHT hier. Owner soll einem User
  *     "Setup-Mail erneut schicken" (resend) können, aber kein Direkt-
  *     reset — Passwort-Reset gehört dem User selbst, sonst gibt's
@@ -138,6 +141,8 @@ export async function registerTeamRoutes(app: FastifyInstance) {
   // POST /team — neuen User einladen
   // -------------------------------------------------------------------------
   app.post("/team", async (req, reply) => {
+    // An invite creates an account that outlives an impersonation session.
+    req.requireNotImpersonated();
     const s = requireOwnerOrAdminWrite(req);
     const body = inviteSchema.parse(req.body);
 
@@ -254,6 +259,9 @@ export async function registerTeamRoutes(app: FastifyInstance) {
   app.post<{ Params: { userId: string } }>(
     "/team/:userId/resend",
     async (req, reply) => {
+      // A fresh setup link is a way into an account (it is even returned
+      // in the response when the mail fails), so not while impersonating.
+      req.requireNotImpersonated();
       const s = requireOwnerOrAdminWrite(req);
       const user = await prisma.user.findFirst({
         where: { id: req.params.userId, tenantId: req.tenantId },
@@ -325,6 +333,12 @@ export async function registerTeamRoutes(app: FastifyInstance) {
     async (req, reply) => {
       const s = requireOwnerOrAdminWrite(req);
       const body = updateSchema.parse(req.body);
+      // Role and status decide who can log in and with which rights, and
+      // that outlives an impersonation session. Renaming stays a support
+      // action.
+      if (body.role !== undefined || body.status !== undefined) {
+        req.requireNotImpersonated();
+      }
       const target = await prisma.user.findFirst({
         where: { id: req.params.userId, tenantId: req.tenantId },
       });

@@ -18,13 +18,24 @@ vi.mock("../services/apiToken.js", () => ({
 vi.mock("../services/audit.js", () => ({ logEvent }));
 
 import { registerTokenRoutes } from "./tokens.js";
+import { ImpersonationNotAllowedError } from "../plugins/auth.js";
 
 async function buildApp(isImpersonated: boolean) {
   const app = Fastify();
   app.decorateRequest("tenantId", "t1");
+  const session = { user: { id: "u1", tenantId: "t1", role: "owner" }, isImpersonated };
   app.decorateRequest("requireAuth", function () {
-    return { user: { id: "u1", tenantId: "t1", role: "owner" }, isImpersonated };
+    return session;
   });
+  // Same behaviour as the guard in plugins/auth.ts.
+  app.decorateRequest("requireNotImpersonated", function () {
+    if (session.isImpersonated) throw new ImpersonationNotAllowedError();
+    return session;
+  });
+  // Same response shape as the error handler in server.ts.
+  app.setErrorHandler((err, _req, reply) =>
+    reply.status(err.statusCode ?? 500).send({ error: err.name, message: err.message })
+  );
   await registerTokenRoutes(app);
   await app.ready();
   return app;
@@ -60,7 +71,7 @@ describe("POST /auth/tokens", () => {
       payload: { name: "Lightroom" },
     });
     expect(res.statusCode).toBe(403);
-    expect(res.json()).toEqual({ error: "impersonation_not_allowed" });
+    expect(res.json().error).toBe("impersonation_not_allowed");
     expect(createApiToken).not.toHaveBeenCalled();
     expect(logEvent).not.toHaveBeenCalled();
     await app.close();

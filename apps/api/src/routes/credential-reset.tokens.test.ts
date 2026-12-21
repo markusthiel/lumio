@@ -72,10 +72,6 @@ async function buildApp(session: Session | null = null) {
     if (!session) throw app.httpErrors.unauthorized();
     return session;
   });
-  app.decorateRequest("requireNotImpersonated", function () {
-    if (!session) throw app.httpErrors.unauthorized();
-    return session;
-  });
   await registerAuthRoutes(app);
   await registerAccountRoutes(app);
   await app.ready();
