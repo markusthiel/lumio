@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [0.118.4] - 2026-12-21
+
+Security release. A pull is enough, no migration and no `.env` change; only the main server needs the update, worker nodes are not affected. Team members (role "member") no longer have access to billing, webhooks, the audit log and the studio-login appearance.
+
 ### Security
 - **Super admin: the mail footer could be read and changed without signing in.** All super-admin marketing routes now check for a super admin before anything else runs. (#135)
 - **Custom domains: a studio could claim the instance's own hosts.** The base domain, any host under it (other studios' subdomains, `studio.`, …) and the `PUBLIC_URL` host are refused as a custom domain. Custom domains are stored in lower case. (#139)
