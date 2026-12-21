@@ -263,7 +263,7 @@ Your phone's public address should appear. If you only see a private address (`1
 
 - **Never commit `.env`** – it's in `.gitignore`, but check anyway
 - **Don't expose the Postgres port externally** – the default is already correct, only reachable internally
-- **Secure the MinIO console (port 9001)** – in the production compose it isn't reachable from outside by default, only via `docker exec`
+- **Storage console (port 9001)** – bound to `127.0.0.1` by default, so it isn't reachable from outside. To open it, use an SSH tunnel (`ssh -L 9001:127.0.0.1:9001 user@your-server`, then http://localhost:9001/rustfs/console/ for RustFS or http://localhost:9001 for MinIO). `MINIO_CONSOLE_BIND_IP` in `.env` changes the address; set it to a private network IP at most, because ports published by Docker bypass `ufw`. The S3 port 9000 stays public on purpose (browser uploads without an S3 subdomain)
 - **Encrypt backups** when stored on third-party storage (`gpg`, `restic`, `borg`)
 - **SSH key-only login** on the server, no password auth
 - **Enable unattended upgrades** for OS patches

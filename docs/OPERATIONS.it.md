@@ -558,9 +558,13 @@ WHERE f.kind = 'video' AND f.status = 'ready'
 
 ### UI console di MinIO
 
+La console è in ascolto solo su `127.0.0.1` del server (`MINIO_CONSOLE_PORT`, default 9001). Apri prima un tunnel:
+
+```bash
+ssh -L 9001:127.0.0.1:9001 user@tuo-server
 ```
-http://docker5.lan:32092
-```
+
+Poi apri http://localhost:9001/rustfs/console/ (RustFS) oppure http://localhost:9001 (MinIO).
 
 Accedi con `MINIO_ROOT_USER`/`MINIO_ROOT_PASSWORD` da `.env`.
 

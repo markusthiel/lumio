@@ -373,14 +373,20 @@ services:
       - LUMIO_COMPOSE_FILE=${COMPOSE_FILE:-}
       - MINIO_ROOT_USER=${S3_ACCESS_KEY}
       - MINIO_ROOT_PASSWORD=${S3_SECRET_KEY}
-      # CORS für Browser-Upload — siehe docs/DEVELOPMENT.md
-      # In Produktion auf konkrete Origins einschränken.
+      # CORS for browser uploads: browsers upload straight to the storage from
+      # every origin a studio is served from (PUBLIC_URL, studio subdomains,
+      # custom domains). Keep "*": access is protected by the signature of
+      # the presigned URLs, not by CORS. See docs/STORAGE.md.
       - MINIO_API_CORS_ALLOW_ORIGIN=*
     volumes:
       - minio_data:/data
     ports:
       - "${MINIO_API_PORT:-9000}:9000"       # S3 API
-      - "${MINIO_CONSOLE_PORT:-9001}:9001"   # Web-Konsole
+      # Web console: bound to 127.0.0.1 by default, so it is not reachable
+      # from outside (use an SSH tunnel). MINIO_CONSOLE_BIND_IP changes the
+      # address, e.g. to a private network IP. The S3 API port above stays
+      # public: without an S3 subdomain browsers upload to it directly.
+      - "${MINIO_CONSOLE_BIND_IP:-127.0.0.1}:${MINIO_CONSOLE_PORT:-9001}:9001"
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:9000/minio/health/live"]
       interval: 10s

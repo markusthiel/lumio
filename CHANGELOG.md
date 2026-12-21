@@ -44,6 +44,7 @@ Security release. A pull is enough, no migration and no `.env` change. Update th
 - **Uploader-chosen file names went unfiltered into ZIP archives and download headers.** Names are cleaned on upload and again when an archive is built; download headers are built per RFC 6266. (#158)
 - **Worker: ffmpeg opened uploaded videos without protocol and format limits.** Inputs are restricted to local files or the signed storage URL and a list of video containers. (#150)
 - **Worker: processing a PSD switched off Pillow's decompression-bomb guard for the whole process.** The guard stays on; PSDs are checked against a size limit before their pixels are loaded. (#152)
+- **The storage console (port 9001) is no longer published on all interfaces.** `docker-compose.yml` now binds it to `127.0.0.1`; the self-hosting guide already described it as not reachable from outside. The S3 port 9000 is unchanged. (#143)
 
 ### Changed
 - **Uploads that were started but never completed are removed after 7 days without activity** (database row, stored object and multipart parts), up to 1,000 per run of the periodic cleanup. The first run after the update also removes such leftovers from the past. (#146)
@@ -54,6 +55,9 @@ Security release. A pull is enough, no migration and no `.env` change. Update th
 - **Characters `<>:"|?*` in uploaded file names become `_`**, trailing dots and spaces are dropped, names are cut at 200 bytes. Existing files keep their names.
 - **Plug-ins (Lightroom, Capture One) have to be connected again** after a password reset or change.
 - Values written into gallery, studio or branding image fields outside Lumio (for example a CDN URL set via SQL) are no longer shown and have to be uploaded again in the studio. Installations that only used the studio are not affected.
+
+### ⚠️ Upgrade notes
+- **If you open the MinIO or RustFS console in a browser from another machine:** after the update it only answers on the server itself. Use an SSH tunnel (`ssh -L 9001:127.0.0.1:9001 user@your-server`, then http://localhost:9001/rustfs/console/ for RustFS or http://localhost:9001 for MinIO), or set `MINIO_CONSOLE_BIND_IP` in `.env` to the address it should listen on (for example a private network IP; `0.0.0.0` restores the old behaviour). Uploads, downloads and the S3 API are not affected.
 
 ### Added
 - `SECURITY.md`: security problems can now be reported privately through GitHub instead of public issues. (#127)

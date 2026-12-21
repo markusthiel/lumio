@@ -67,7 +67,7 @@ PORT_DESCS=(
   "Next.js frontend (debug only, bound to localhost)"
   "Fastify REST+WebSocket API (debug only, bound to localhost)"
   "MinIO — S3 API"
-  "MinIO — Web console"
+  "MinIO — Web console (bound to localhost)"
   "Postgres (fixed port in docker-compose.yml)"
   "Redis (fixed port in docker-compose.yml)"
   "acme-dns — DNS (--profile wildcard only)"

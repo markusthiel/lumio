@@ -29,7 +29,7 @@ Every port Lumio's `docker-compose.yml` can bind on the host:
 | `FRONTEND_PORT` | 3000 | tcp | Next.js frontend (debug only, bound to localhost) |
 | `API_PORT` | 3001 | tcp | Fastify REST+WebSocket API (debug only, bound to localhost) |
 | `MINIO_API_PORT` | 9000 | tcp | MinIO — S3 API |
-| `MINIO_CONSOLE_PORT` | 9001 | tcp | MinIO — Web console |
+| `MINIO_CONSOLE_PORT` | 9001 | tcp | MinIO — Web console (bound to localhost) |
 | *(none)* | 5432 | tcp | Postgres — fixed port in `docker-compose.yml` |
 | *(none)* | 6379 | tcp | Redis — fixed port in `docker-compose.yml` |
 | *(none)* | 53 | tcp+udp | acme-dns — DNS (`--profile wildcard` only) |
