@@ -29,6 +29,7 @@ import { verifyPassword, hashPassword } from "../services/auth.js";
 import { isTenantPubliclyVisible } from "../services/tenant.js";
 import { enqueue, Queues } from "../services/queue.js";
 import {
+  isTenantBranding,
   resolveGalleryBranding,
   resolveFaviconUrl,
 } from "../services/branding.js";
@@ -659,6 +660,12 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
         : null,
     };
 
+    // The branding (explicit or from the template) must be one of this
+    // studio's own profiles; the public gallery shows whatever it names.
+    if (!(await isTenantBranding(req.tenantId, eff.brandingId))) {
+      return reply.status(400).send({ error: "bad_branding" });
+    }
+
     // Downloads on with neither version would leave clients a button that
     // only ever answers 403.
     if (!resolveDownloadFlags(eff, {}).ok) {
@@ -1078,6 +1085,10 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
             .status(404)
             .send({ error: "folder_not_found", message: "Folder not found." });
         }
+      }
+
+      if (!(await isTenantBranding(req.tenantId, body.brandingId))) {
+        return reply.status(400).send({ error: "bad_branding" });
       }
 
       const turningOnWatermark =

@@ -45,6 +45,7 @@ Security release. A pull is enough, no migration and no `.env` change; only the 
 - **API tokens kept working for suspended or archived studios**, and a super admin impersonating a user could create a token for them. Tokens now follow the same studio status rules as sign-ins, and token creation is refused while impersonating. (#137)
 - **Comments: visitors could still read them after comments were switched off**, and a reply could be attached to a comment of another file or gallery. Both are refused now. (#123, #125)
 - **Upload links: file and size limits could be exceeded with parallel uploads.** The limits are now enforced when an upload completes; a file over the limit is rejected there. (#144)
+- **Galleries could use another studio's branding profile.** Creating or updating a gallery accepted any branding ID, so the public gallery could show another studio's name, colours, texts, custom CSS and logos. Only the studio's own branding profiles are accepted now, and a stored foreign branding is ignored when a gallery, landing page, customer portal or studio login is shown (the studio default applies instead).
 
 Thanks to NilsR0711 for finding and fixing all of these.
 
