@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [0.119.0] - 2026-12-21
+
+Security release. A pull is enough, no migration and no `.env` change. Update the main server **and** the worker nodes (video, PSD and ZIP processing changed). Please read "Changed" below: some uploads and stored values are now refused that were accepted before.
+
 ### Security
 - **Uploaded files could be served as a web page (stored XSS).** Download and preview links now take the file type from the file extension through an allow-list instead of the type the uploader declared; anything that is not an image, video or audio (SVG, PDF, RAW, PSD, HTML, unknown) is sent as a download. (#156)
 - **Checkout auto-login could sign in as the owner with any checkout session of the studio.** The automatic login after the Stripe checkout now only works once, within an hour, for a completed sign-up checkout and only for the user who signed up, never for accounts with two-factor authentication. Otherwise the customer simply signs in with the password chosen at sign-up. (#160)
