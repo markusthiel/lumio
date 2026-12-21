@@ -176,6 +176,8 @@ function WebhookDetail({
 }) {
   const confirm = useConfirm();
   const t = useT();
+  const errText = useErrorText();
+  const [error, setError] = useState<string | null>(null);
   const [deliveries, setDeliveries] = useState<WebhookDelivery[]>([]);
   const [testResult, setTestResult] = useState<{
     ok: boolean;
@@ -208,7 +210,14 @@ function WebhookDetail({
   }
 
   async function toggleActive() {
-    await api.updateWebhook(webhook.id, { active: !webhook.active });
+    setError(null);
+    try {
+      await api.updateWebhook(webhook.id, { active: !webhook.active });
+    } catch (e) {
+      // e.g. impersonation_not_allowed in a support session
+      setError(errText(e, t("common.error")));
+      return;
+    }
     await onChanged();
   }
 
@@ -250,6 +259,15 @@ function WebhookDetail({
           </Button>
         </div>
       </header>
+
+      {error && (
+        <div
+          role="alert"
+          className="px-5 py-2.5 text-ui-sm border-b border-line-subtle bg-semantic-danger/10 text-semantic-danger"
+        >
+          {error}
+        </div>
+      )}
 
       {testResult && (
         <div

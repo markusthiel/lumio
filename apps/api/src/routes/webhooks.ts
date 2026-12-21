@@ -14,6 +14,11 @@
  * es nicht mehr — der Studio-User soll es notieren oder beim Empfänger
  * abgleichen. Wer es verliert, muss den Webhook neu anlegen.
  *
+ * Impersonation: creating and changing a webhook answer 403
+ * impersonation_not_allowed in a super-admin impersonation session, since a
+ * webhook keeps sending studio data after that session ends. Reading, the
+ * test ping to the stored URL and deleting stay available.
+ *
  * Events sind eine Whitelist (siehe services/webhooks.ts); ungültige
  * Werte werden mit 400 abgelehnt, statt sie still zu schlucken.
  */
@@ -100,6 +105,7 @@ export async function registerWebhookRoutes(app: FastifyInstance) {
   // POST /webhooks
   // -------------------------------------------------------------------------
   app.post("/webhooks", async (req, reply) => {
+    req.requireNotImpersonated();
     const s = req.requireOwner();
     const body = createSchema.parse(req.body);
     const secret = generateSecret();
@@ -164,6 +170,7 @@ export async function registerWebhookRoutes(app: FastifyInstance) {
   app.patch<{ Params: { id: string } }>(
     "/webhooks/:id",
     async (req, reply) => {
+      req.requireNotImpersonated();
       const s = req.requireOwner();
       const existing = await ownedWebhook(req.tenantId, req.params.id);
       if (!existing) return reply.status(404).send({ error: "not_found" });

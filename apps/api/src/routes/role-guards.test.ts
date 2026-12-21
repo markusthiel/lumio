@@ -112,6 +112,10 @@ async function buildApp() {
   app.decorateRequest("requireAuth", function (this: FastifyRequest) {
     return { user: { id: "u1", role, tenantId: TENANT } } as never;
   });
+  // Not an impersonation session: behaves like requireAuth.
+  app.decorateRequest("requireNotImpersonated", function (this: FastifyRequest) {
+    return this.requireAuth();
+  });
   app.decorateRequest("requireOwner", function (this: FastifyRequest) {
     const s = this.requireAuth();
     if (s.user.role !== "owner" && s.user.role !== "admin") {

@@ -54,7 +54,8 @@ declare module "fastify" {
     requireOwner(): SessionContext;
     /** For actions that create or change something that outlives the
      *  one-hour impersonation session: login credentials, second factors,
-     *  recovery codes, API tokens, team membership and roles. */
+     *  recovery codes, API tokens, team membership and roles, webhooks and
+     *  exports. */
     requireNotImpersonated(): SessionContext;
   }
 }
