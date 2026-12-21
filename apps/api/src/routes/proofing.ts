@@ -470,8 +470,9 @@ export async function registerProofingRoutes(app: FastifyInstance) {
   // -------------------------------------------------------------------------
   // POST /g/:slug/finalize — Kunde schließt seine Auswahl ab
   // -------------------------------------------------------------------------
-  // Setzt finalizedAt auf dem Access-Record und triggert eine Mail ans
-  // Studio. Idempotent — erneuter Aufruf setzt das Datum wieder neu.
+  // Sets finalizedAt on the access record and mails the studio. A
+  // submitted selection is locked, so submitting it again is refused
+  // (409) instead of re-sending the mail and moving the date.
   app.post<{ Params: { slug: string } }>(
     "/g/:slug/finalize",
     async (req, reply) => {
@@ -487,9 +488,15 @@ export async function registerProofingRoutes(app: FastifyInstance) {
 
       const access = await prisma.galleryAccess.findFirst({
         where: { id: visitor.accessId, galleryId: visitor.galleryId },
-        select: { id: true, label: true, finalizedAt: true },
+        select: { id: true, label: true, canSelect: true, finalizedAt: true },
       });
       if (!access) return reply.status(404).send({ error: "not_found" });
+      if (!access.canSelect) {
+        return reply.status(403).send({ error: "not_allowed" });
+      }
+      if (access.finalizedAt) {
+        return reply.status(409).send({ error: "selection_finalized" });
+      }
 
       // Anzahl Picks/Likes prüfen — leerer Abschluss ist nicht sinnvoll
       const count = await prisma.selection.count({
@@ -504,10 +511,16 @@ export async function registerProofingRoutes(app: FastifyInstance) {
           .send({ error: "empty_selection", message: "Keine Auswahl getroffen." });
       }
 
-      await prisma.galleryAccess.update({
-        where: { id: access.id },
-        data: { finalizedAt: new Date() },
+      // Conditional on finalizedAt still being null: of two concurrent
+      // submits (double click, retry) only one wins and notifies.
+      const finalizedAt = new Date();
+      const { count: claimed } = await prisma.galleryAccess.updateMany({
+        where: { id: access.id, finalizedAt: null },
+        data: { finalizedAt },
       });
+      if (claimed === 0) {
+        return reply.status(409).send({ error: "selection_finalized" });
+      }
 
       // Mail ans Studio (fire-and-forget)
       void notifySelectionFinished({
@@ -553,7 +566,7 @@ export async function registerProofingRoutes(app: FastifyInstance) {
         });
       }
 
-      return { ok: true, count, finalizedAt: new Date() };
+      return { ok: true, count, finalizedAt };
     }
   );
 
