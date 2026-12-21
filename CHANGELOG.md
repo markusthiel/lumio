@@ -29,6 +29,9 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Changed
+- Development: the smoke test publishes the HTTPS port on 8443, because some CI runners already use port 443. No effect on installations. (#175, thanks to NilsR0711)
+
 ## [0.120.0] - 2026-12-21
 
 Security release. A pull is enough: one database migration runs automatically at start, no `.env` change. Update the main server **and** the worker nodes. Please read the heads-up below about the S3 keys.
