@@ -39,7 +39,7 @@ const SUB_GROUPS: SubGroup[] = [
     match: ["/studio/brandings", "/studio/templates", "/studio/tags", "/studio/appearance"],
     tabs: [
       { href: "/studio/brandings", label: "nav.branding" },
-      { href: "/studio/appearance", label: "subtabs.studioLogin" },
+      { href: "/studio/appearance", label: "subtabs.studioLogin", rolesAllowed: ["owner", "admin"] },
       { href: "/studio/templates", label: "nav.templates" },
       { href: "/studio/tags", label: "nav.tags" },
     ],
@@ -57,9 +57,9 @@ const SUB_GROUPS: SubGroup[] = [
     tabs: [
       { href: "/studio/settings", label: "subtabs.general" },
       { href: "/studio/team", label: "subtabs.team", rolesAllowed: ["owner", "admin"] },
-      { href: "/studio/webhooks", label: "subtabs.integrations" },
+      { href: "/studio/webhooks", label: "subtabs.integrations", rolesAllowed: ["owner", "admin"] },
       { href: "/studio/exports", label: "subtabs.dataExport" },
-      { href: "/studio/audit", label: "nav.audit" },
+      { href: "/studio/audit", label: "nav.audit", rolesAllowed: ["owner", "admin"] },
       { href: "/studio/avv", label: "subtabs.dpa", rolesAllowed: ["owner", "admin"], saasOnly: true },
     ],
   },
@@ -68,7 +68,7 @@ const SUB_GROUPS: SubGroup[] = [
     match: ["/studio/account", "/studio/billing"],
     tabs: [
       { href: "/studio/account", label: "subtabs.myAccount" },
-      { href: "/studio/billing", label: "nav.billing" },
+      { href: "/studio/billing", label: "nav.billing", rolesAllowed: ["owner", "admin"] },
     ],
   },
 ];

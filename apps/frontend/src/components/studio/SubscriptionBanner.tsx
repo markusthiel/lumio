@@ -30,6 +30,9 @@ export function SubscriptionBanner() {
   const [sub, setSub] = useState<BillingSubscriptionInfo | null>(null);
   const [busy, setBusy] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  // The checkout and portal routes need owner or admin. Members still see
+  // the notice, but without buttons that would only answer 403.
+  const [canManage, setCanManage] = useState(false);
 
   useEffect(() => {
     // Billing ist optional (Self-Host ohne Stripe). Wenn der Endpoint
@@ -37,6 +40,12 @@ export function SubscriptionBanner() {
     api
       .getBillingSubscription()
       .then(setSub)
+      .catch(() => undefined);
+    api
+      .me()
+      .then((r) =>
+        setCanManage(r.user.role === "owner" || r.user.role === "admin")
+      )
       .catch(() => undefined);
   }, []);
 
@@ -88,13 +97,15 @@ export function SubscriptionBanner() {
             <strong className="font-medium">{t("subBanner.readonlyTitle")}</strong>{" "}
             {t("subBanner.readonlyBody", { n: daysToSuspension })}
           </div>
-          <button
-            onClick={goToCheckout}
-            disabled={busy}
-            className="text-ui-sm px-3 h-8 rounded bg-semantic-danger text-surface-canvas font-medium hover:opacity-90 disabled:opacity-50 transition-opacity"
-          >
-            {t("subBanner.subscribe")}
-          </button>
+          {canManage && (
+            <button
+              onClick={goToCheckout}
+              disabled={busy}
+              className="text-ui-sm px-3 h-8 rounded bg-semantic-danger text-surface-canvas font-medium hover:opacity-90 disabled:opacity-50 transition-opacity"
+            >
+              {t("subBanner.subscribe")}
+            </button>
+          )}
         </div>
       </div>
     );
@@ -109,13 +120,15 @@ export function SubscriptionBanner() {
             <strong className="font-medium">{t("subBanner.pastDueTitle")}</strong>{" "}
             {t("subBanner.pastDueBody")}
           </div>
-          <button
-            onClick={goToPortal}
-            disabled={busy}
-            className="text-ui-sm px-3 h-8 rounded bg-semantic-warning text-surface-canvas font-medium hover:opacity-90 disabled:opacity-50 transition-opacity"
-          >
-            {t("subBanner.manageCard")}
-          </button>
+          {canManage && (
+            <button
+              onClick={goToPortal}
+              disabled={busy}
+              className="text-ui-sm px-3 h-8 rounded bg-semantic-warning text-surface-canvas font-medium hover:opacity-90 disabled:opacity-50 transition-opacity"
+            >
+              {t("subBanner.manageCard")}
+            </button>
+          )}
         </div>
       </div>
     );
@@ -168,7 +181,7 @@ export function SubscriptionBanner() {
             )}
           </div>
           <div className="flex items-center gap-2">
-            {!hasCard && (
+            {!hasCard && canManage && (
               <button
                 onClick={goToCheckout}
                 disabled={busy}
