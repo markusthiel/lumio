@@ -38,6 +38,11 @@ export async function registerTokenRoutes(app: FastifyInstance) {
 
   app.post("/auth/tokens", async (req, reply) => {
     const s = req.requireAuth();
+    // An impersonating super admin must not mint a token for the user:
+    // it would outlive the time-limited impersonation session.
+    if (s.isImpersonated) {
+      return reply.status(403).send({ error: "impersonation_not_allowed" });
+    }
     const body = createSchema.parse(req.body);
     const { plaintext, record } = await createApiToken({
       userId: s.user.id,
