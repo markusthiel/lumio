@@ -30,6 +30,7 @@ vi.mock("../db.js", () => ({
 const billing = vi.hoisted(() => ({ enabled: false }));
 const checkFeatureAvailable = vi.hoisted(() => vi.fn());
 
+const urls = vi.hoisted(() => ({ publicUrl: "https://app.photo-host.de" }));
 vi.mock("../config.js", async (importOriginal) => {
   const orig = await importOriginal<typeof import("../config.js")>();
   return {
@@ -39,7 +40,9 @@ vi.mock("../config.js", async (importOriginal) => {
         return billing.enabled;
       },
       LUMIO_DOMAIN_BASE: "lumio.example",
-      PUBLIC_URL: "https://app.photo-host.de",
+      get PUBLIC_URL() {
+        return urls.publicUrl;
+      },
     },
   };
 });
@@ -82,6 +85,7 @@ function uniqueViolation(target: string[]) {
 }
 
 beforeEach(() => {
+  urls.publicUrl = "https://app.photo-host.de";
   billing.enabled = false;
   storedDomain = null;
   checkFeatureAvailable.mockReset().mockResolvedValue({
@@ -167,7 +171,7 @@ describe("PATCH /settings customDomain", () => {
     // given by a super admin, as documented
     "mueller.lumio.example",
     // stored before validation existed
-    "Fotos_Alt.Studio-Mueller.de",
+    "fotos_alt.studio-mueller.de",
     "studio.lumio.example",
   ])("an unchanged legacy value %s does not block saving other fields", async (legacy) => {
     storedDomain = legacy;
@@ -182,12 +186,23 @@ describe("PATCH /settings customDomain", () => {
     expect(tenantFindFirst).not.toHaveBeenCalled();
   });
 
-  it("treats a case-only difference to the stored value as unchanged", async () => {
+  it("rewrites a mixed-case legacy value lowercased without checking it again", async () => {
+    // Stored before 0.118.4; the resolver matches the lowercased host
+    // exactly, so only the lowercased row resolves.
+    storedDomain = "Mueller.Lumio.Example";
+    billing.enabled = true;
+    const res = await patch({ customDomain: "mueller.lumio.example" });
+    expect(res.statusCode).toBe(200);
+    expect(tenantUpdate.mock.calls[0][0].data.customDomain).toBe("mueller.lumio.example");
+    expect(checkFeatureAvailable).not.toHaveBeenCalled();
+  });
+
+  it("keeps a mixed-case legacy value when another tenant holds the lowercase form", async () => {
     storedDomain = "Fotos.Studio-Mueller.de";
-    const res = await patch({ customDomain: "fotos.studio-mueller.de" });
+    tenantFindFirst.mockResolvedValue({ id: "t-other" });
+    const res = await patch({ customDomain: "fotos.studio-mueller.de", watermarkText: "x" });
     expect(res.statusCode).toBe(200);
     expect(tenantUpdate.mock.calls[0][0].data).not.toHaveProperty("customDomain");
-    expect(tenantFindFirst).not.toHaveBeenCalled();
   });
 
   it("checks the plan feature only when the value changes", async () => {
@@ -219,5 +234,15 @@ describe("PATCH /settings slug vs. custom domains", () => {
     const res = await patch({ slug: "fotostudio" });
     expect(res.statusCode).toBe(200);
     expect(tenantUpdate.mock.calls[0][0].data.slug).toBe("fotostudio");
+  });
+});
+
+describe("PATCH /settings slug whose subdomain is the PUBLIC_URL host", () => {
+  it("is refused with 409 slug_taken", async () => {
+    urls.publicUrl = "https://portal.lumio.example";
+    const res = await patch({ slug: "portal" });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe("slug_taken");
+    expect(tenantUpdate).not.toHaveBeenCalled();
   });
 });

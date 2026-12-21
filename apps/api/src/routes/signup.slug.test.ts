@@ -17,13 +17,16 @@ const prisma = vi.hoisted(() => ({
 }));
 
 vi.mock("../db.js", () => ({ prisma }));
+const urls = vi.hoisted(() => ({ publicUrl: "https://app.photo-host.de" }));
 vi.mock("../config.js", async (importOriginal) => {
   const orig = await importOriginal<typeof import("../config.js")>();
   return {
     config: {
       ...orig.config,
       LUMIO_DOMAIN_BASE: "lumio.example",
-      PUBLIC_URL: "https://app.photo-host.de",
+      get PUBLIC_URL() {
+        return urls.publicUrl;
+      },
     },
   };
 });
@@ -50,6 +53,7 @@ let slugs: string[];
 class ReachedTransaction extends Error {}
 
 beforeEach(() => {
+  urls.publicUrl = "https://app.photo-host.de";
   vi.clearAllMocks();
   customDomains = ["Mueller.lumio.example"];
   slugs = ["studio-mueller"];
@@ -117,5 +121,32 @@ describe("POST /signup/check-slug", () => {
   it("reports a free slug as available", async () => {
     const res = await post("/signup/check-slug", { slug: "fotostudio" });
     expect(res.json()).toEqual({ available: true });
+  });
+});
+
+describe("slugs whose subdomain is the PUBLIC_URL host", () => {
+  beforeEach(() => {
+    // The central host lies under the base: portal.<base>.
+    urls.publicUrl = "https://portal.lumio.example";
+  });
+
+  it("refuses such a chosen slug", async () => {
+    const res = await post("/signup", { ...signup, slug: "portal" });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe("slug_taken");
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("skips it when deriving a slug", async () => {
+    customDomains = [];
+    await post("/signup", { ...signup, studioName: "Portal" });
+    expect(prisma.$transaction).toHaveBeenCalledOnce();
+    const looked = prisma.tenant.findUnique.mock.calls.map((c) => c[0].where.slug);
+    expect(looked).toEqual(["portal", "portal-2"]);
+  });
+
+  it("check-slug reports it as taken", async () => {
+    const res = await post("/signup/check-slug", { slug: "portal" });
+    expect(res.json()).toMatchObject({ available: false, reason: "taken" });
   });
 });

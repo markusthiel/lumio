@@ -42,7 +42,8 @@ import { config } from "../config.js";
 import { PLATFORM_SUBDOMAINS } from "../lib/reserved-host.js";
 import {
   customDomainChange,
-  slugHostHeldByCustomDomain,
+  findCustomDomainOwner,
+  slugHostTaken,
   tenantUniqueConflict,
   validateNewCustomDomain,
 } from "../lib/custom-domain.js";
@@ -217,8 +218,8 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       select: { id: true },
     });
     // Also taken: a slug whose <slug>.<base> is another tenant's custom
-    // domain (the new tenant would take that host).
-    if (slugExists || (await slugHostHeldByCustomDomain(body.slug))) {
+    // domain or a platform host (see slugHostTaken).
+    if (slugExists || (await slugHostTaken(body.slug))) {
       return reply.status(409).send({ error: "slug_taken" });
     }
     // A super admin may give a host under the base (mueller.<base>), but
@@ -382,7 +383,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         slug: body.slug,
         name: body.name,
         status: "active",
-        customDomain: body.customDomain ?? null,
+        customDomain,
       },
       owner: {
         id: inviteToken.userId,
@@ -578,15 +579,21 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
           where: { slug: body.slug, id: { not: existing.id } },
           select: { id: true },
         });
-        if (taken || (await slugHostHeldByCustomDomain(body.slug, existing.id))) {
+        if (taken || (await slugHostTaken(body.slug, existing.id))) {
           return reply.status(409).send({ error: "slug_taken" });
         }
       }
 
       // Custom domain: only a real change (ignoring case) is checked and
       // written, so a legacy value never blocks saving the other fields.
-      const domainChange = customDomainChange(body.customDomain, existing.customDomain);
-      if (domainChange.changed && domainChange.value) {
+      let domainChange = customDomainChange(body.customDomain, existing.customDomain);
+      if (domainChange.changed && domainChange.normalizeOnly) {
+        // Same host, legacy spelling: store it normalised unless another
+        // tenant holds that form (then keep the row as it is).
+        if (await findCustomDomainOwner(domainChange.value!, existing.id)) {
+          domainChange = { changed: false };
+        }
+      } else if (domainChange.changed && domainChange.value) {
         const refused = await validateNewCustomDomain(domainChange.value, {
           tenantId: existing.id,
           superAdmin: true,

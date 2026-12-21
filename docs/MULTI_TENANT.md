@@ -29,10 +29,10 @@ As soon as you create the second tenant, step 5 drops out — you have to use 2,
 **Custom domains never take over a host that already has a meaning.** A custom domain may lie under `LUMIO_DOMAIN_BASE` (see "If you don't have a custom domain yet" below), but:
 
 - `<slug>.<base>` always belongs to the tenant with that slug. A custom domain `mueller.lumio-cloud.de` only works while no tenant has the slug `mueller`, and no tenant can get that slug while another tenant uses it as custom domain (signup, super admin and studio settings answer "already taken").
-- The base domain itself, the `PUBLIC_URL` host and the platform subdomains `www`, `studio`, `api`, `admin` and `app` can never be a custom domain.
+- The base domain itself, the `PUBLIC_URL` host and the platform subdomains `www`, `studio`, `api`, `admin` and `app` can never be a custom domain, and no tenant can get a slug whose `<slug>.<base>` is one of them (e.g. slug `portal` with `PUBLIC_URL=https://portal.lumio-cloud.de`).
 - Studios can only enter domains outside `LUMIO_DOMAIN_BASE` themselves; a domain under it is set by the super admin.
 
-Older installations may still hold such a value. The API ignores it (the slug owner keeps its host, links use the tenant's own subdomain) and logs a warning at startup listing the tenant IDs; clear or change those domains in the super admin.
+Older installations may still hold such a value. The API ignores it (the slug owner keeps its host, links use the tenant's own subdomain, or `PUBLIC_URL` in single mode) and in multi mode logs a warning at startup listing the tenant IDs. Clear or change those domains in the super admin: a listed row becomes active again if the colliding studio is later deleted or renamed.
 
 **Gallery links.** Gallery slugs are unique per studio, not per installation, so two studios can both use the same readable slug. A gallery link (`/g/<slug>`) is resolved against the studio that tenant resolution returns. For an anonymous visitor, which is what a studio's clients are, that comes from the host (steps 3 and 4), so a gallery opens on its own studio's domain. If no studio can be resolved — for example a multi-tenant installation without per-studio subdomains or custom domains — the slug is looked up across all studios and the gallery opens only if exactly one has it; if several do, the link returns 404. Slugs are random today, so this only comes up once studios can pick their own slug and two of them pick the same one. A single-studio installation always looks slugs up across the whole installation.
 

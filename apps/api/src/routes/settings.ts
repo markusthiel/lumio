@@ -36,7 +36,8 @@ import {
 import { MAIL_LOCALES } from "../services/mail-i18n.js";
 import {
   customDomainChange,
-  slugHostHeldByCustomDomain,
+  findCustomDomainOwner,
+  slugHostTaken,
   tenantUniqueConflict,
   validateNewCustomDomain,
 } from "../lib/custom-domain.js";
@@ -270,7 +271,13 @@ export async function registerSettingsRoutes(app: FastifyInstance) {
         select: { customDomain: true },
       });
       const change = customDomainChange(body.customDomain, current?.customDomain);
-      if (change.changed) {
+      if (change.changed && change.normalizeOnly) {
+        // Same host, legacy spelling: store it normalised unless another
+        // tenant holds that form (then keep the row as it is).
+        if (!(await findCustomDomainOwner(change.value!, req.tenantId))) {
+          domainUpdate = { customDomain: change.value };
+        }
+      } else if (change.changed) {
         if (change.value) {
           if (config.BILLING_ENABLED && req.tenantId) {
             const check = await checkFeatureAvailable(req.tenantId, "customDomain");
@@ -341,9 +348,9 @@ export async function registerSettingsRoutes(app: FastifyInstance) {
           where: { slug: newSlug, NOT: { id: req.tenantId } },
           select: { id: true },
         })) ||
-        // <slug>.<base> held as another tenant's custom domain: taking the
-        // slug would take that host.
-        (await slugHostHeldByCustomDomain(newSlug, req.tenantId));
+        // <slug>.<base> is another tenant's custom domain or a platform
+        // host (see slugHostTaken).
+        (await slugHostTaken(newSlug, req.tenantId));
       if (taken) {
         return reply.status(409).send({
           error: "slug_taken",

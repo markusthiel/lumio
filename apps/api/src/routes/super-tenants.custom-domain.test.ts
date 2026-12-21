@@ -50,18 +50,21 @@ const prisma = vi.hoisted(() => ({
 }));
 
 vi.mock("../db.js", () => ({ prisma }));
+const urls = vi.hoisted(() => ({ publicUrl: "https://app.photo-host.de" }));
 vi.mock("../config.js", async (importOriginal) => {
   const orig = await importOriginal<typeof import("../config.js")>();
   return {
     config: {
       ...orig.config,
       LUMIO_DOMAIN_BASE: "lumio.example",
-      PUBLIC_URL: "https://app.photo-host.de",
+      get PUBLIC_URL() {
+        return urls.publicUrl;
+      },
     },
   };
 });
 vi.mock("../services/audit.js", () => ({ logEvent: vi.fn() }));
-vi.mock("../services/mail.js", () => ({}));
+vi.mock("../services/mail.js", () => ({ sendMail: vi.fn(), tmplOwnerSetup: () => ({}) }));
 vi.mock("../services/storage.js", () => ({}));
 vi.mock("../services/stripe-service.js", () => ({}));
 vi.mock("../services/queue.js", () => ({ Queues: {} }));
@@ -111,6 +114,7 @@ function uniqueViolation(target: string[]) {
 }
 
 beforeEach(() => {
+  urls.publicUrl = "https://app.photo-host.de";
   vi.clearAllMocks();
   db.rows = [
     { id: "t1", slug: "studio-mueller", customDomain: null, status: "active" },
@@ -163,6 +167,23 @@ describe("POST /super/tenants customDomain", () => {
     // Validation passed; the mocked transaction stops the request.
     expect(prisma.$transaction).toHaveBeenCalledOnce();
     expect(res.statusCode).toBe(500);
+  });
+
+  it("returns the stored, normalised value", async () => {
+    prisma.$transaction.mockResolvedValue({
+      tenantId: "t-new",
+      tenantName: "Studio Müller",
+      userId: "u-new",
+      userEmail: "max@example.com",
+      userName: "Max",
+      tokenPlain: "token",
+    });
+    const res = await call("POST", "/super/tenants", {
+      ...createBody,
+      customDomain: " Mueller.Lumio.Example. ",
+    });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().tenant.customDomain).toBe("mueller.lumio.example");
   });
 
   it("refuses a value that is not a host name", async () => {
@@ -241,7 +262,7 @@ describe("PATCH /super/tenants/:id customDomain", () => {
     expect(prisma.tenant.update).not.toHaveBeenCalled();
   });
 
-  it.each(["studio.lumio.example", "Alt_Domain.Kunde.de", "victim.lumio.example"])(
+  it.each(["studio.lumio.example", "alt_domain.kunde.de", "victim.lumio.example"])(
     "an unchanged legacy value %s does not block saving the name",
     async (legacy) => {
       db.rows[0].customDomain = legacy;
@@ -259,7 +280,16 @@ describe("PATCH /super/tenants/:id customDomain", () => {
     },
   );
 
-  it("a case-only change of a legacy value is no change", async () => {
+  it("rewrites a mixed-case legacy value lowercased", async () => {
+    const res = await call("PATCH", "/super/tenants/t-legacy", {
+      name: "Legacy",
+      customDomain: "Galerie.Kunde.DE",
+    });
+    expect(res.statusCode).toBe(200);
+    expect(prisma.tenant.update.mock.calls[0][0].data.customDomain).toBe("galerie.kunde.de");
+  });
+
+  it("a case-only change of a legacy value is not written while another row holds the lowercase form", async () => {
     // Two legacy rows differing only in case: saving t-legacy lowercased
     // must not hit the unique index (500) nor be refused.
     db.rows.push({ id: "t-dup", slug: "dup", customDomain: "galerie.kunde.de", status: "active" });
@@ -321,5 +351,24 @@ describe("super-admin slugs vs. custom domains", () => {
     const res = await call("PATCH", "/super/tenants/t-victim", { slug: "frei" });
     expect(res.statusCode).toBe(409);
     expect(res.json().error).toBe("slug_taken");
+  });
+});
+
+describe("super-admin slugs whose subdomain is the PUBLIC_URL host", () => {
+  beforeEach(() => {
+    urls.publicUrl = "https://portal.lumio.example";
+  });
+
+  it("refuses to create such a tenant", async () => {
+    const res = await call("POST", "/super/tenants", { ...createBody, slug: "portal" });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe("slug_taken");
+  });
+
+  it("refuses to rename a tenant to such a slug", async () => {
+    const res = await call("PATCH", "/super/tenants/t1", { slug: "portal" });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe("slug_taken");
+    expect(prisma.tenant.update).not.toHaveBeenCalled();
   });
 });

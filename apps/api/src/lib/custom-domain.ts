@@ -55,17 +55,25 @@ const INVALID_DOMAIN_ERROR: CustomDomainError = {
  * What a request does to the stored custom domain. `undefined` input means
  * the field was not sent; null or an empty string clears it. A value equal
  * to the stored one (ignoring case, whitespace and a trailing dot) is no
- * change.
+ * change. If only the stored spelling differs (a mixed-case row from before
+ * values were lowercased), `normalizeOnly` asks to store the normalised form
+ * without checking it again: the resolver matches the lowercased host
+ * exactly, so the mixed-case row would never resolve. Callers skip that
+ * rewrite while another tenant holds the normalised form (see
+ * findCustomDomainOwner), so it never blocks a save.
  */
 export function customDomainChange(
   input: string | null | undefined,
   current: string | null | undefined,
-): { changed: false } | { changed: true; value: string | null } {
+):
+  | { changed: false }
+  | { changed: true; value: string | null; normalizeOnly: boolean } {
   if (input === undefined) return { changed: false };
   const value = input === null ? null : normalizeHost(input) || null;
   const stored = current ? normalizeHost(current) || null : null;
-  if (value === stored) return { changed: false };
-  return { changed: true, value };
+  if (value !== stored) return { changed: true, value, normalizeOnly: false };
+  if (value !== null && current !== value) return { changed: true, value, normalizeOnly: true };
+  return { changed: false };
 }
 
 /**
@@ -130,20 +138,27 @@ export async function customDomainBlock(
 }
 
 /**
- * True if <slug>.<base> is another tenant's custom domain (any case). Every
- * path that creates a tenant or changes its slug refuses such a slug: the
- * resolver gives <slug>.<base> to the slug owner, so the new slug would
- * silently take that host from the other tenant (for example the
- * documented mueller.<base> of tenant "studio-mueller"). False without a
- * base domain.
+ * True if <slug>.<base> already means something else, so no tenant may get
+ * that slug. Every path that creates a tenant or changes its slug refuses
+ * such a slug with slug_taken:
+ *  - another tenant's custom domain (any case): the resolver gives
+ *    <slug>.<base> to the slug owner, so the new slug would silently take
+ *    that host (for example the documented mueller.<base> of tenant
+ *    "studio-mueller");
+ *  - a platform host, e.g. PUBLIC_URL=https://portal.<base> and slug
+ *    "portal": the tenant would be unreachable under its subdomain and its
+ *    links would point at the central host.
+ * False without a base domain.
  */
-export async function slugHostHeldByCustomDomain(
+export async function slugHostTaken(
   slug: string,
   excludeTenantId?: string,
 ): Promise<boolean> {
   const base = config.LUMIO_DOMAIN_BASE ? normalizeHost(config.LUMIO_DOMAIN_BASE) : "";
   if (!base) return false;
-  return (await findCustomDomainOwner(`${slug}.${base}`, excludeTenantId)) !== null;
+  const host = `${slug}.${base}`;
+  if (isPlatformHost(host, { baseDomain: base, publicUrl: config.PUBLIC_URL })) return true;
+  return (await findCustomDomainOwner(host, excludeTenantId)) !== null;
 }
 
 /** Id of another tenant that holds `domain` (any case), or null. */

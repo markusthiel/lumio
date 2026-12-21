@@ -61,9 +61,26 @@ describe("tls-ask and custom domains", () => {
     expect(tenantFindFirst).not.toHaveBeenCalled();
   });
 
-  it("refuses <slug>.<base> of an existing tenant even if a row stores it", async () => {
+  it("refuses <slug>.<base> of an existing tenant when another tenant's row stores it", async () => {
+    // Rows: only t-attacker holds victim.<base>.
+    tenantFindFirst.mockImplementation(async ({ where }) =>
+      where.id === undefined || where.id === "t-attacker" ? { id: "t-attacker" } : null,
+    );
     expect(await ask("victim.lumio.example")).toBe(404);
-    expect(tenantFindFirst).not.toHaveBeenCalled();
+  });
+
+  it("approves <slug>.<base> stored by the slug owner itself as its custom domain", async () => {
+    // Resolver and tenantPublicOrigin accept this; without a certificate the
+    // host would lose HTTPS at the next renewal.
+    tenantFindFirst.mockImplementation(async ({ where }) =>
+      where.id === undefined || where.id === "t-victim" ? { id: "t-victim" } : null,
+    );
+    expect(await ask("victim.lumio.example")).toBe(200);
+  });
+
+  it("refuses a plain <slug>.<base> without any custom-domain row, as before", async () => {
+    tenantFindFirst.mockResolvedValue(null);
+    expect(await ask("victim.lumio.example")).toBe(404);
   });
 
   it("approves a documented custom domain under the base", async () => {

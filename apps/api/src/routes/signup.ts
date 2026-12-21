@@ -43,7 +43,7 @@ import {
   suggestSlug,
   validateSlugFormat,
 } from "../services/slugs.js";
-import { slugHostHeldByCustomDomain } from "../lib/custom-domain.js";
+import { slugHostTaken } from "../lib/custom-domain.js";
 
 const signupSchema = z.object({
   email: z.string().email().toLowerCase().max(200),
@@ -92,11 +92,11 @@ async function generateUniqueSlug(input: string): Promise<string> {
       select: { id: true },
     });
     // Also skip a slug whose <slug>.<base> is another tenant's custom
-    // domain: taking it would move that host to the new tenant.
+    // domain or a platform host (see slugHostTaken).
     if (
       !existing &&
       !RESERVED_SLUGS.has(slug) &&
-      !(await slugHostHeldByCustomDomain(slug))
+      !(await slugHostTaken(slug))
     ) {
       return slug;
     }
@@ -274,7 +274,7 @@ export async function registerSignupRoutes(app: FastifyInstance) {
         (await prisma.tenant.findUnique({
           where: { slug: body.slug },
           select: { id: true },
-        })) || (await slugHostHeldByCustomDomain(body.slug));
+        })) || (await slugHostTaken(body.slug));
       if (taken) {
         return reply.status(409).send({
           error: "slug_taken",
@@ -548,7 +548,7 @@ export async function registerSignupRoutes(app: FastifyInstance) {
         (await prisma.tenant.findUnique({
           where: { slug },
           select: { id: true },
-        })) || (await slugHostHeldByCustomDomain(slug));
+        })) || (await slugHostTaken(slug));
       if (taken) {
         return {
           available: false,

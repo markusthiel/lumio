@@ -36,6 +36,7 @@ const rows = [
 beforeEach(() => {
   vi.clearAllMocks();
   cfg.LUMIO_DOMAIN_BASE = "lumio.example";
+  cfg.DEPLOYMENT_MODE = "multi";
   prisma.tenant.count.mockResolvedValue(rows.length);
   prisma.tenant.findMany.mockImplementation(async ({ where }) => {
     if (where?.slug?.in) {
@@ -67,5 +68,20 @@ describe("bootstrap: colliding custom domains", () => {
     );
     await bootstrap();
     expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  it("does not warn in single mode, where every host reaches the one tenant", async () => {
+    cfg.DEPLOYMENT_MODE = "single";
+    prisma.tenant.count.mockResolvedValue(1);
+    prisma.tenant.findMany.mockImplementation(async ({ where }) =>
+      where?.slug?.in ? [] : [{ id: "t1", slug: "default", customDomain: "app.photo-host.de" }],
+    );
+    await bootstrap();
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  it("never aborts startup when the check fails", async () => {
+    prisma.tenant.findMany.mockRejectedValue(new Error("db hiccup"));
+    await expect(bootstrap()).resolves.toBeUndefined();
   });
 });

@@ -47,14 +47,19 @@ noch keine Custom-Domain hast" unten), aber:
   Studio-Einstellungen melden „bereits vergeben").
 - Die Basis-Domain selbst, der Host von `PUBLIC_URL` und die
   Plattform-Subdomains `www`, `studio`, `api`, `admin` und `app` können
-  nie Custom-Domain sein.
+  nie Custom-Domain sein, und kein Tenant bekommt einen Slug, dessen
+  `<slug>.<base>` einer davon ist (z.B. Slug `portal` bei
+  `PUBLIC_URL=https://portal.lumio-cloud.de`).
 - Studios können selbst nur Domains außerhalb von `LUMIO_DOMAIN_BASE`
   eintragen; eine Domain darunter setzt der Super-Admin.
 
 Ältere Installationen können noch einen solchen Wert enthalten. Die API
 ignoriert ihn (der Slug-Inhaber behält seinen Host, Links nutzen die
-eigene Subdomain des Tenants) und schreibt beim Start eine Warnung mit
-den Tenant-IDs ins Log; diese Domains im Super-Admin leeren oder ändern.
+eigene Subdomain des Tenants, im Single-Mode `PUBLIC_URL`) und schreibt
+im Multi-Mode beim Start eine Warnung mit den Tenant-IDs ins Log. Diese
+Domains im Super-Admin leeren oder ändern: Ein gelisteter Eintrag wird
+wieder aktiv, wenn das kollidierende Studio später gelöscht oder
+umbenannt wird.
 
 **Galerie-Links.** Galerie-Slugs sind pro Studio eindeutig, nicht pro
 Installation — zwei Studios können also denselben lesbaren Slug nutzen. Ein

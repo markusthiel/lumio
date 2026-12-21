@@ -41,18 +41,20 @@ export async function registerTlsAskRoute(app: FastifyInstance) {
       if (!domain) return reply.status(400).send();
 
       // Same rule as the tenant resolver (customDomainBlock): a platform
-      // host or the <slug>.<base> of an existing tenant is never served
-      // through a custom domain, so no certificate for it here even if a
-      // row stores it.
+      // host is never served through a custom domain, and <slug>.<base> of
+      // an existing tenant only for that tenant itself (its own subdomain
+      // stored as its custom domain). No certificate for another tenant's
+      // row holding such a host.
       const block = await customDomainBlock(domain);
-      if (block) {
-        req.log.info({ domain, reason: block.kind }, "tls-ask: not a custom domain, no certificate");
+      if (block?.kind === "platform") {
+        req.log.info({ domain }, "tls-ask: platform host, no certificate");
         return reply.status(404).send();
       }
 
       const tenant = await prisma.tenant.findFirst({
         where: {
           customDomain: { equals: domain, mode: "insensitive" },
+          ...(block?.kind === "slug" ? { id: block.owner.id } : {}),
           // Gleiche Status wie die Tenant-Auflösung (plugins/auth.ts):
           // nur Studios, die auch tatsächlich ausgeliefert werden.
           status: { in: ["active", "pending_deletion"] },

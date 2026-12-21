@@ -59,9 +59,24 @@ async function ensureTenant(): Promise<void> {
  * the custom domain (lib/custom-domain customDomainBlock): platform hosts
  * and another tenant's <slug>.<base>. Such rows predate the write checks;
  * the slug owner keeps its host, the holder's custom domain is inert. One
- * warning with tenant id and domain only, so the operator can clean up.
+ * warning with tenant id and domain only, so the operator can clean up:
+ * such a row becomes active again if the colliding tenant is deleted or
+ * renamed.
  */
 async function warnCollidingCustomDomains(): Promise<void> {
+  // Single mode: every unresolved host falls back to the one tenant, so
+  // such a row still reaches it (and there is no other tenant to collide
+  // with).
+  if (config.DEPLOYMENT_MODE === "single") return;
+  // Only a hint for the operator: it must never abort startup.
+  try {
+    await logCollidingCustomDomains();
+  } catch (err) {
+    logger.warn({ err }, "bootstrap: could not check custom domains");
+  }
+}
+
+async function logCollidingCustomDomains(): Promise<void> {
   const rows = await prisma.tenant.findMany({
     where: { customDomain: { not: null } },
     select: { id: true, slug: true, customDomain: true },
