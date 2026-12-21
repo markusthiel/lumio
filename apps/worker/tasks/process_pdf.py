@@ -7,8 +7,8 @@ Original-PDF bleibt unangetastet in S3 und steht weiter als Download.
 
 Pipeline:
   1. PDF aus S3 laden, SHA-256 vom Original berechnen.
-  2. Mit ``pdftoppm`` (poppler-utils) jede Seite als PNG bei ~200 DPI
-     rastern (gedeckelt auf MAX_PAGES gegen Missbrauch).
+  2. Mit ``pdftoppm`` (poppler-utils) jede Seite als PNG rastern, lange
+     Kante = PDF_RENDER_MAX_EDGE (gedeckelt auf MAX_PAGES gegen Missbrauch).
   3. Jede Seiten-PNG durch die normale libvips-Rendition-Pipeline
      schicken → thumb/preview/web, gespeichert mit page-Index.
   4. files.pageCount setzen, Status ready.
@@ -43,11 +43,6 @@ from storage import download_to_file, rendition_key, upload_file
 
 log = structlog.get_logger(__name__)
 
-# Auflösung des Zwischen-PNGs. 200 DPI ergibt bei A4 ~1654x2339 px; die
-# Rendition-Specs skalieren danach auf max. 2560 px Langkante (kein
-# Upscaling). Höhere DPI brächte für eine Web-Vorschau nichts.
-RENDER_DPI = 200
-
 # Obergrenze gegen Riesen-PDFs (Storage + CPU). Wer mehr braucht, kann
 # das anheben — 100 Seiten decken Alben/Magazine locker ab.
 MAX_PAGES = 100
@@ -59,6 +54,13 @@ PDF_RENDITION_SPECS: list[tuple[str, int, int, str]] = [
     ("preview", 1600, 82, "webp"),
     ("web", 2560, 85, "webp"),
 ]
+
+# Long edge of the intermediate PNG per page, in pixels. Rasterising at a
+# fixed DPI let a tiny PDF with a huge MediaBox (200 x 200 in, or more via
+# UserUnit) make pdftoppm allocate a multi-gigapixel bitmap. Scaling every
+# page to the largest rendition instead bounds memory and CPU per page; the
+# renditions never need more pixels than this.
+PDF_RENDER_MAX_EDGE = max(spec[1] for spec in PDF_RENDITION_SPECS)
 
 
 @app.task(
@@ -95,7 +97,7 @@ def _render_pages_to_png(src_path: str, out_dir: str) -> list[str]:
     subprocess.run(
         [
             "pdftoppm", "-png",
-            "-r", str(RENDER_DPI),
+            "-scale-to", str(PDF_RENDER_MAX_EDGE),
             "-l", str(MAX_PAGES),
             src_path, prefix,
         ],
