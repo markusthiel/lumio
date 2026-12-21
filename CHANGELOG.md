@@ -29,6 +29,9 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Changed
+- Development: the Forgejo image build no longer has an SSH deploy job. It was never configured and is not used; deploys stay manual (`git pull` + `docker compose up -d --build`). No effect on self-hosted installations. (#113, thanks to NilsR0711)
+
 ## [0.118.2] - 2026-12-21
 
 A pull is enough: frontend and API only, no migration. Update the main server; worker nodes are not affected.
