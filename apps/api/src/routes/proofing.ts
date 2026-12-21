@@ -320,6 +320,17 @@ export async function registerProofingRoutes(app: FastifyInstance) {
         return reply.status(401).send({ error: "unlock_required" });
       }
 
+      // Comments switched off: deliver nothing, not even studio comments.
+      // The studio may keep annotating internally in that state (see the
+      // studio POST below), so this is what keeps those notes private.
+      const gallery = await prisma.gallery.findUnique({
+        where: { id: visitor.galleryId },
+        select: { commentsEnabled: true },
+      });
+      if (!gallery?.commentsEnabled) {
+        return { comments: [] };
+      }
+
       // Welche Kommentare darf der Visitor sehen?
       //   - Studio-Kommentare immer
       //   - Eigene Kommentare immer
