@@ -85,7 +85,7 @@ export async function sendCustomerLoginLink(opts: {
     where: { id: opts.customer.tenantId },
     select: { slug: true, customDomain: true, name: true, displayName: true },
   });
-  const url = `${tenantPublicOrigin(tenant)}/c/auth#${token}`;
+  const url = `${await tenantPublicOrigin(tenant)}/c/auth#${token}`;
   const studioName = tenant.displayName ?? tenant.name;
   const tpl = tmplCustomerLogin({
     kind: opts.kind,

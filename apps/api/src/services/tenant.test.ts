@@ -13,6 +13,19 @@ const cfg = vi.hoisted(() => ({
 
 vi.mock("../config.js", () => ({ config: cfg }));
 
+// Tenants by slug, for the "<label>.<base> belongs to the slug owner" rule.
+const slugOwners = vi.hoisted(() => new Map<string, string>());
+vi.mock("../db.js", () => ({
+  prisma: {
+    tenant: {
+      findUnique: async ({ where }: { where: { slug: string } }) => {
+        const id = slugOwners.get(where.slug);
+        return id ? { id, slug: where.slug, status: "active" } : null;
+      },
+    },
+  },
+}));
+
 const origin = async (tenant: { slug: string; customDomain: string | null }) =>
   (await import("./tenant.js")).tenantPublicOrigin(tenant);
 
@@ -22,6 +35,7 @@ describe("tenantPublicOrigin", () => {
     cfg.PUBLIC_URL = "https://app.example.test";
     cfg.DEPLOYMENT_MODE = "multi";
     cfg.LUMIO_DOMAIN_BASE = undefined;
+    slugOwners.clear();
   });
 
   it("uses the custom domain when the tenant has one", async () => {
@@ -96,5 +110,23 @@ describe("tenantPublicOrigin", () => {
     expect(
       await origin({ slug: "default", customDomain: "app.example.test" })
     ).toBe("https://app.example.test");
+  });
+
+  it("never links to another tenant's <slug>.<base> stored as custom domain", async () => {
+    // Legacy collision: the resolver gives victim.<base> to tenant "victim",
+    // so links (which carry tokens) must stay on this tenant's own host.
+    cfg.LUMIO_DOMAIN_BASE = "lumio.example";
+    slugOwners.set("victim", "t-victim");
+    expect(
+      await origin({ slug: "attacker", customDomain: "Victim.lumio.example" })
+    ).toBe("https://attacker.lumio.example");
+  });
+
+  it("uses its own <slug>.<base> stored as custom domain", async () => {
+    cfg.LUMIO_DOMAIN_BASE = "lumio.example";
+    slugOwners.set("mueller", "t-mueller");
+    expect(
+      await origin({ slug: "mueller", customDomain: "mueller.lumio.example" })
+    ).toBe("https://mueller.lumio.example");
   });
 });

@@ -30,12 +30,8 @@ import { isTenantOperational } from "../services/tenant.js";
 import { getDefaultTenantId } from "../bootstrap.js";
 import { validateSession, type SessionContext } from "../services/auth.js";
 import { validateApiToken } from "../services/apiToken.js";
-import {
-  isPlatformHost,
-  normalizeHost,
-  PLATFORM_SUBDOMAINS,
-  subdomainLabel,
-} from "../lib/reserved-host.js";
+import { normalizeHost } from "../lib/reserved-host.js";
+import { customDomainBlock } from "../lib/custom-domain.js";
 
 export const SESSION_COOKIE = "lumio_session";
 
@@ -163,7 +159,8 @@ async function resolveTenant(req: FastifyRequest): Promise<string> {
   //
   // A custom domain may lie under the base domain (a super admin can give
   // mueller.<base> to tenant "studio-mueller"), but it must never win over
-  // a host that already means something else:
+  // a host that already means something else (customDomainBlock, the same
+  // rule /internal/tls-ask and tenantPublicOrigin use):
   //  - <label>.<base> belongs to the tenant whose slug is <label>, if one
   //    exists (whatever its status); a custom-domain row for that host only
   //    applies when no tenant has that slug.
@@ -172,32 +169,20 @@ async function resolveTenant(req: FastifyRequest): Promise<string> {
   //    the fallback below.
   // Otherwise another tenant's row could take over those hosts.
   const host = normalizeHost((req.headers.host ?? "").split(":")[0]);
-  const base = process.env.LUMIO_DOMAIN_BASE
-    ? normalizeHost(process.env.LUMIO_DOMAIN_BASE)
-    : "";
-
-  const label = subdomainLabel(host, base);
-  const slugOwner =
-    label && !PLATFORM_SUBDOMAINS.includes(label)
-      ? await prisma.tenant.findUnique({
-          where: { slug: label },
-          select: { id: true, status: true },
-        })
-      : null;
-  if (slugOwner) {
-    if (isTenantOperational(slugOwner.status)) return slugOwner.id;
-  } else if (
-    host &&
-    !isPlatformHost(host, { baseDomain: base, publicUrl: config.PUBLIC_URL })
-  ) {
-    const byDomain = await prisma.tenant.findFirst({
-      where: {
-        customDomain: host,
-        status: { in: ["active", "pending_deletion"] },
-      },
-      select: { id: true },
-    });
-    if (byDomain) return byDomain.id;
+  if (host) {
+    const block = await customDomainBlock(host);
+    if (block?.kind === "slug") {
+      if (isTenantOperational(block.owner.status)) return block.owner.id;
+    } else if (!block) {
+      const byDomain = await prisma.tenant.findFirst({
+        where: {
+          customDomain: host,
+          status: { in: ["active", "pending_deletion"] },
+        },
+        select: { id: true },
+      });
+      if (byDomain) return byDomain.id;
+    }
   }
 
   // (5) Single-Mode-Fallback

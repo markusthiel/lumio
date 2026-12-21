@@ -79,25 +79,54 @@ export async function validateNewCustomDomain(
 ): Promise<CustomDomainError | null> {
   if (domain.length > 253 || !HOST_RE.test(domain)) return INVALID_DOMAIN_ERROR;
 
-  const hosts = { baseDomain: config.LUMIO_DOMAIN_BASE, publicUrl: config.PUBLIC_URL };
-  if (isPlatformHost(domain, hosts)) return DOMAIN_RESERVED_ERROR;
-  if (!opts.superAdmin && isReservedInstanceHost(domain, hosts)) {
+  const block = await customDomainBlock(domain);
+  if (block?.kind === "platform") return DOMAIN_RESERVED_ERROR;
+  if (
+    !opts.superAdmin &&
+    isReservedInstanceHost(domain, {
+      baseDomain: config.LUMIO_DOMAIN_BASE,
+      publicUrl: config.PUBLIC_URL,
+    })
+  ) {
     return DOMAIN_RESERVED_ERROR;
   }
-
   // <slug>.<base> of another tenant: the resolver gives that host to the
-  // slug owner, so the value could never work and would only confuse.
-  const label = subdomainLabel(domain, config.LUMIO_DOMAIN_BASE);
-  if (label) {
-    const slugOwner = await prisma.tenant.findUnique({
-      where: { slug: label },
-      select: { id: true },
-    });
-    if (slugOwner && slugOwner.id !== opts.tenantId) return DOMAIN_TAKEN_ERROR;
+  // slug owner, so the value could never work.
+  if (block?.kind === "slug" && block.owner.id !== opts.tenantId) {
+    return DOMAIN_TAKEN_ERROR;
   }
 
   if (await findCustomDomainOwner(domain, opts.tenantId)) return DOMAIN_TAKEN_ERROR;
   return null;
+}
+
+/**
+ * Why `host` can never be served through a tenant's custom domain, or null
+ * if it can. One rule for the tenant resolver, /internal/tls-ask and
+ * tenantPublicOrigin, so routing, certificates and links cannot drift:
+ *  - "platform": the base domain, the PUBLIC_URL host or a platform
+ *    subdomain (studio./api./...);
+ *  - "slug": <label>.<base> while a tenant with slug <label> exists (any
+ *    status); that host belongs to the slug owner.
+ */
+export async function customDomainBlock(
+  host: string,
+): Promise<
+  | { kind: "platform" }
+  | { kind: "slug"; owner: { id: string; slug: string; status: string } }
+  | null
+> {
+  const base = config.LUMIO_DOMAIN_BASE;
+  if (isPlatformHost(host, { baseDomain: base, publicUrl: config.PUBLIC_URL })) {
+    return { kind: "platform" };
+  }
+  const label = subdomainLabel(host, base);
+  if (!label) return null;
+  const owner = await prisma.tenant.findUnique({
+    where: { slug: label },
+    select: { id: true, slug: true, status: true },
+  });
+  return owner ? { kind: "slug", owner } : null;
 }
 
 /** Id of another tenant that holds `domain` (any case), or null. */

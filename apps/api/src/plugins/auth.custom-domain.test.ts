@@ -27,7 +27,15 @@ vi.mock("../db.js", () => ({
 }));
 vi.mock("../config.js", async (importOriginal) => {
   const orig = await importOriginal<typeof import("../config.js")>();
-  return { config: { ...orig.config, PUBLIC_URL: "https://app.photo-host.de" } };
+  return {
+    config: {
+      ...orig.config,
+      PUBLIC_URL: "https://app.photo-host.de",
+      get LUMIO_DOMAIN_BASE() {
+        return process.env.LUMIO_DOMAIN_BASE;
+      },
+    },
+  };
 });
 vi.mock("../services/apiToken.js", () => ({ validateApiToken: vi.fn() }));
 vi.mock("../services/auth.js", () => ({ validateSession: vi.fn() }));
