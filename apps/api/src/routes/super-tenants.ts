@@ -53,6 +53,7 @@ import {
 import { renderAdminMessageHtml } from "../services/broadcast.js";
 import { cancelSubscriptionImmediately, extendTrial, deleteStripeCustomer } from "../services/stripe-service.js";
 import { enqueue, Queues } from "../services/queue.js";
+import { enqueueTenantStorageCleanup } from "../services/storage-cleanup.js";
 import { createExport, createRecoveryExport } from "../services/export-service.js";
 import { presignGet } from "../services/storage.js";
 import { cancelDeletion } from "../services/tenant-deletion.js";
@@ -981,35 +982,51 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
   // -------------------------------------------------------------------------
   // DELETE /super/tenants/:id — Hard-Delete
   // -------------------------------------------------------------------------
-  // Vollständige Entfernung des Tenants aus der DB plus Anstoss des
-  // S3-Cleanups. Voraussetzungen:
+  // Removes the tenant from the DB completely and triggers the S3
+  // cleanup. Preconditions:
   //
-  //   1. Tenant muss bereits status='archived' sein (über /archive).
-  //   2. archivedAt + 30 Tage <= now() (DSGVO-typische Karenz, gibt
-  //      dem Tenant Zeit für Datenexport).
-  //   3. Body enthaelt confirmSlug, der exakt dem Tenant.slug entspricht
-  //      — Schutz gegen versehentliches Klicken im UI.
+  //   1. The tenant must already have status='archived' (via /archive).
+  //   2. archivedAt + 30 days <= now() (GDPR-style grace period that gives
+  //      the tenant time for a data export).
+  //   3. The body contains confirmSlug matching Tenant.slug exactly —
+  //      protection against accidental clicks in the UI.
   //
-  // Was passiert:
-  //   - Prisma cascade entfernt alle abhaengigen Rows (User, Gallery,
-  //     File, Rendition, ..., BillingSubscription — siehe Schema).
-  //   - Worker-Cleanup-Job raeumt den S3-Prefix t/<tenantId>/.
-  //   - Audit-Log bleibt erhalten (gehört nicht zum Tenant, sondern
-  //     wird tenantId='<id>' gespeichert auch nach Tenant-Delete).
-  //   - Stripe-Customer bleibt in Stripe stehen (Audit-Trail). Wir
-  //     nullen die stripeCustomerId nicht — die ist eh weg mit dem
-  //     Tenant-Row.
+  // What happens:
+  //   - The Prisma cascade removes all dependent rows (User, Gallery,
+  //     File, Rendition, ..., BillingSubscription — see the schema).
+  //   - The worker cleanup job removes the S3 prefix t/<tenantId>/,
+  //     including old object versions, once the tenant row is gone.
+  //   - The audit log stays (it does not belong to the tenant and keeps
+  //     tenantId='<id>' after the delete).
+  //   - The Stripe customer stays in Stripe (audit trail).
   //
-  // Was bewusst NICHT passiert:
-  //   - Kein automatischer Datenexport. Tenant kann das während der
-  //     30-Tage-Karenz selbst anfordern (separates Feature).
-  //   - Kein Stripe-Cancel hier nochmal — das ist beim Archive schon
-  //     passiert. Wenn Stripe-Cancel beim Archive nicht durchging und
-  //     der Super-Admin das nicht im Dashboard nachgeholt hat, läuft
-  //     die Subscription weiter — das ist DB-unabhängig.
-  //   - Keine Mail-Notification an den Tenant. Wenn der gemailed werden
-  //     soll ('Ihre Daten wurden endgültig gelöscht'), passiert das
-  //     manuell vom Super-Admin außerhalb des Systems.
+  // What deliberately does NOT happen:
+  //   - No automatic data export; the tenant can request one during the
+  //     30-day grace period (separate feature).
+  //   - No Stripe cancel here; that happened on archive. If it failed
+  //     then and the super admin did not fix it in the dashboard, the
+  //     subscription keeps running — independent of the DB.
+  //   - No mail to the tenant. If one is wanted ('your data was deleted
+  //     for good'), the super admin sends it outside the system.
+  /** Queue removal of t/<tenantId>/; on failure answer 503 and return false. */
+  async function queueTenantStorageCleanupOr503(
+    tenantId: string,
+    reply: import("fastify").FastifyReply
+  ): Promise<boolean> {
+    try {
+      await enqueueTenantStorageCleanup(tenantId);
+      return true;
+    } catch (err) {
+      app.log.error({ err, tenantId }, "cleanup_tenant enqueue failed, tenant not deleted");
+      await reply.status(503).send({
+        error: "storage_cleanup_unavailable",
+        message:
+          "Storage cleanup could not be scheduled. Nothing was deleted; please try again.",
+      });
+      return false;
+    }
+  }
+
   const deleteTenantBody = z.object({
     confirmSlug: z.string(),
   });
@@ -1024,7 +1041,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       });
       if (!t) return reply.status(404).send({ error: "not_found" });
 
-      // 1. Muss archiviert sein
+      // 1. Must be archived
       if (t.status !== "archived") {
         return reply.status(409).send({
           error: "not_archived",
@@ -1033,13 +1050,13 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         });
       }
 
-      // 2. Karenzfrist 30 Tage seit archivedAt
+      // 2. Grace period of 30 days since archivedAt
       const KARENZ_DAYS = 30;
       const KARENZ_MS = KARENZ_DAYS * 24 * 60 * 60 * 1000;
       if (!t.archivedAt) {
-        // Tenant ist archiviert, hat aber kein archivedAt (alter Tenant
-        // vor Migration). Karenz kann nicht berechnet werden — Super-
-        // Admin muss erst nochmal archiven, damit archivedAt gesetzt wird.
+        // Archived without archivedAt (old tenant from before the
+        // migration). The grace period cannot be computed; the super admin
+        // has to archive again so archivedAt gets set.
         return reply.status(409).send({
           error: "no_archive_timestamp",
           message:
@@ -1057,7 +1074,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         });
       }
 
-      // 3. Slug-Confirm
+      // 3. Slug confirmation
       if (body.confirmSlug !== t.slug) {
         return reply.status(400).send({
           error: "slug_mismatch",
@@ -1066,9 +1083,14 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         });
       }
 
-      // Audit BEVOR wir löschen — sonst ist tenantId in den Logs zwar
-      // noch da (Audit-Logs cascaden nicht), aber die Reihenfolge ist
-      // einfacher zu lesen wenn der Delete-Event vor dem Cascade kommt.
+      // Storage prefix t/<tenantId>/ first: the job needs only the id, so
+      // it does not depend on rows the cascade removes. If it cannot be
+      // queued, nothing is deleted and the request fails (retry later) —
+      // never report a deleted tenant whose files stay in the bucket.
+      if (!(await queueTenantStorageCleanupOr503(t.id, reply))) return;
+
+      // Audit BEFORE the delete: audit logs do not cascade, but the log
+      // reads more easily when the delete event precedes the cascade.
       await logEvent({
         tenantId: t.id,
         actorType: "super_admin",
@@ -1085,22 +1107,18 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         ipAddress: req.ip,
       });
 
-      // DB-Cascade-Delete. Räumt User, Gallery, File, Rendition,
-      // BillingSubscription etc. weg. Stripe-Customer in Stripe bleibt.
+      // DB cascade delete: removes User, Gallery, File, Rendition,
+      // BillingSubscription etc. The Stripe customer stays in Stripe.
       await prisma.tenant.delete({ where: { id: t.id } });
 
-      // Worker enqueued — räumt S3-Prefix t/<tenantId>/. Bei großen
-      // Tenants kann das mehrere Minuten laufen, läuft asynchron im
-      // Cleanup-Stream. Wenn enqueue selbst failt, loggen wir das —
-      // der Tenant ist DB-seitig schon weg, das soll die HTTP-Antwort
-      // nicht failen lassen.
-      await enqueue(Queues.CLEANUP, {
-        type: "cleanup_tenant",
-        tenantId: t.id,
-      }).catch((err) => {
+      // Once more after the cascade (best effort) for objects that
+      // in-flight jobs wrote after the first cleanup ran. For large
+      // tenants this can take minutes; it runs asynchronously in the
+      // cleanup stream.
+      await enqueueTenantStorageCleanup(t.id).catch((err) => {
         app.log.warn(
           { err, tenantId: t.id },
-          "cleanup_tenant enqueue failed"
+          "post-cascade cleanup_tenant enqueue failed"
         );
       });
 
@@ -1109,13 +1127,13 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
   );
 
   // -------------------------------------------------------------------------
-  // POST /super/tenants/:id/purge — Sofort-Löschen für Test-/Trial-Tenants
+  // POST /super/tenants/:id/purge — immediate deletion of test/trial tenants
   // -------------------------------------------------------------------------
-  // Umgeht Archivierung + Karenz UND löscht den Stripe-Customer mit. Gedacht
-  // fürs Aufräumen von Test-/Trial-Tenants. Schutzschranke: NICHT erlaubt,
-  // wenn der Tenant aktuell zahlend ist (Subscription active/past_due) —
-  // dafür ist der reguläre Pfad Archive → 30 Tage Karenz → Hard-Delete da,
-  // der die Stripe-Daten für die Buchhaltung behält. Slug-Bestätigung Pflicht.
+  // Skips archive and grace period AND deletes the Stripe customer too.
+  // Meant for cleaning up test/trial tenants. Guard: NOT allowed while the
+  // tenant is paying (subscription active/past_due) — the regular path
+  // archive → 30-day grace period → hard delete is for that, and it keeps
+  // the Stripe data for accounting. Slug confirmation is required.
   app.post<{ Params: { id: string } }>(
     "/super/tenants/:id/purge",
     async (req, reply) => {
@@ -1134,7 +1152,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       });
       if (!t) return reply.status(404).send({ error: "not_found" });
 
-      // Schutzschranke: laufende/zahlende Subscription nicht sofort purgen.
+      // Guard: never purge a running/paying subscription right away.
       const subStatus = t.subscription?.status ?? null;
       if (subStatus === "active" || subStatus === "past_due") {
         return reply.status(409).send({
@@ -1145,7 +1163,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         });
       }
 
-      // Slug-Bestätigung
+      // Slug confirmation
       if (body.confirmSlug !== t.slug) {
         return reply.status(400).send({
           error: "slug_mismatch",
@@ -1154,7 +1172,11 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         });
       }
 
-      // Audit VOR dem Cascade.
+      // Storage prefix first, before Stripe and the cascade: if it cannot
+      // be queued, nothing is touched and the request fails.
+      if (!(await queueTenantStorageCleanupOr503(t.id, reply))) return;
+
+      // Audit BEFORE the cascade.
       await logEvent({
         tenantId: t.id,
         actorType: "super_admin",
@@ -1166,7 +1188,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         ipAddress: req.ip,
       });
 
-      // Stripe aufräumen (best-effort): Subscription kündigen + Customer löschen.
+      // Stripe cleanup (best effort): cancel the subscription, delete the customer.
       let subCancel = { canceled: false, reason: "skipped" };
       let custDelete = { deleted: false, reason: "skipped" };
       try {
@@ -1180,15 +1202,12 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         app.log.warn({ err, tenantId: t.id }, "purge: stripe customer delete failed");
       }
 
-      // DB-Cascade-Delete (User, Gallery, File, BillingSubscription, …).
+      // DB cascade delete (User, Gallery, File, BillingSubscription, …).
       await prisma.tenant.delete({ where: { id: t.id } });
 
-      // S3-Prefix t/<tenantId>/ asynchron wegräumen.
-      await enqueue(Queues.CLEANUP, {
-        type: "cleanup_tenant",
-        tenantId: t.id,
-      }).catch((err) => {
-        app.log.warn({ err, tenantId: t.id }, "cleanup_tenant enqueue failed");
+      // Once more after the cascade (best effort), see DELETE above.
+      await enqueueTenantStorageCleanup(t.id).catch((err) => {
+        app.log.warn({ err, tenantId: t.id }, "post-cascade cleanup_tenant enqueue failed");
       });
 
       return {

@@ -1,50 +1,63 @@
 /**
  * Lumio API — Self-Service Tenant Deletion
  *
- * DSGVO Art. 17: Owner kann sein Studio selbst loeschen.
+ * GDPR Art. 17: an owner can delete their studio themselves.
  *
- * Drei Phasen:
+ * Three phases:
  *
- * 1) requestDeletion(): Sofortige Massnahmen
- *    - status='pending_deletion' setzen + Timestamps + scheduledFor=now+60d
- *    - Stripe-Subscription sofort cancellen (keine weitere Abrechnung)
- *    - Audit-Log + Mail an Owner
- *    - Alle oeffentlichen Inhalte gehen SOFORT offline: Galerien,
- *      Freigabe-Links, Upload-Links, Proofing, Print-Shop. Gate ist
- *      isTenantPubliclyVisible() (nur status='active'). Aufbewahren
- *      fuer das Undo-Fenster und Weiter-Veroeffentlichen sind zwei
- *      verschiedene Dinge — nach einem Art.-17-Antrag ist nur das
- *      Erste vertretbar.
- *    - Studio-Login bleibt moeglich (damit der Owner die Loeschung
- *      zuruecknehmen kann), ist aber read-only (read-only-Plugin)
+ * 1) requestDeletion(): immediate measures
+ *    - set status='pending_deletion' + timestamps + scheduledFor=now+60d
+ *    - cancel the Stripe subscription right away (no further billing)
+ *    - audit log + mail to the owners
+ *    - all public content goes offline IMMEDIATELY: galleries, share
+ *      links, upload links, proofing, print shop. The gate is
+ *      isTenantPubliclyVisible() (status='active' only). Keeping data for
+ *      the undo window and continuing to publish it are two different
+ *      things; after an Art. 17 request only the former is justifiable.
+ *    - studio login stays possible (so the owner can cancel the
+ *      deletion), but read-only (read-only plugin)
  *
- * 2) cancelDeletion(): User ueberlegt es sich anders waehrend Karenzphase
- *    - status='active', Timestamps clearen
- *    - Stripe-Subscription muss ggf. NEU gestartet werden (manuell durch
- *      User via Billing-Portal); wir versuchen NICHT, die alte zu
- *      reaktivieren — das wird in Stripe schnell unsauber
- *    - Audit-Log + Mail an Owner
+ * 2) cancelDeletion(): the user changes their mind during the grace period
+ *    - status='active', timestamps cleared
+ *    - the Stripe subscription may have to be started AGAIN (manually by
+ *      the user via the billing portal); reactivating the old one is NOT
+ *      attempted, that quickly gets messy in Stripe
+ *    - audit log + mail to the owners
  *
- * 3) executeHardDeletion(): vom Sweeper getriggert, wenn scheduledFor<=now
- *    - Alle Files aus S3 loeschen (best-effort, batch)
- *    - DB: Tenant.delete() loescht via Prisma-Cascade alle abhaengigen
- *      Records (User, Gallery, File, Branding, Subscription, ...)
- *    - Stripe-Customer NICHT loeschen (Audit-Trail), nur loggen
- *    - Final-Bestaetigungs-Mail an die Owner-Adresse, BEVOR der User
- *      geloescht wird — sonst koennen wir die Adresse nicht mehr lesen
- *    - Audit-Log auf Super-Admin-Ebene
+ * 3) executeHardDeletion(): triggered by the sweeper once scheduledFor<=now
+ *    - Removal of the whole storage prefix t/<tenantId>/ is queued for
+ *      the worker (cleanup_tenant) BEFORE the DB cascade. Without it ZIP
+ *      caches, exports, HLS segments and gallery/brand/appearance/page
+ *      assets — full copies of originals among them — would survive.
+ *      The worker deletes nothing while the tenant row exists. Every
+ *      File/Rendition key and the watermark live under that prefix, so
+ *      no object is deleted here directly.
+ *    - DB: Tenant.delete() removes all dependent records via the Prisma
+ *      cascade (User, Gallery, File, Branding, Subscription, ...)
+ *    - the Stripe customer is NOT deleted (audit trail), only logged
+ *    - final confirmation mail to the owner addresses (read before the
+ *      cascade, sent right after it) and an audit event at super-admin
+ *      level
  *
- * Idempotenz:
- * Alle drei Funktionen sind idempotent. requestDeletion auf einen
- * bereits pending_deletion-Tenant ist no-op (returnt aktuellen Status).
- * cancelDeletion auf einen active-Tenant ist no-op. executeHardDeletion
- * pruef vor dem Loeschen ob der Tenant noch existiert.
+ * Idempotency: all three functions are idempotent. requestDeletion on a
+ * tenant that is already pending_deletion is a no-op (returns the current
+ * state), cancelDeletion on an active tenant is a no-op, and
+ * executeHardDeletion checks that the tenant still exists before deleting.
+ *
+ * Failure: if the storage cleanup cannot be queued (or the enqueue times
+ * out), executeHardDeletion and purgeArchivedTenant throw before anything
+ * is deleted or mailed. The tenant stays due, so the next sweeper tick
+ * retries (the same way any other failed run is retried). The worker task
+ * is idempotent, so queueing it on every attempt is safe.
  */
 import { prisma } from "../db.js";
 import { logger } from "../logger.js";
 import { logEvent } from "./audit.js";
 import { cancelSubscriptionImmediately } from "./stripe-service.js";
-import { deleteObject } from "./storage.js";
+import {
+  enqueueTenantStorageCleanup,
+  tenantStoragePrefix,
+} from "./storage-cleanup.js";
 import { sendMail } from "./mail.js";
 import {
   tmplDeletionRequested,
@@ -54,14 +67,14 @@ import {
 import { config } from "../config.js";
 import { normalizeLocale } from "./mail-i18n.js";
 
-/** Karenzphase zwischen Anfrage und Hard-Delete in Tagen.
- *  Vorgegeben durch die DSGVO-Marketing-Page-FAQ — wenn das hier
- *  geaendert wird, dort auch nachziehen. */
+/** Grace period between request and hard delete, in days.
+ *  Given by the GDPR FAQ on the marketing page: if it changes here, update
+ *  it there too. */
 export const SELF_DELETION_GRACE_DAYS = 60;
 
 /**
- * Loeschung anfordern. Sofortige Effekte: status-Wechsel, Stripe-
- * Cancel, Mail. Die Daten bleiben aber bis scheduledFor erhalten.
+ * Request the deletion. Immediate effects: status change, Stripe cancel,
+ * mail. The data itself is kept until scheduledFor.
  */
 export async function requestDeletion(opts: {
   tenantId: string;
@@ -84,7 +97,7 @@ export async function requestDeletion(opts: {
     throw new Error(`tenant ${opts.tenantId} not found`);
   }
 
-  // Idempotenz: schon pending → einfach aktuellen Stand zurueck.
+  // Idempotent: already pending → just return the current state.
   if (tenant.status === "pending_deletion" && tenant.selfDeletionScheduledFor) {
     return {
       status: "already_pending",
@@ -108,13 +121,13 @@ export async function requestDeletion(opts: {
     },
   });
 
-  // Stripe-Subscription sofort cancellen — der User soll nicht
-  // ueber Karenzphase weiter belastet werden.
+  // Cancel the Stripe subscription right away: the user must not be
+  // charged during the grace period.
   const stripeResult = await cancelSubscriptionImmediately(opts.tenantId).catch(
     (err) => {
-      // Defensiv: wenn Stripe-Cancel scheitert, soll das den
-      // Deletion-Request NICHT killen. User-Wunsch ist wichtiger
-      // als Billing-Cleanup; Super-Admin kann manuell nachziehen.
+      // Defensive: a failed Stripe cancel must NOT kill the deletion
+      // request. The user's wish matters more than billing cleanup; a
+      // super admin can follow up manually.
       logger.warn(
         { err, tenantId: opts.tenantId },
         "stripe cancel failed during self-deletion request"
@@ -137,7 +150,7 @@ export async function requestDeletion(opts: {
     ipAddress: opts.ipAddress,
   });
 
-  // Bestaetigungs-Mail an alle Owner des Tenants (kann mehrere geben).
+  // Confirmation mail to every owner of the tenant (there can be several).
   void notifyAllOwners(opts.tenantId, "requested", {
     studioName: tenant.name,
     scheduledFor,
@@ -147,17 +160,17 @@ export async function requestDeletion(opts: {
 }
 
 /**
- * Loeschung zuruecknehmen (Reaktivierung). Setzt alle self-deletion-
- * Felder zurueck und Status auf active. Stripe-Subscription wird
- * NICHT automatisch reaktiviert — der User muss sich neu Plan + Karte
- * im Studio-Billing aussuchen.
+ * Cancel the deletion (reactivation). Resets all self-deletion fields and
+ * sets the status to active. The Stripe subscription is NOT reactivated
+ * automatically: the user has to pick a plan and card again in the studio
+ * billing.
  */
 export async function cancelDeletion(opts: {
   tenantId: string;
   cancelledById: string;
-  /** "user" = Owner hat selbst zurueck genommen (Standardfall).
-   *  "super_admin" = Cloud-Admin/Support hat manuell zurueckgenommen
-   *  weil der Owner sich z.B. nicht einloggen konnte. */
+  /** "user" = the owner cancelled it themselves (default).
+   *  "super_admin" = cloud admin/support cancelled it manually, e.g.
+   *  because the owner could not sign in. */
   actorType?: "user" | "super_admin";
   ipAddress?: string;
 }): Promise<{ status: "reactivated" | "not_pending" }> {
@@ -206,26 +219,23 @@ export async function cancelDeletion(opts: {
 }
 
 /**
- * Hard-Delete-Phase. NICHT direkt von Routen aufrufen — nur vom
- * Sweeper, wenn scheduledFor erreicht ist.
+ * Hard-delete phase. Do NOT call from routes directly, only from the
+ * sweeper once scheduledFor is reached.
  *
- * Reihenfolge ist wichtig:
- *   1. Alle Files im S3 sammeln (vor DB-Delete sonst keine Keys mehr)
- *   2. Mail an Owner schicken (mit gemerkte E-Mail-Adressen, bevor
- *      die User-Records weg sind)
- *   3. S3-Delete (best-effort, fail-tolerant)
- *   4. DB-Delete (Cascade durch Prisma-Schema)
- *   5. Audit-Log mit "tenant.self_deletion_executed"
+ * The order matters (see deleteTenantCompletely):
+ *   1. read the mail recipients (before the DB delete)
+ *   2. queue the storage prefix cleanup — throws on failure, nothing deleted
+ *   3. DB delete (cascade through the Prisma schema)
+ *   4. queue the prefix cleanup again (best effort, for late writes)
+ *   5. audit event "tenant.self_deletion_executed", mail to the owners
  *
- * S3-Delete-Failures stoppen den DB-Delete NICHT — sonst haetten wir
- * dangling Files im Storage UND einen Tenant der nicht weg geht. Wir
- * loggen aber pro-Key fehler damit Super-Admin manuell aufraeumen kann.
+ * No object is deleted here: the worker removes t/<tenantId>/, which
+ * holds every File/Rendition key and the watermark, once the tenant row
+ * is gone. If the cascade fails the tenant lives on with all its files.
  */
 export async function executeHardDeletion(tenantId: string): Promise<{
   status: "deleted" | "skipped";
   reason?: string;
-  filesDeleted: number;
-  filesFailed: number;
 }> {
   const tenant = await prisma.tenant.findUnique({
     where: { id: tenantId },
@@ -243,14 +253,12 @@ export async function executeHardDeletion(tenantId: string): Promise<{
   });
 
   if (!tenant) {
-    return { status: "skipped", reason: "not_found", filesDeleted: 0, filesFailed: 0 };
+    return { status: "skipped", reason: "not_found" };
   }
   if (tenant.status !== "pending_deletion") {
     return {
       status: "skipped",
       reason: `unexpected_status:${tenant.status}`,
-      filesDeleted: 0,
-      filesFailed: 0,
     };
   }
   if (
@@ -260,8 +268,6 @@ export async function executeHardDeletion(tenantId: string): Promise<{
     return {
       status: "skipped",
       reason: "not_yet_scheduled",
-      filesDeleted: 0,
-      filesFailed: 0,
     };
   }
 
@@ -270,101 +276,105 @@ export async function executeHardDeletion(tenantId: string): Promise<{
     "hard-delete: starting self-deletion execution"
   );
 
-  // 1. Mail-Empfaenger sammeln (BEVOR User-Records weg sind)
-  // Sprache mitnehmen, nicht nur die Adresse: die User-Records sind gleich
-  // weg, ein spaeterer Lookup waere ins Leere gelaufen.
+  await deleteTenantCompletely({
+    tenant,
+    logTag: "hard-delete",
+    auditAction: "tenant.self_deletion_executed",
+  });
+
+  logger.info(
+    { tenantId },
+    "hard-delete: self-deletion completed"
+  );
+
+  return { status: "deleted" };
+}
+
+/**
+ * Shared deletion core of executeHardDeletion and purgeArchivedTenant.
+ *
+ * Throws (before deleting or mailing anything) when the storage prefix
+ * cleanup cannot be queued; the caller's sweeper retries on its next tick.
+ * Throws without having deleted any object when the cascade fails.
+ */
+async function deleteTenantCompletely(opts: {
+  tenant: {
+    id: string;
+    name: string;
+    stripeCustomerId: string | null;
+    users: Array<{ email: string | null; locale: string | null }>;
+  };
+  logTag: "hard-delete" | "billing-purge";
+  auditAction: "tenant.self_deletion_executed" | "tenant.billing_purge_executed";
+}): Promise<void> {
+  const { tenant, logTag } = opts;
+  const tenantId = tenant.id;
+  const storagePrefix = tenantStoragePrefix(tenantId);
+
+  // 1. Collect the mail recipients (BEFORE the user records are gone),
+  // with their language: a later lookup would find nothing.
   const ownerRecipients = tenant.users
     .filter((u): u is typeof u & { email: string } => Boolean(u.email))
     .map((u) => ({ email: u.email, locale: normalizeLocale(u.locale) }));
 
-  // 2. Mails schicken
-  for (const r of ownerRecipients) {
-    const tpl = tmplDeletionExecuted({
-      studioName: tenant.name,
-      locale: r.locale,
-    });
-    await sendMail({ to: r.email, ...tpl });
-  }
+  // 2. Whole storage prefix t/<tenantId>/ (ZIP caches, exports, HLS,
+  //    gallery/brand/appearance/page assets, …). The job needs only the
+  //    tenant id, so it does not depend on rows the cascade removes, and
+  //    it still runs if this process dies right after the cascade. The
+  //    worker waits until the tenant row is gone. A queue failure (or
+  //    timeout) aborts the run here, before anything is deleted.
+  await enqueueTenantStorageCleanup(tenantId);
 
-  // 3. Alle Files des Tenants sammeln
-  const files = await prisma.file.findMany({
-    where: { gallery: { tenantId } },
-    select: {
-      storageKey: true,
-      renditions: { select: { storageKey: true } },
-    },
-  });
-
-  // 4. S3-Delete batch — Originals + Renditions
-  let filesDeleted = 0;
-  let filesFailed = 0;
-  for (const file of files) {
-    const keys = [file.storageKey, ...file.renditions.map((r) => r.storageKey)];
-    for (const key of keys) {
-      try {
-        await deleteObject(key);
-        filesDeleted++;
-      } catch (err) {
-        filesFailed++;
-        logger.warn(
-          { err, key, tenantId },
-          "hard-delete: s3 delete failed (continuing)"
-        );
-      }
-    }
-  }
-
-  // 5. Watermark-Image aus S3 (wenn als Key gespeichert)
-  const tenantWatermark = await prisma.tenant.findUnique({
-    where: { id: tenantId },
-    select: { watermarkImageKey: true },
-  });
-  if (tenantWatermark?.watermarkImageKey) {
-    try {
-      await deleteObject(tenantWatermark.watermarkImageKey);
-      filesDeleted++;
-    } catch (err) {
-      filesFailed++;
-      logger.warn({ err, key: tenantWatermark.watermarkImageKey, tenantId }, "hard-delete: watermark s3 delete failed");
-    }
-  }
-  // Hinweis: Branding-Logos sind als URLs gespeichert, nicht als
-  // direkte S3-Keys — die parsen wir nicht zurueck. Bei Bedarf
-  // raeumt Super-Admin im Storage manuell auf. Logos sind klein und
-  // selten, Volumen-Risiko fast null.
-
-  // 6. DB-Cascade-Delete. Prisma-Schema definiert onDelete: Cascade
-  //    auf den FK-Relationen, also reicht prisma.tenant.delete()
+  // 3. DB cascade delete. The Prisma schema defines onDelete: Cascade on
+  //    the FK relations, so prisma.tenant.delete() is enough.
   await prisma.tenant.delete({ where: { id: tenantId } });
 
-  // 7. Audit-Log (Super-Admin-Ebene, weil tenantId nicht mehr existiert)
+  // 4. Once more after the cascade, for objects that in-flight jobs
+  //    (renditions, ZIP builds) wrote after the first run. Best effort:
+  //    the first job already covers everything that existed before.
+  let postCascadeCleanup: "queued" | "failed" = "queued";
+  await enqueueTenantStorageCleanup(tenantId).catch((err) => {
+    postCascadeCleanup = "failed";
+    logger.warn({ err, tenantId }, `${logTag}: post-cascade storage cleanup enqueue failed`);
+  });
+
+  // 5. Audit event right after the cascade (super-admin level, because
+  //    the tenant id no longer exists).
   await logEvent({
-    tenantId: null, // global event nach Delete
+    tenantId: null, // global event after the delete
     actorType: "system",
     actorId: "sweeper",
-    action: "tenant.self_deletion_executed",
+    action: opts.auditAction,
     targetType: "tenant",
     targetId: tenantId,
     payload: {
       studioName: tenant.name,
-      filesDeleted,
-      filesFailed,
+      storagePrefix,
+      postCascadeCleanup,
       stripeCustomerId: tenant.stripeCustomerId,
       ownerEmailsNotified: ownerRecipients.length,
     },
   });
 
-  logger.info(
-    { tenantId, filesDeleted, filesFailed },
-    "hard-delete: self-deletion completed"
-  );
+  // 6. Mails only after the deletion went through (a retry would send
+  //    them twice otherwise).
+  for (const r of ownerRecipients) {
+    try {
+      const tpl = tmplDeletionExecuted({
+        studioName: tenant.name,
+        locale: r.locale,
+      });
+      await sendMail({ to: r.email, ...tpl });
+    } catch (err) {
+      logger.warn({ err, tenantId }, `${logTag}: executed-mail failed (continuing)`);
+    }
+  }
 
-  return { status: "deleted", filesDeleted, filesFailed };
 }
 
 /**
- * Helper: Mail an alle Owner eines Tenants. Wird sowohl bei
- * requestDeletion als auch cancelDeletion verwendet.
+ * Helper: mail to every owner of a tenant. Used by both requestDeletion
+ * and cancelDeletion.
  */
 async function notifyAllOwners(
   tenantId: string,
@@ -403,20 +413,18 @@ async function notifyAllOwners(
 }
 
 /**
- * Billing-Archiv-Purge — endgültige Löschung eines archivierten Studios nach
- * Ablauf der Aufbewahrungsfrist (BillingSubscription.purgeScheduledFor).
+ * Billing-archive purge — final deletion of an archived studio once its
+ * retention period ended (BillingSubscription.purgeScheduledFor).
  *
- * Anders als executeHardDeletion (Owner-Self-Deletion) ist hier KEINE
- * pending_deletion-Karenz im Spiel: Der Tenant ist regulär 'active', nur sein
- * Abo ist seit langem inaktiv. Der Lösch-Kern (S3 + Cascade + Mail + Audit)
- * ist bewusst identisch zu executeHardDeletion gehalten — bei Änderungen an
- * der Lösch-Logik BEIDE Stellen anpassen.
+ * Unlike executeHardDeletion (owner self-deletion) there is NO
+ * pending_deletion grace period here: the tenant is a regular 'active' one
+ * whose subscription has long been inactive. The deletion core (storage
+ * prefix + cascade + audit + mail) is deleteTenantCompletely, shared with
+ * executeHardDeletion.
  */
 export async function purgeArchivedTenant(tenantId: string): Promise<{
   status: "deleted" | "skipped";
   reason?: string;
-  filesDeleted: number;
-  filesFailed: number;
 }> {
   const tenant = await prisma.tenant.findUnique({
     where: { id: tenantId },
@@ -433,16 +441,14 @@ export async function purgeArchivedTenant(tenantId: string): Promise<{
   });
 
   if (!tenant) {
-    return { status: "skipped", reason: "not_found", filesDeleted: 0, filesFailed: 0 };
+    return { status: "skipped", reason: "not_found" };
   }
-  // Nur reguläre Tenants über diesen Pfad löschen. suspended/archived
-  // (Super-Admin) und pending_deletion (Self-Deletion) haben eigene Pfade.
+  // Only regular tenants are deleted this way. suspended/archived (super
+  // admin) and pending_deletion (self-deletion) have their own paths.
   if (tenant.status !== "active") {
     return {
       status: "skipped",
       reason: `unexpected_status:${tenant.status}`,
-      filesDeleted: 0,
-      filesFailed: 0,
     };
   }
 
@@ -451,77 +457,12 @@ export async function purgeArchivedTenant(tenantId: string): Promise<{
     "billing-purge: starting archived-tenant deletion"
   );
 
-  // Sprache mitnehmen, nicht nur die Adresse: die User-Records sind gleich
-  // weg, ein spaeterer Lookup waere ins Leere gelaufen.
-  const ownerRecipients = tenant.users
-    .filter((u): u is typeof u & { email: string } => Boolean(u.email))
-    .map((u) => ({ email: u.email, locale: normalizeLocale(u.locale) }));
-  for (const r of ownerRecipients) {
-    try {
-      const tpl = tmplDeletionExecuted({
-        studioName: tenant.name,
-        locale: r.locale,
-      });
-      await sendMail({ to: r.email, ...tpl });
-    } catch (err) {
-      logger.warn({ err, tenantId }, "billing-purge: executed-mail failed (continuing)");
-    }
-  }
-
-  const files = await prisma.file.findMany({
-    where: { gallery: { tenantId } },
-    select: {
-      storageKey: true,
-      renditions: { select: { storageKey: true } },
-    },
-  });
-  let filesDeleted = 0;
-  let filesFailed = 0;
-  for (const file of files) {
-    const keys = [file.storageKey, ...file.renditions.map((r) => r.storageKey)];
-    for (const key of keys) {
-      try {
-        await deleteObject(key);
-        filesDeleted++;
-      } catch (err) {
-        filesFailed++;
-        logger.warn({ err, key, tenantId }, "billing-purge: s3 delete failed (continuing)");
-      }
-    }
-  }
-
-  const tenantWatermark = await prisma.tenant.findUnique({
-    where: { id: tenantId },
-    select: { watermarkImageKey: true },
-  });
-  if (tenantWatermark?.watermarkImageKey) {
-    try {
-      await deleteObject(tenantWatermark.watermarkImageKey);
-      filesDeleted++;
-    } catch (err) {
-      filesFailed++;
-      logger.warn({ err, tenantId }, "billing-purge: watermark s3 delete failed");
-    }
-  }
-
-  await prisma.tenant.delete({ where: { id: tenantId } });
-
-  await logEvent({
-    tenantId: null,
-    actorType: "system",
-    actorId: "sweeper",
-    action: "tenant.billing_purge_executed",
-    targetType: "tenant",
-    targetId: tenantId,
-    payload: {
-      studioName: tenant.name,
-      filesDeleted,
-      filesFailed,
-      stripeCustomerId: tenant.stripeCustomerId,
-      ownerEmailsNotified: ownerRecipients.length,
-    },
+  await deleteTenantCompletely({
+    tenant,
+    logTag: "billing-purge",
+    auditAction: "tenant.billing_purge_executed",
   });
 
-  logger.info({ tenantId, filesDeleted, filesFailed }, "billing-purge: completed");
-  return { status: "deleted", filesDeleted, filesFailed };
+  logger.info({ tenantId }, "billing-purge: completed");
+  return { status: "deleted" };
 }

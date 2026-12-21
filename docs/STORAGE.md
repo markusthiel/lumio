@@ -273,6 +273,8 @@ S3_PUBLIC_URL=https://lumio-prod.s3.<region>.amazonaws.com
 
 IAM policy for the user: at minimum `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`, `s3:ListBucket`, `s3:AbortMultipartUpload`, restricted to the bucket.
 
+If the bucket is versioned, also grant `s3:GetBucketVersioning`, `s3:ListBucketVersions` and `s3:DeleteObjectVersion`: when a whole studio is deleted, the worker then removes the older versions and delete markers in its folder too. A deleted gallery keeps its older versions, so it stays recoverable through the super-admin recovery of deleted galleries until the bucket's lifecycle rule expires them (see `docs/BACKUP.md`). Without `s3:ListBucketVersions` it logs a warning (`versions_not_purged`) and those versions stay until the bucket's lifecycle rule expires them. With `s3:ListBucketVersions` but without `s3:DeleteObjectVersion` the cleanup job fails after its retries and logs an error. On a bucket that was never versioned no extra rights are needed and nothing is logged.
+
 ---
 
 ## Migrating from bundled storage to external S3

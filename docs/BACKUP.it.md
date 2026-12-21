@@ -126,6 +126,20 @@ mc version enable lumio/lumio-prod
 mc ilm rule add lumio/lumio-prod --noncurrent-expire-days 30
 ```
 
+Cosa conserva il versioning dopo un'eliminazione in Lumio:
+
+- **Una galleria eliminata** resta recuperabile: i suoi originali restano
+  come versioni precedenti finché la regola di lifecycle qui sopra non le fa
+  scadere (qui 30 giorni). Un super admin può scaricarli con il recupero
+  delle gallerie eliminate.
+- **Uno studio eliminato** no: quando viene eliminato un intero studio
+  (autoeliminazione dopo il periodo di attesa, eliminazione degli studi
+  archiviati dalla fatturazione, eliminazione o purge da parte del super
+  admin), il worker rimuove anche le versioni precedenti e i delete marker
+  nella sua cartella `t/<studioId>/`. Il recupero richiede comunque che lo
+  studio esista. La chiave del bucket ha bisogno dei permessi indicati in
+  `docs/STORAGE.it.md`.
+
 L'Object Lock (WORM, protezione ransomware) può essere attivato solo alla
 **creazione del bucket** — per un `lumio-prod` esistente, versioning +
 lifecycle è la via pragmatica. Per il massimo irrobustimento, crea un nuovo

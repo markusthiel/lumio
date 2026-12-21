@@ -30,6 +30,7 @@ import { setServedFileHeaders } from "../services/served-content-type.js";
 import { verifyPassword, hashPassword } from "../services/auth.js";
 import { isTenantPubliclyVisible } from "../services/tenant.js";
 import { enqueue, Queues } from "../services/queue.js";
+import { enqueueGalleryStorageCleanup } from "../services/storage-cleanup.js";
 import {
   isTenantBranding,
   resolveGalleryBranding,
@@ -1312,18 +1313,19 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
   // -------------------------------------------------------------------------
   // DELETE /galleries/:id
   // -------------------------------------------------------------------------
-  // Hard-Delete. S3-Aufräumen läuft als Worker-Job. Vor dem eigentlichen
-  // Löschen greifen drei Guards, in dieser Reihenfolge:
-  //   1. Rollen-Berechtigung (canDeleteGallery) — strenger als der normale
-  //      Zugriff, siehe gallery-access.ts.
-  //   2. Galerie muss archiviert sein — verhindert das versehentliche
-  //      Löschen einer live-Galerie, der Kunde könnte gerade drauf sein.
-  //      Server-seitig statt nur im UI, weil die Route auch direkt vom
-  //      Lightroom-Plugin/Skripten angesprochen wird.
-  //   3. Keine Druckbestellungen — PrintOrderItem.fileId ist als
-  //      onDelete: Restrict modelliert, ein Hard-Delete würde sonst
-  //      Bestell-/Zahlungsdaten mitreissen oder an der DB-Constraint
-  //      scheitern.
+  // Hard delete. The S3 cleanup runs as a worker job. Three guards apply
+  // before the actual delete, in this order:
+  //   1. Role permission (canDeleteGallery) — stricter than normal
+  //      access, see gallery-access.ts.
+  //   2. The gallery must be archived — prevents deleting a live gallery
+  //      a client might be looking at. Enforced server-side, not only in
+  //      the UI, because the Lightroom plugin and scripts call the route
+  //      directly.
+  //   3. No print orders — PrintOrderItem.fileId is onDelete: Restrict,
+  //      so a hard delete would otherwise take order/payment data with it
+  //      or fail on the DB constraint. Checked both for orders placed in this gallery and
+  //      for order items that print one of its files through a
+  //      collection gallery (the order's galleryId is then another one).
   app.delete<{ Params: { id: string } }>(
     "/galleries/:id",
     async (req, reply) => {
@@ -1347,11 +1349,39 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
       const printOrderCount = await prisma.printOrder.count({
         where: { galleryId: existing.id },
       });
-      if (printOrderCount > 0) {
+      const printItemCount =
+        printOrderCount > 0
+          ? 0
+          : await prisma.printOrderItem.count({
+              where: { file: { galleryId: existing.id } },
+            });
+      if (printOrderCount > 0 || printItemCount > 0) {
         return reply.status(409).send({ error: "gallery_has_print_orders" });
       }
 
       const tenantId = req.tenantId;
+
+      // Storage first: originals, renditions (incl. HLS segments), ZIP
+      // cache and gallery assets are removed by the worker
+      // (cleanup_gallery). The job needs only the ids, so it does not
+      // depend on rows the cascade removes, and it still runs if this
+      // process dies right after the delete. The worker deletes nothing
+      // while the gallery row exists: if the delete below fails, the
+      // files stay. If the job cannot be queued the gallery stays and the
+      // request fails — never answer 204 while the files would stay in
+      // the bucket.
+      try {
+        await enqueueGalleryStorageCleanup(tenantId, existing.id);
+      } catch (err) {
+        req.log.error({ err, galleryId: existing.id },
+                      "cleanup_gallery enqueue failed, gallery not deleted");
+        return reply.status(503).send({
+          error: "storage_cleanup_unavailable",
+          message:
+            "Storage cleanup could not be scheduled. Nothing was deleted; please try again.",
+        });
+      }
+
       await prisma.gallery.delete({ where: { id: existing.id } });
 
       await logEvent({
@@ -1371,21 +1401,12 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
         payload: { galleryId: existing.id, slug: existing.slug },
       });
 
-      // Worker-Job für S3-Cleanup queuen. DB-Cascade hat schon die
-      // File-/Rendition-Rows entfernt, aber die zugehörigen S3-Objekte
-      // bleiben sonst als Müll liegen. cleanup_gallery raeumt
-      // t/<tenantId>/g/<galleryId>/ und t/<tenantId>/downloads/<galleryId>/.
-      // Defensiv: enqueue-Fehler dürfen den DELETE nicht failen lassen
-      // — die Galerie ist DB-seitig schon weg, das ist OK. Falls der
-      // Cleanup-Job nicht enqueued wird, bleibt halt Müll liegen, was
-      // wir spaeter manuell oder via Sweeper aufraeumen koennen.
-      await enqueue(Queues.CLEANUP, {
-        type: "cleanup_gallery",
-        tenantId,
-        galleryId: existing.id,
-      }).catch((err) => {
+      // Once more after the DB delete (best effort) for objects that
+      // in-flight jobs (renditions, ZIP builds) wrote after the first
+      // cleanup ran. cleanup_gallery is idempotent.
+      await enqueueGalleryStorageCleanup(tenantId, existing.id).catch((err) => {
         app.log.warn({ err, galleryId: existing.id },
-                     "cleanup_gallery enqueue failed");
+                     "post-delete cleanup_gallery enqueue failed");
       });
 
       return reply.status(204).send();
