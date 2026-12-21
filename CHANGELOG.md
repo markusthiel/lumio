@@ -29,6 +29,9 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Changed
+- Development, no effect on self-hosted installations: the GitHub smoke test publishes Caddy's HTTPS port on 8443 instead of 443, because some GitHub-hosted runners already listen on 127.0.0.2:443 and `docker compose up` failed there with "address already in use". (#175)
+
 ## [0.119.0] - 2026-12-21
 
 Security release. A pull is enough, no migration and no `.env` change. Update the main server **and** the worker nodes (video, PSD and ZIP processing changed). Please read "Changed" below: some uploads and stored values are now refused that were accepted before.

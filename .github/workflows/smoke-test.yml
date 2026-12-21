@@ -45,6 +45,13 @@ jobs:
     env:
       ADMIN_EMAIL: smoke@example.com
       ADMIN_PASSWORD: smoketest-passw0rd
+      # Publish Caddy's HTTPS port on 8443 instead of 443. Some GitHub-hosted
+      # runners run an "Actions egress proxy" (egress-outbound-proxy.service)
+      # that listens on 127.0.0.2:443, and Linux then refuses Docker's bind
+      # on 0.0.0.0:443 ("address already in use"). The test only talks to
+      # Caddy over port 80, so 443 is not needed on the host. Compose reads
+      # this from the environment; the generated .env stays as in the README.
+      CADDY_HTTPS_PORT: "8443"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
