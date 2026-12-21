@@ -105,6 +105,11 @@ mc version enable lumio/lumio-prod
 mc ilm rule add lumio/lumio-prod --noncurrent-expire-days 30
 ```
 
+Was die Versionierung nach einer Löschung in Lumio behält:
+
+- **Eine gelöschte Galerie** bleibt wiederherstellbar: Ihre Originale liegen als ältere Versionen weiter im Bucket, bis die Lifecycle-Regel oben sie ablaufen lässt (hier 30 Tage). Ein Super-Admin kann sie über die Wiederherstellung gelöschter Galerien herunterladen.
+- **Ein gelöschtes Studio** nicht: Wird ein ganzes Studio gelöscht (Selbstlöschung nach der Karenzzeit, Löschung archivierter Studios über die Abrechnung, Löschen oder Purge durch den Super-Admin), entfernt der Worker auch die älteren Versionen und Löschmarker in dessen Ordner `t/<studioId>/`. Die Wiederherstellung setzt ohnehin ein bestehendes Studio voraus. Der Bucket-Schlüssel braucht dafür die in `docs/STORAGE.de.md` genannten Rechte.
+
 Object Lock (WORM, Ransomware-Schutz) lässt sich nur bei der **Bucket-Erstellung** aktivieren — bei einem bestehenden `lumio-prod` ist Versioning + Lifecycle der pragmatische Weg. Für maximale Härte einen neuen Bucket mit Object Lock anlegen und umziehen (separates Projekt).
 
 ## 6. rclone-Remotes

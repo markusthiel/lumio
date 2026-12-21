@@ -310,6 +310,19 @@ Policy IAM per l'utente: come minimo `s3:GetObject`, `s3:PutObject`,
 `s3:DeleteObject`, `s3:ListBucket`, `s3:AbortMultipartUpload`, limitata al
 bucket.
 
+Se il bucket è versionato, concedere anche `s3:GetBucketVersioning`,
+`s3:ListBucketVersions` e `s3:DeleteObjectVersion`: quando viene eliminato un
+intero studio, il worker rimuove anche le versioni precedenti e i delete marker
+nella sua cartella. Una galleria eliminata conserva le sue versioni precedenti e
+resta quindi recuperabile tramite il recupero delle gallerie eliminate del super
+admin, finché la regola di lifecycle del bucket non le fa scadere (vedi
+`docs/BACKUP.it.md`). Senza `s3:ListBucketVersions` scrive un avviso
+nel log (`versions_not_purged`) e le versioni restano finché la regola di
+lifecycle del bucket non le fa scadere. Con `s3:ListBucketVersions` ma senza
+`s3:DeleteObjectVersion` il job di pulizia fallisce dopo i suoi tentativi e
+scrive un errore nel log. Per un bucket mai versionato non servono altri
+permessi e non viene registrato nulla.
+
 ---
 
 ## Migrare dallo storage incluso a S3 esterno

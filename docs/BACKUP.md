@@ -105,6 +105,11 @@ mc version enable lumio/lumio-prod
 mc ilm rule add lumio/lumio-prod --noncurrent-expire-days 30
 ```
 
+What versioning keeps after a deletion in Lumio:
+
+- **A deleted gallery** stays recoverable: its originals remain as old versions until the lifecycle rule above expires them (30 days here). A super admin can download them with the recovery of deleted galleries.
+- **A deleted studio** does not: when a whole studio is deleted (self-service after the grace period, billing-archive purge, super-admin delete or purge), the worker also removes the old versions and delete markers in its folder `t/<studioId>/`. The recovery needs the studio to exist anyway. The bucket key needs the permissions listed in `docs/STORAGE.md` for this.
+
 Object Lock (WORM, ransomware protection) can only be enabled at **bucket creation** — for an existing `lumio-prod`, versioning + lifecycle is the pragmatic path. For maximum hardening, create a new bucket with Object Lock and migrate (a separate project).
 
 ## 6. rclone remotes

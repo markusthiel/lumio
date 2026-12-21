@@ -273,6 +273,8 @@ S3_PUBLIC_URL=https://lumio-prod.s3.<region>.amazonaws.com
 
 IAM-Policy für den User: mindestens `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`, `s3:ListBucket`, `s3:AbortMultipartUpload` auf den Bucket beschränken.
 
+Ist der Bucket versioniert, zusätzlich `s3:GetBucketVersioning`, `s3:ListBucketVersions` und `s3:DeleteObjectVersion` erlauben: Beim Löschen eines ganzen Studios entfernt der Worker dann auch ältere Versionen und Löschmarker in dessen Ordner. Eine gelöschte Galerie behält ihre älteren Versionen und bleibt so über die Wiederherstellung gelöschter Galerien durch den Super-Admin wiederherstellbar, bis die Lifecycle-Regel des Buckets sie ablaufen lässt (siehe `docs/BACKUP.de.md`). Ohne `s3:ListBucketVersions` schreibt er eine Warnung (`versions_not_purged`) ins Log, und die Versionen bleiben, bis die Lifecycle-Regel des Buckets sie ablaufen lässt. Mit `s3:ListBucketVersions`, aber ohne `s3:DeleteObjectVersion` schlägt der Cleanup-Job nach seinen Wiederholungen fehl und schreibt einen Fehler ins Log. Bei einem Bucket, der nie versioniert war, braucht es keine weiteren Rechte, und es wird nichts geloggt.
+
 ---
 
 ## Migration vom mitgelieferten Speicher zu externem S3

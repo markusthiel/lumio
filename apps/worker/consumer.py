@@ -153,17 +153,21 @@ def _dispatch(stream: str, payload: dict) -> None:
             args=[payload.get("galleryId")],
         )
     elif job_type == "cleanup_gallery":
-        # Galerie wurde gelöscht (DB-Cascade ist durch). Räumt
-        # t/<tenantId>/g/<galleryId>/ + t/<tenantId>/downloads/<galleryId>/
-        # aus dem S3-Bucket. Idempotent.
+        # A gallery is being deleted (queued before and after the DB
+        # delete; the task waits until the gallery row is gone). Removes
+        # t/<tenantId>/g/<galleryId>/, t/<tenantId>/downloads/<galleryId>/
+        # and t/<tenantId>/galleries/<galleryId>/; old versions stay for
+        # the recovery of deleted galleries. Idempotent.
         app.send_task(
             "tasks.cleanup_storage.cleanup_gallery",
             args=[payload.get("tenantId"), payload.get("galleryId")],
         )
     elif job_type == "cleanup_tenant":
-        # Tenant wurde gelöscht. Räumt den kompletten t/<tenantId>/-
-        # Prefix. Kann bei grossen Tenants laufen (50k+ Files), aber
-        # eigener Stream → blockiert die regulaere Pipeline nicht.
+        # A tenant is being deleted (queued before and after the DB
+        # cascade; the task waits until the tenant row is gone). Removes
+        # the whole t/<tenantId>/ prefix including old versions. May run
+        # long for large tenants (50k+ files), but its own stream does not
+        # block the regular pipeline.
         app.send_task(
             "tasks.cleanup_storage.cleanup_tenant",
             args=[payload.get("tenantId")],

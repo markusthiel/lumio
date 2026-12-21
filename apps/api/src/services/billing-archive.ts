@@ -230,7 +230,16 @@ export async function sendPurgeReminders(): Promise<void> {
 export async function purgeDueArchives(): Promise<void> {
   const due = await prisma.billingSubscription.findMany({
     where: {
-      archivedSince: { not: null },
+      // Same condition as purgeArchivedTenant's delete: a subscription
+      // that is active again (readOnlySince cleared) is never purged, and
+      // the archive must belong to the current read-only phase (a studio
+      // reactivated through Stripe keeps its old archive flags; after a new
+      // lapse the old purge date must not apply).
+      archivedSince: {
+        not: null,
+        gte: prisma.billingSubscription.fields.readOnlySince,
+      },
+      readOnlySince: { not: null },
       purgeScheduledFor: { not: null, lte: new Date() },
       tenant: { status: "active" },
     },
