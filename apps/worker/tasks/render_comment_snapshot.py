@@ -31,6 +31,7 @@ from PIL import Image, ImageDraw
 from app import app  # isort: skip
 import db
 import storage
+from ffmpeg_input import MP4_FORMATS, remote_input_args
 
 log = structlog.get_logger("lumio.render_comment_snapshot")
 
@@ -160,8 +161,7 @@ def _load_comment(comment_id: str) -> dict | None:
     with db.get_conn() as conn:
         return conn.execute(
             """
-            SELECT c.annotation, c."fileId" AS file_id,
-                   f.kind, f."storageKey" AS storage_key
+            SELECT c.annotation, c."fileId" AS file_id, f.kind
               FROM comments c
               JOIN files f ON f.id = c."fileId"
              WHERE c.id = %s
@@ -197,10 +197,13 @@ def _image_frame(file_id: str, tmpdir: str) -> Image.Image | None:
         return fit(im)
 
 
-def _video_frame(file_id: str, original_key: str, t: float,
-                 tmpdir: str) -> Image.Image | None:
-    # Web-MP4 bevorzugt (kleiner, schneller Seek); Original als Fallback.
-    key = _rendition_key(file_id, ["video_mp4"]) or original_key
+def _video_frame(file_id: str, t: float, tmpdir: str) -> Image.Image | None:
+    # Only the web MP4 the worker encoded itself. The original upload is
+    # untrusted input: it may be an HLS/concat playlist that makes ffmpeg
+    # fetch further URLs, and it is read here over http(s), so it is never
+    # handed to ffmpeg. Without a web MP4 the mail goes out without a
+    # picture, like for any other render failure.
+    key = _rendition_key(file_id, ["video_mp4"])
     if not key:
         return None
     # ffmpeg liest per presigned URL mit Range-Requests — kein Download
@@ -213,7 +216,8 @@ def _video_frame(file_id: str, original_key: str, t: float,
     out = os.path.join(tmpdir, "frame.jpg")
     cmd = [
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-        "-ss", f"{max(0.0, t):.3f}", "-i", url,
+        "-ss", f"{max(0.0, t):.3f}",
+        *remote_input_args(url, formats=MP4_FORMATS),
         "-frames:v", "1",
         "-vf", f"scale='min({MAX_EDGE},iw)':-2",
         "-q:v", "3", out,
@@ -244,8 +248,8 @@ def render(self, comment_id: str) -> dict:
 
         with tempfile.TemporaryDirectory(prefix="lumio-snap-") as tmpdir:
             if ann.get("version") == 2 and row["kind"] == "video":
-                frame = _video_frame(row["file_id"], row["storage_key"],
-                                     float(ann.get("t") or 0), tmpdir)
+                frame = _video_frame(row["file_id"], float(ann.get("t") or 0),
+                                     tmpdir)
             else:
                 frame = _image_frame(row["file_id"], tmpdir)
 
