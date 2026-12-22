@@ -268,6 +268,45 @@ sottodomini più avanti – vedi [MULTI_TENANT.md](MULTI_TENANT.it.md).
   viene eliminato solo quando Stripe ha annullato tutti gli abbonamenti che
   Lumio gli ha venduto. Se non riesce, Lumio riprova ogni sei ore e mostra lo
   studio e l'errore nella dashboard del super admin.
+- **Rimborso per un'eliminazione anticipata** → se il proprietario richiede
+  l'eliminazione entro 14 giorni dal checkout, Lumio annulla l'abbonamento e ne
+  rimborsa subito tramite Stripe l'ultimo pagamento, compresi i pacchetti di
+  spazio aggiuntivi. Se l'annullamento non è riuscito e Stripe ha addebitato
+  ancora dopo la richiesta, vengono rimborsati anche quei pagamenti. Con il
+  rimborso termina il periodo pagato: se il proprietario annulla
+  l'eliminazione, lo studio è in sola lettura e serve un nuovo piano. I 14
+  giorni partono dalla creazione dell'abbonamento, per una prova quindi dalla
+  registrazione. Il credito in Stripe derivante dal passaggio a un piano più
+  economico viene ritirato con il rimborso; la parte già usata non viene
+  rimborsata. Viene restituito solo quanto non è già stato rimborsato, e una
+  sola volta per studio; un acquisto successivo non viene rimborsato
+  automaticamente. I proprietari ricevono un'email con l'importo. Le
+  eliminazioni da parte del super admin e quella per mancato pagamento non
+  rimborsano nulla, e nemmeno uno studio che il super admin archivia o sospende
+  prima che il rimborso sia iniziato.
+- **Stripe non può rimborsare** → gli errori temporanei, per esempio
+  un'interruzione o una chiave API scaduta, vengono ritentati ogni sei ore e
+  mostrati come un annullamento non riuscito; fino ad allora lo studio non
+  viene eliminato, e il rimborso resta dovuto anche se il proprietario annulla
+  l'eliminazione. Lo stesso vale se la chiave Stripe manca o appartiene a un
+  altro account: reinserire la vecchia chiave, oppure rimborsare a mano e
+  impostare nel database `deletionRefundState` dello studio su `settled`. Un
+  addebito bancario ancora in corso al momento della richiesta viene rimborsato
+  quando è arrivato. Se Stripe rifiuta definitivamente (pagamento contestato o
+  troppo vecchio, metodo di pagamento senza rimborsi), l'eliminazione prosegue
+  senza rimborso, e uno studio la cui eliminazione è stata annullata mantiene
+  il periodo pagato; se nel frattempo il proprietario ha acquistato un nuovo
+  piano, decidere a mano. Il log e il registro di audit
+  (`tenant.self_deletion_refund_refused`) indicano il pagamento: decidere a
+  mano. La stessa voce viene scritta senza pagamento se Stripe non conosce
+  l'abbonamento o se non è impostata una chiave Stripe. Anche dopo una
+  contestazione vinta Stripe lascia il pagamento contrassegnato come
+  `disputed`, quindi non viene rimborsato. **Controllare in Stripe i rimborsi
+  non riusciti** (evento `refund.failed`): con un saldo Stripe vuoto, il
+  rimborso su carta viene accettato, resta in sospeso e può fallire dopo 45
+  giorni. Una chiave API con permessi limitati richiede la lettura di fatture,
+  payment intent e charge e la scrittura dei rimborsi. Lumio crea un rimborso,
+  non una nota di credito: se serve per la contabilità, emetterla in Stripe.
 - **Stripe rifiuta sempre l'annullamento** → aprire il cliente nella dashboard
   di Stripe e annullare lì l'abbonamento, oppure ripristinare la chiave API
   dell'account Stripe a cui appartiene. Il tentativo successivo va a buon fine

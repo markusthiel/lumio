@@ -29,6 +29,12 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### ⚠️ Upgrade notes
+- **Early studio deletions are now refunded automatically.** If an owner requests the deletion within 14 days after the checkout, Lumio refunds the last payment of the subscription right away, and anything Stripe charged after the request. For deletions that are already pending, this happens within six hours after the update. Watch for failed refunds in Stripe (event `refund.failed`): Lumio does not follow a refund once Stripe has accepted it. If your `STRIPE_SECRET_KEY` has restricted permissions, allow reading invoices, payment intents and charges and writing refunds; otherwise such studios are not deleted and the error is shown on the super admin dashboard. The database migration runs automatically; update the worker nodes too. Details: `docs/SAAS_MODE.md`.
+
+### Added
+- Billing: the last payment is refunded at once when an owner requests the deletion of the studio within 14 days after the checkout (for a trial: after the sign-up), once per studio. The paid period ends with it: a studio that is taken back is read-only until a new plan is bought. The owners get a mail with the amount. Disputed payments are not refunded. (#207)
+
 ## [1.1.0] - 2026-12-22
 
 Billing release for installations with Stripe; without Stripe a pull is enough. Database migrations run automatically at start. Update the main server **and** the worker nodes together.
