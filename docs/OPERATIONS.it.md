@@ -156,7 +156,7 @@ docker compose \
 | `BILLING_ENABLED`, `STRIPE_*` | `api` |
 | `LUMIO_DOMAIN_BASE`, `PUBLIC_URL` | `api`, `frontend` |
 | Configurazione dominio Caddy | `caddy` |
-| `S3_*`, `MINIO_*` | `api`, `worker` |
+| `S3_*`, `MINIO_*` | `api`, `worker`; per cambiare le chiavi S3 vedi "Boot guard" più sotto |
 | Tuning del worker (concorrenza ecc.) | `worker` |
 | Credenziali Postgres | `api`, `worker`, `postgres` |
 | In caso di dubbio | tutti: `docker compose restart` |
@@ -173,18 +173,30 @@ docker compose \
 
 ### Boot guard: i secret placeholder bloccano l'avvio
 
-L'API **rifiuta di avviarsi** se `JWT_SECRET` o `SESSION_SECRET` sono ancora i placeholder pubblicamente noti di `.env.example`:
+L'API **rifiuta di avviarsi** se `JWT_SECRET`, `SESSION_SECRET`, `S3_ACCESS_KEY` o `S3_SECRET_KEY` sono ancora i placeholder pubblicamente noti di `.env.example`:
 
 ```
 [lumio:api] Refusing to start: insecure secret(s) detected: JWT_SECRET, SESSION_SECRET.
 ```
 
-È voluto — questi valori sono visibili nel repo, chiunque potrebbe falsificare token con essi. Imposta valori robusti:
+È voluto — questi valori sono visibili nel repo, chiunque potrebbe falsificare token con essi o, con le chiavi S3 (le credenziali root del MinIO/RustFS incluso), leggere e cancellare i file archiviati. Imposta valori robusti:
 
 ```
 openssl rand -base64 32   # → JWT_SECRET
 openssl rand -base64 32   # → SESSION_SECRET
+openssl rand -hex 12      # → S3_ACCESS_KEY
+openssl rand -base64 32 | tr -d '/+='   # → S3_SECRET_KEY
 ```
+
+**Cambiare le chiavi S3 su un'installazione in esecuzione con lo storage incluso.** I due valori sono anche le credenziali root del container MinIO/RustFS, quindi lo storage deve riceverli insieme all'API. I file archiviati restano invariati (provato con le immagini MinIO e RustFS fissate: dopo il riavvio gli oggetti sono leggibili con le nuove chiavi e le vecchie vengono rifiutate). Ricrea tutti e quattro i servizi, così ognuno legge il nuovo `.env`; `docker compose restart` non lo rilegge:
+
+```
+docker compose up -d --force-recreate minio minio_init api worker
+```
+
+Se avvii Lumio con i tuoi file `-f` (ad es. `docker-compose.prod.yml`), indica gli stessi qui e più sotto. Se vengono ricreati solo `api` e `worker`, lo storage mantiene le vecchie chiavi e ogni upload e download fallisce. I nodi worker su altre macchine hanno bisogno degli stessi due valori nel loro `.env.worker`. Con un provider S3 esterno le chiavi arrivano dal provider e nulla di questo si applica.
+
+**Se non puoi cambiare subito le chiavi S3**, imposta `ALLOW_PLACEHOLDER_S3_KEYS=true` nel `.env` ed esegui `docker compose up -d api`. L'API si avvia con i placeholder e scrive un avviso nel log a ogni avvio. Finché le chiavi non vengono cambiate, chiunque raggiunga lo storage può leggere e cancellare tutti i file: usala solo come soluzione temporanea e poi rimuovi la variabile. Non vale per `JWT_SECRET` e `SESSION_SECRET`.
 
 ### Ruotare i secret dell'app (`JWT_SECRET` / `SESSION_SECRET`)
 

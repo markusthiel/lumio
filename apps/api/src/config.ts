@@ -47,6 +47,12 @@ const envSchema = z.object({
   S3_BUCKET: z.string().min(1),
   S3_ACCESS_KEY: z.string().min(1),
   S3_SECRET_KEY: z.string().min(1),
+  // Way out of the boot guard below: start although S3_ACCESS_KEY or
+  // S3_SECRET_KEY are still placeholders. Meant only until they are changed.
+  ALLOW_PLACEHOLDER_S3_KEYS: z
+    .string()
+    .default("false")
+    .transform((v) => v === "true"),
   S3_FORCE_PATH_STYLE: z
     .string()
     .default("true")
@@ -253,24 +259,94 @@ export type AppConfig = typeof config;
  * öffentlich im Repo, ein vergessener Wert würde fälschbare Tokens
  * bedeuten. Lieber hart abbrechen als unsicher laufen.
  *
+ * S3_ACCESS_KEY/S3_SECRET_KEY are checked too: docker-compose uses them as
+ * the root credentials of the bundled MinIO/RustFS, so the .env.example
+ * placeholder would give anyone full access to the stored files.
+ *
  * Greift nur in Production, damit lokale Dev-/Test-Setups mit simplen
  * Werten weiter funktionieren.
  */
+const GUARDED_SECRETS = [
+  "JWT_SECRET",
+  "SESSION_SECRET",
+  "S3_ACCESS_KEY",
+  "S3_SECRET_KEY",
+] as const;
+type GuardedSecret = (typeof GUARDED_SECRETS)[number];
+
+const looksDefault = (v: string) =>
+  /changeme/i.test(v) || /^your[_-]/i.test(v) || /placeholder/i.test(v);
+
+/** Returns the names of secrets that still look like a placeholder. */
+export function findWeakSecrets(
+  env: Partial<Record<GuardedSecret, string>>
+): GuardedSecret[] {
+  return GUARDED_SECRETS.filter((key) => {
+    const val = env[key];
+    return typeof val === "string" && val !== "" && looksDefault(val);
+  });
+}
+
+const STORAGE_SECRETS: readonly GuardedSecret[] = [
+  "S3_ACCESS_KEY",
+  "S3_SECRET_KEY",
+];
+
+/**
+ * Decides whether the API may start with the given secrets and what to log.
+ * `allowPlaceholderS3Keys` (ALLOW_PLACEHOLDER_S3_KEYS) covers only the S3
+ * keys, so an existing installation can run until they are changed; the
+ * signing secrets always block the start. Messages name the variables, never
+ * their values.
+ */
+export function checkBootSecrets(
+  env: Partial<Record<GuardedSecret, string>>,
+  allowPlaceholderS3Keys: boolean
+): { ok: boolean; message?: string } {
+  const weak = findWeakSecrets(env);
+  const weakStorage = weak.filter((key) => STORAGE_SECRETS.includes(key));
+  const blocking = allowPlaceholderS3Keys
+    ? weak.filter((key) => !STORAGE_SECRETS.includes(key))
+    : weak;
+
+  if (blocking.length > 0) {
+    let message =
+      `[lumio:api] Refusing to start: insecure secret(s) detected: ${blocking.join(", ")}.\n` +
+      `Set strong, unique values (e.g. \`openssl rand -hex 32\`). ` +
+      `The placeholder values from .env.example are publicly known and ` +
+      `would allow forging session/visitor tokens or accessing the ` +
+      `object storage.`;
+    if (blocking.some((key) => STORAGE_SECRETS.includes(key))) {
+      message +=
+        `\nChanging the S3 keys of the bundled storage: the stored files are kept. ` +
+        `Set both values in .env, then recreate the storage together with the API:\n` +
+        `  docker compose up -d --force-recreate minio minio_init api worker\n` +
+        `(If you start Lumio with your own -f files, use the same ones here.) ` +
+        `Details: docs/OPERATIONS.md, "Boot guard".\n` +
+        `To start with the current keys until then, set ` +
+        `ALLOW_PLACEHOLDER_S3_KEYS=true in .env and run ` +
+        `\`docker compose up -d api\` (a restart does not re-read .env). Anyone who can reach the ` +
+        `storage can read and delete all files in the meantime.`;
+    }
+    return { ok: false, message };
+  }
+
+  if (weakStorage.length > 0) {
+    return {
+      ok: true,
+      message:
+        `[lumio:api] WARNING: starting with publicly known placeholder value(s) ` +
+        `for ${weakStorage.join(", ")} because ALLOW_PLACEHOLDER_S3_KEYS=true is set. ` +
+        `Anyone who can reach the storage can read and delete all files. ` +
+        `Change the keys (the stored files are kept) and remove the variable: ` +
+        `docs/OPERATIONS.md, "Boot guard".`,
+    };
+  }
+  return { ok: true };
+}
+
 if (config.NODE_ENV === "production") {
-  const weak: string[] = [];
-  const looksDefault = (v: string) =>
-    /changeme/i.test(v) || /^your[_-]/i.test(v) || /placeholder/i.test(v);
-  for (const key of ["JWT_SECRET", "SESSION_SECRET"] as const) {
-    const val = config[key];
-    if (looksDefault(val)) weak.push(key);
-  }
-  if (weak.length > 0) {
-    console.error(
-      `[lumio:api] Refusing to start: insecure secret(s) detected: ${weak.join(", ")}.\n` +
-        `Set strong, unique values (e.g. \`openssl rand -base64 32\`). ` +
-        `The placeholder values from .env.example are publicly known and ` +
-        `would allow forging session/visitor tokens.`
-    );
-    process.exit(1);
-  }
+  const check = checkBootSecrets(config, config.ALLOW_PLACEHOLDER_S3_KEYS);
+  if (check.message) console.error(check.message);
+  if (!check.ok) process.exit(1);
 }

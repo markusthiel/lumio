@@ -29,6 +29,13 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### ⚠️ Upgrade notes
+- **Check your S3 keys before updating.** If `S3_ACCESS_KEY` or `S3_SECRET_KEY` in your `.env` still contain `CHANGEME` (or another placeholder), the API will refuse to start after this update. To check: `grep -E '^S3_(ACCESS|SECRET)_KEY=' .env`. Set real values and recreate the storage together with the API: `docker compose up -d --force-recreate minio minio_init api worker` (if you start Lumio with your own `-f` files, add the same ones). Your files are kept. Details: `docs/OPERATIONS.md`, "Boot guard". Installations set up with the README commands already have random keys and need no action.
+- **If you cannot change the keys right away**, `ALLOW_PLACEHOLDER_S3_KEYS=true` in `.env`, followed by `docker compose up -d api`, lets the API start with them and logs a warning on every start. The storage stays open to anyone who can reach it until the keys are changed.
+
+### Security
+- **The API no longer starts in production with placeholder S3 keys.** The start-up check that already refuses the example values for `JWT_SECRET` and `SESSION_SECRET` now covers `S3_ACCESS_KEY` and `S3_SECRET_KEY` as well. With the bundled MinIO/RustFS these are the storage root credentials, and the values in `.env.example` are public. The error message says how to change the keys, that the stored files are kept, and how to start in the meantime. (#141)
+
 ## [0.121.0] - 2026-12-22
 
 Security release. A pull is enough: one database migration runs automatically at start, no `.env` change. Update the main server **and** the worker nodes together (older workers do not keep the hidden status and do not create watermarked versions). Please read the heads-up about 1.0.0.
