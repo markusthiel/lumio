@@ -29,6 +29,25 @@ from __future__ import annotations
 # nicht, welche Bibliothek intern gestolpert ist.
 # ---------------------------------------------------------------------------
 
+# Webhook deliveries. The API knows the same codes and replaces anything else
+# (publicDeliveryError in apps/api/src/services/webhooks.ts).
+
+#: Not https, or the host has no or not only public addresses.
+WEBHOOK_URL_NOT_ALLOWED = "webhook_url_not_allowed"
+
+#: No answer: refused, timeout, TLS error, ... The log has the reason.
+WEBHOOK_UNREACHABLE = "webhook_unreachable"
+
+#: The endpoint answered with a redirect, which is not followed.
+WEBHOOK_REDIRECT = "webhook_redirect"
+
+#: The endpoint answered with an error, see the HTTP status.
+WEBHOOK_HTTP_ERROR = "webhook_http_error"
+
+#: The webhook was switched off before the delivery.
+WEBHOOK_INACTIVE = "webhook_inactive"
+
+
 #: Keine Dateien zum Verpacken (leere Auswahl, alles zwischenzeitlich weg).
 ZIP_NO_FILES = "zip_no_files"
 

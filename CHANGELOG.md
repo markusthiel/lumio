@@ -29,6 +29,15 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### ⚠️ Upgrade notes
+- Rebuild or pull the images on the main server **and** on every worker node: the worker sends the webhooks.
+- **Webhooks to hosts in a Tailscale or CGNAT network (`100.64.0.0/10`) no longer work.** Until now only the test button refused them, real deliveries went through. Existing webhooks of this kind stay stored, but their deliveries are given up with a clear message; put the receiver behind a public https address.
+- Webhook deliveries connect directly to the address of the receiver. A proxy set for the worker through `HTTPS_PROXY` is no longer used for them. The limit of 15 seconds now covers the whole delivery instead of each step.
+- **Custom domain check in the studio:** a certificate problem is now shown as "invalid" with the reason; until now it was shown as "pending" like every other failure. A domain that only resolves to private addresses is shown as not yet pointing to a public address, unless the address is `LUMIO_PUBLIC_IP`; set that on a server in a local network.
+
+### Security
+- **Webhooks: the API and the worker disagreed on which addresses are internal, and both looked the host up a second time when connecting.** Both now allow only publicly routable addresses, by the same list, and connect to exactly the address that was checked. The URL is also checked when a webhook is saved. Test results and the delivery log show a general reason instead of the connection error. The certificate check of a custom domain follows the same rule; a private address is accepted there only if it is `LUMIO_PUBLIC_IP`. It no longer returns internal addresses and names from the DNS lookup. A receiver that answers very slowly can no longer hold a worker beyond the time limit.
+
 ## [0.121.0] - 2026-12-22
 
 Security release. A pull is enough: one database migration runs automatically at start, no `.env` change. Update the main server **and** the worker nodes together (older workers do not keep the hidden status and do not create watermarked versions). Please read the heads-up about 1.0.0.

@@ -173,6 +173,16 @@ export const fi = {
       "Tällä studiolla on aktiivinen tai avoin tilaus. Välitön poisto on mahdollinen vain studioille, jotka eivät maksa.",
     userNotFound: "Käyttäjää ei löytynyt tai se ei ole aktiivinen.",
     wrongCurrentPassword: "Nykyinen salasanasi ei ole oikein.",
+    webhookUrlNotAllowed:
+      "Tämä webhook-osoite ei ole sallittu. Sen on alettava https://, ja palvelimen on oltava olemassa ja sillä saa olla vain julkisesti tavoitettavia osoitteita.",
+    webhookUnreachable:
+      "Päätepisteeseen ei saatu yhteyttä. Tarkista osoite, varmenne ja että palvelin on käynnissä.",
+    webhookRedirect:
+      "Päätepiste vastasi uudelleenohjauksella, jota ei seurata. Anna lopullinen osoite.",
+    webhookHttpError:
+      "Päätepiste vastasi virheellä.",
+    webhookInactive:
+      "Webhook poistettiin käytöstä ennen tätä toimitusta.",
     impersonationNotAllowed:
       "Ei käytettävissä tukiistunnossa (käyttäjänä esiintyminen). Vain tilin omistaja voi tehdä tämän.",
       zipNoFiles:
@@ -1091,9 +1101,8 @@ export const fi = {
     checkNow: "Tarkista nyt",
     dnsResolution: "DNS-nimenselvitys",
     dnsCorrect: "{domain} osoittaa oikein osoitteeseen {ip}.",
-    dnsNotResolvableErr:
-      "Verkkotunnusta ei (vielä) voi selvittää ({error}). Leviäminen voi kestää jopa tunnin.",
-    dnsNotResolvable: "Verkkotunnusta ei (vielä) voi selvittää.",
+    dnsNotResolvable:
+      "Verkkotunnus ei (vielä) osoita julkisesti tavoitettavaan osoitteeseen. DNS-muutokset voivat kestää jopa tunnin. Jos tämä palvelin on tavoitettavissa vain lähiverkossa, ylläpitäjä asettaa sen osoitteen LUMIO_PUBLIC_IP-asetukseen.",
     dnsWrong:
       "Verkkotunnus osoittaa tällä hetkellä kohteeseen {actual} — odotettiin {expected}. Korjaa DNS-tietue.",
     tlsCert: "TLS-varmenne",

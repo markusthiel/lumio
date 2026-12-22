@@ -9,6 +9,7 @@ import {
   type JobWebhookRow,
 } from "@/lib/api";
 import { SuperShell } from "@/components/super/SuperShell";
+import { webhookErrorText } from "@/lib/webhook-error-text";
 import { useT } from "@/lib/i18n";
 
 export default function SuperJobsPage() {
@@ -307,7 +308,7 @@ function WebhookSection({
                 </div>
                 {w.error && (
                   <div className="text-semantic-danger text-ui-xs mt-0.5 break-all">
-                    {w.error}
+                    {webhookErrorText(t, w.error)}
                   </div>
                 )}
               </td>

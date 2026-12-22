@@ -28,7 +28,7 @@ import { createHmac } from "node:crypto";
 import { prisma } from "../db.js";
 import { enqueue, Queues } from "./queue.js";
 import { logger } from "../logger.js";
-import { assertPublicHttpsUrl } from "../lib/ssrf-guard.js";
+import { BlockedTargetError, requestPublicHttps } from "../lib/ssrf-guard.js";
 
 /**
  * Whitelist aller Events, die wir senden. Wer das hier nicht enthält,
@@ -177,49 +177,67 @@ export async function sendTestDelivery(input: {
   const ts = Math.floor(Date.now() / 1000);
   const sig = signPayload({ body, secret: input.secret, timestamp: ts });
 
-  // SSRF-Schutz: Host auflösen und gegen interne/private Ziele prüfen,
-  // BEVOR wir den Request rausschicken. Schlägt das fehl, liefern wir
-  // dem User eine klare Meldung statt blind zu connecten.
   try {
-    await assertPublicHttpsUrl(input.url);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    return { ok: false, errorMessage: `blocked: ${msg}` };
-  }
-
-  // Wir setzen eigenes Timeout via AbortController, statt fetch's
-  // Default zu vertrauen — der ist bei Node sehr lang.
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 10_000);
-  try {
-    const res = await fetch(input.url, {
+    const status = await requestPublicHttps(input.url, {
       method: "POST",
-      // Keine Redirects folgen: sonst könnte ein öffentlicher Endpoint
-      // per 30x auf ein internes Ziel umleiten und den SSRF-Check oben
-      // umgehen. Ein 3xx gilt damit als Fehlschlag.
-      redirect: "manual",
       headers: {
         "Content-Type": "application/json",
+        "Content-Length": String(Buffer.byteLength(body)),
         "X-Lumio-Timestamp": String(ts),
         "X-Lumio-Signature": sig,
         "X-Lumio-Event": "test.ping",
         "User-Agent": "Lumio-Webhook/1.0",
       },
       body,
-      signal: controller.signal,
+      timeoutMs: 10_000,
     });
-    // opaqueredirect = ein 30x, dem wir bewusst nicht gefolgt sind.
-    if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
-      return { ok: false, errorMessage: "redirects are not allowed" };
-    }
-    if (res.ok) {
-      return { ok: true, httpStatus: res.status };
-    }
-    return { ok: false, httpStatus: res.status };
+    if (status >= 200 && status < 300) return { ok: true, httpStatus: status };
+    return {
+      ok: false,
+      httpStatus: status,
+      // A redirect is not followed: it could lead to an internal target.
+      errorMessage:
+        status >= 300 && status < 400 ? "webhook_redirect" : "webhook_http_error",
+    };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    return { ok: false, errorMessage: msg };
-  } finally {
-    clearTimeout(timeoutId);
+    if (err instanceof BlockedTargetError) {
+      return { ok: false, errorMessage: "webhook_url_not_allowed" };
+    }
+    logger.info(
+      { err: err instanceof Error ? err.message : String(err), webhookId: input.webhookId },
+      "webhook: test delivery failed"
+    );
+    return { ok: false, errorMessage: "webhook_unreachable" };
   }
+}
+
+/**
+ * Codes for webhook_deliveries.errorMessage, the same as in the worker
+ * (apps/worker/error_codes.py). Deliberately coarse: whether a connection was
+ * refused, timed out or failed in TLS would let a studio probe other hosts.
+ * The frontend translates them (apiError.*).
+ */
+const DELIVERY_ERROR_CODES = [
+  "webhook_url_not_allowed",
+  "webhook_unreachable",
+  "webhook_redirect",
+  "webhook_http_error",
+  "webhook_inactive",
+];
+
+/**
+ * errorMessage of a delivery as the studio may see it. Rows written by older
+ * workers contain the plain connection error; it is replaced by a code.
+ */
+export function publicDeliveryError(
+  errorMessage: string | null,
+  httpStatus: number | null
+): string | null {
+  if (errorMessage === null || DELIVERY_ERROR_CODES.includes(errorMessage)) {
+    return errorMessage;
+  }
+  if (errorMessage.startsWith("blocked:")) return "webhook_url_not_allowed";
+  if (errorMessage.startsWith("redirect not allowed")) return "webhook_redirect";
+  if (errorMessage === "webhook deactivated") return "webhook_inactive";
+  return httpStatus === null ? "webhook_unreachable" : "webhook_http_error";
 }

@@ -19,6 +19,9 @@
  * webhook keeps sending studio data after that session ends. Reading, the
  * test ping to the stored URL and deleting stay available.
  *
+ * The URL is checked on create and on change (400 webhook_url_not_allowed),
+ * and again on every delivery, see lib/ssrf-guard.ts.
+ *
  * Events sind eine Whitelist (siehe services/webhooks.ts); ungültige
  * Werte werden mit 400 abgelehnt, statt sie still zu schlucken.
  */
@@ -27,9 +30,11 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
 import { prisma } from "../db.js";
+import { BlockedTargetError, resolvePublicHttpsUrl } from "../lib/ssrf-guard.js";
 import { logEvent } from "../services/audit.js";
 import {
   isSupportedEvent,
+  publicDeliveryError,
   sendTestDelivery,
   SUPPORTED_EVENTS,
 } from "../services/webhooks.js";
@@ -77,6 +82,22 @@ async function ownedWebhook(tenantId: string, id: string) {
   });
 }
 
+/** False if a webhook must not be saved with this URL. */
+async function isAllowedTarget(url: string): Promise<boolean> {
+  try {
+    await resolvePublicHttpsUrl(url);
+    return true;
+  } catch (err) {
+    if (err instanceof BlockedTargetError) return false;
+    throw err;
+  }
+}
+
+const URL_NOT_ALLOWED = {
+  error: "webhook_url_not_allowed",
+  message: "The webhook URL must be https and lead to public addresses only.",
+};
+
 export async function registerWebhookRoutes(app: FastifyInstance) {
   // -------------------------------------------------------------------------
   // GET /webhooks
@@ -108,6 +129,9 @@ export async function registerWebhookRoutes(app: FastifyInstance) {
     req.requireNotImpersonated();
     const s = req.requireOwner();
     const body = createSchema.parse(req.body);
+    if (!(await isAllowedTarget(body.url))) {
+      return reply.status(400).send(URL_NOT_ALLOWED);
+    }
     const secret = generateSecret();
     const webhook = await prisma.webhook.create({
       data: {
@@ -175,6 +199,15 @@ export async function registerWebhookRoutes(app: FastifyInstance) {
       const existing = await ownedWebhook(req.tenantId, req.params.id);
       if (!existing) return reply.status(404).send({ error: "not_found" });
       const body = updateSchema.parse(req.body);
+      // The studio sends the URL with every edit. An unchanged one is not
+      // checked again, so a webhook can be renamed while its host is down.
+      if (
+        body.url !== undefined &&
+        body.url !== existing.url &&
+        !(await isAllowedTarget(body.url))
+      ) {
+        return reply.status(400).send(URL_NOT_ALLOWED);
+      }
       const webhook = await prisma.webhook.update({
         where: { id: existing.id },
         data: {
@@ -283,7 +316,12 @@ export async function registerWebhookRoutes(app: FastifyInstance) {
           updatedAt: true,
         },
       });
-      return { deliveries };
+      return {
+        deliveries: deliveries.map((d) => ({
+          ...d,
+          errorMessage: publicDeliveryError(d.errorMessage, d.httpStatus),
+        })),
+      };
     }
   );
 }

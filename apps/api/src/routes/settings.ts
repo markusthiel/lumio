@@ -12,6 +12,7 @@ import { z } from "zod";
 import { promises as dns } from "node:dns";
 
 import { prisma } from "../db.js";
+import { isBlockedIp, requestPublicHttps } from "../lib/ssrf-guard.js";
 import { config } from "../config.js";
 import { isSupportFormEnabled } from "./support.js";
 import {
@@ -436,12 +437,11 @@ export async function registerSettingsRoutes(app: FastifyInstance) {
     const domain = tenant.customDomain;
     const expectedIp = config.LUMIO_PUBLIC_IP ?? null;
 
-    // DNS-Lookup mit kurzem Timeout. dns.lookup folgt CNAMEs automatisch
-    // und liefert die finale IP. resolveCname separat nur fuer die UI-
-    // Anzeige ("die Domain ist ein CNAME auf ...").
+    // DNS-Lookup mit kurzem Timeout, folgt CNAMEs automatisch. Only addresses
+    // the check below may reach are returned: the domain is the studio's own
+    // input, and "internal address" must look the same as "unknown host".
     let dnsResolved: string[] = [];
     let dnsCname: string | null = null;
-    let dnsError: string | null = null;
     try {
       const results = await Promise.race([
         dns.resolve4(domain),
@@ -449,15 +449,17 @@ export async function registerSettingsRoutes(app: FastifyInstance) {
           setTimeout(() => rej(new Error("dns_timeout")), 5000)
         ),
       ]);
-      dnsResolved = results;
-    } catch (err) {
-      dnsError = err instanceof Error ? err.message : String(err);
-    }
-    try {
-      const cnames = await dns.resolveCname(domain);
-      if (cnames.length > 0) dnsCname = cnames[0];
+      dnsResolved = results.filter((ip) => ip === expectedIp || !isBlockedIp(ip));
     } catch {
-      // Kein CNAME → kein Fehler, ist normal bei A-Records
+      // Not resolvable (yet): the empty list says so.
+    }
+    if (dnsResolved.length > 0) {
+      try {
+        const cnames = await dns.resolveCname(domain);
+        if (cnames.length > 0) dnsCname = cnames[0];
+      } catch {
+        // Kein CNAME → kein Fehler, ist normal bei A-Records
+      }
     }
 
     // Without LUMIO_PUBLIC_IP there is no expected value to compare against,
@@ -474,20 +476,20 @@ export async function registerSettingsRoutes(app: FastifyInstance) {
     let tlsDetail: string | null = null;
     if (dnsResolved.length > 0) {
       try {
-        const res = await fetch(`https://${domain}/health`, {
+        // The domain is the studio's own input: only public addresses, plus
+        // this server's own one, which can be private in a local network.
+        await requestPublicHttps(`https://${domain}/health`, {
           method: "HEAD",
-          redirect: "manual",
-          signal: AbortSignal.timeout(5000),
+          timeoutMs: 5000,
+          alsoAllow: expectedIp ?? undefined,
         });
         // Beliebige Antwort heisst: TLS hat funktioniert
         tlsStatus = "valid";
-        void res;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         // Caddy ist noch dabei, ein Cert zu holen → ECONNREFUSED ist
         // unwahrscheinlich (Lumio-Caddy laeuft ja), eher Cert-Fehler
         // oder Connection-Reset.
-        tlsDetail = msg;
         if (
           msg.includes("CERT_") ||
           msg.includes("certificate") ||
@@ -495,6 +497,9 @@ export async function registerSettingsRoutes(app: FastifyInstance) {
           msg.includes("UNABLE_TO_VERIFY")
         ) {
           tlsStatus = "invalid";
+          // Only certificate problems are named. Other connection errors
+          // would tell which hosts and ports answer.
+          tlsDetail = msg;
         } else {
           tlsStatus = "pending";
         }
@@ -509,7 +514,6 @@ export async function registerSettingsRoutes(app: FastifyInstance) {
         resolved: dnsResolved,
         cname: dnsCname,
         correct: dnsCorrect,
-        error: dnsError,
       },
       tls: {
         status: tlsStatus,

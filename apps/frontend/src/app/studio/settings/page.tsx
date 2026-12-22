@@ -839,9 +839,7 @@ export default function StudioSettingsPage() {
                         customDomainStatus.dns.correct
                           ? t("settings.dnsCorrect", { domain: customDomainStatus.domain, ip: customDomainStatus.expectedIp ?? customDomainStatus.dns.resolved[0] ?? "" })
                           : customDomainStatus.dns.resolved.length === 0
-                          ? customDomainStatus.dns.error
-                            ? t("settings.dnsNotResolvableErr", { error: customDomainStatus.dns.error })
-                            : t("settings.dnsNotResolvable")
+                          ? t("settings.dnsNotResolvable")
                           : t("settings.dnsWrong", { actual: customDomainStatus.dns.resolved.join(", "), expected: customDomainStatus.expectedIp ?? "" })
                       }
                     />

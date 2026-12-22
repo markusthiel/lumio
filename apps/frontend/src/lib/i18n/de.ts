@@ -173,6 +173,16 @@ export const de: LocaleDict = {
       "Tenant hat eine aktive/offene Subscription. Sofort-Löschen ist nur für nicht-zahlende Tenants.",
     userNotFound: "User nicht gefunden oder nicht aktiv.",
     wrongCurrentPassword: "Aktuelles Passwort ist nicht korrekt.",
+    webhookUrlNotAllowed:
+      "Diese Webhook-Adresse ist nicht erlaubt. Sie muss mit https:// beginnen, und der Host muss existieren und darf nur öffentlich erreichbare Adressen haben.",
+    webhookUnreachable:
+      "Der Endpunkt war nicht erreichbar. Bitte prüfe die Adresse, das Zertifikat und ob der Server läuft.",
+    webhookRedirect:
+      "Der Endpunkt hat mit einer Weiterleitung geantwortet, der nicht gefolgt wird. Bitte trage die endgültige Adresse ein.",
+    webhookHttpError:
+      "Der Endpunkt hat mit einem Fehler geantwortet.",
+    webhookInactive:
+      "Der Webhook wurde vor dieser Auslieferung deaktiviert.",
     impersonationNotAllowed:
       "In einer Support-Sitzung (Impersonation) nicht möglich. Das kann nur die Person selbst tun, der das Konto gehört.",
       zipNoFiles:
@@ -1094,9 +1104,8 @@ export const de: LocaleDict = {
     checkNow: "Jetzt prüfen",
     dnsResolution: "DNS-Auflösung",
     dnsCorrect: "{domain} zeigt korrekt auf {ip}.",
-    dnsNotResolvableErr:
-      "Domain ist (noch) nicht auflösbar ({error}). Propagation kann bis zu 1h dauern.",
-    dnsNotResolvable: "Domain ist (noch) nicht auflösbar.",
+    dnsNotResolvable:
+      "Die Domain zeigt (noch) nicht auf eine öffentlich erreichbare Adresse. DNS-Änderungen können bis zu 1h dauern. Ist dieser Server nur im lokalen Netz erreichbar, trägt der Betreiber dessen Adresse als LUMIO_PUBLIC_IP ein.",
     dnsWrong:
       "Domain zeigt aktuell auf {actual} — erwartet wäre {expected}. Bitte DNS-Eintrag korrigieren.",
     tlsCert: "TLS-Zertifikat",

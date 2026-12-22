@@ -405,9 +405,11 @@ def hook():
     return "", 204
 ```
 
+**Destinazioni consentite:** l'URL deve essere `https://` e l'host può risolvere solo in indirizzi instradabili pubblicamente. Reti private, loopback, link-local, CGNAT/Tailscale (`100.64.0.0/10`), multicast, intervalli riservati e indirizzi di metadati cloud vengono rifiutati, in IPv6 anche NAT64 e 6to4. Il controllo avviene al salvataggio del webhook e di nuovo a ogni consegna; la connessione va poi esattamente all'indirizzo controllato. I reindirizzamenti non vengono seguiti.
+
 **Comportamento dei retry:** con 2xx la consegna è completa. Con 4xx (eccetto 408/429) il worker rinuncia direttamente — il ricevente ha segnalato che la richiesta così com'è non va bene. Con 5xx, un timeout o un errore di rete, il worker ritenta con backoff esponenziale (5s, 25s, 2min, 10min, 1h, poi definitivamente morto). I riceventi quindi non devono garantire il 100% di uptime, ma la gestione dovrebbe essere idempotente — lo stesso evento può arrivare più volte se il primo tentativo era un 5xx e il retry è comunque andato a buon fine.
 
-**Audit:** nello studio sotto `/studio/webhooks` → seleziona un webhook → "Ultime consegne" elenca gli ultimi 50 tentativi con stato HTTP e testo dell'errore. Riuscito = verde, morto = rosso, in attesa = giallo. Tramite `POST /webhooks/:id/test` (il pulsante "Test" nella UI) puoi inviare subito un evento `test.ping` per verificare la validazione del ricevente, senza dover aspettare un trigger reale.
+**Audit:** nello studio sotto `/studio/webhooks` → seleziona un webhook → "Ultime consegne" elenca gli ultimi 50 tentativi con stato HTTP e un testo d'errore generico; l'errore di connessione esatto si trova solo nel log del worker (consegne) o dell'API (test). Riuscito = verde, morto = rosso, in attesa = giallo. Tramite `POST /webhooks/:id/test` (il pulsante "Test" nella UI) puoi inviare subito un evento `test.ping` per verificare la validazione del ricevente, senza dover aspettare un trigger reale.
 
 **Ciclo di vita del secret:** alla creazione viene generato una volta sola e restituito nella risposta di creazione. Le GET successive non restituiscono più il secret. Se viene perso: elimina il webhook, creane uno nuovo.
 

@@ -87,6 +87,10 @@ vi.mock("../services/storage.js", () => ({
   presignGet: vi.fn(),
   deleteObject: h.deleteObject,
 }));
+// The webhook routes check the target's addresses; no real lookup here.
+vi.mock("node:dns/promises", () => ({
+  lookup: vi.fn(async () => [{ address: "8.8.8.8", family: 4 }]),
+}));
 vi.mock("../services/webhooks.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../services/webhooks.js")>();
   return { ...actual, sendTestDelivery: h.sendTestDelivery };
