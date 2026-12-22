@@ -10,7 +10,8 @@ import {
   finalKeyOf,
   incomingKey,
   isIncomingKey,
-  listIncomingObjects,
+  INCOMING_PREFIX,
+  listStoredVersions,
   MULTIPART_THRESHOLD,
   originalKey,
   uploadKey,
@@ -80,7 +81,7 @@ describe("copyObject", () => {
   });
 });
 
-describe("listIncomingObjects", () => {
+describe("listStoredVersions", () => {
   const at = new Date("2026-12-22T10:00:00Z");
 
   it("lists every version and delete marker across pages", async () => {
@@ -94,17 +95,17 @@ describe("listIncomingObjects", () => {
             NextKeyMarker: "incoming/a",
             NextVersionIdMarker: "v1",
             Versions: [
-              { Key: "incoming/a", VersionId: "v2", LastModified: at, IsLatest: true },
-              { Key: "incoming/a", VersionId: "v1", LastModified: at, IsLatest: false },
+              { Key: "incoming/a", VersionId: "v2", LastModified: at, Size: 7, IsLatest: true },
+              { Key: "incoming/a", VersionId: "v1", LastModified: at, Size: 5, IsLatest: false },
             ],
           };
     });
     const pages = [];
-    for await (const page of listIncomingObjects()) pages.push(page);
+    for await (const page of listStoredVersions(INCOMING_PREFIX)) pages.push(page);
     expect(pages.flat()).toEqual([
-      { key: "incoming/a", versionId: "v2", lastModified: at, superseded: false },
-      { key: "incoming/a", versionId: "v1", lastModified: at, superseded: true },
-      { key: "incoming/b", versionId: "d1", lastModified: at, superseded: false },
+      { key: "incoming/a", versionId: "v2", lastModified: at, sizeBytes: 7, deleteMarker: false, superseded: false },
+      { key: "incoming/a", versionId: "v1", lastModified: at, sizeBytes: 5, deleteMarker: false, superseded: true },
+      { key: "incoming/b", versionId: "d1", lastModified: at, sizeBytes: 0, deleteMarker: true, superseded: false },
     ]);
   });
 
@@ -114,12 +115,12 @@ describe("listIncomingObjects", () => {
         throw Object.assign(new Error("no"), { name: "NotImplemented" });
       }
       expect(cmd).toBeInstanceOf(ListObjectsV2Command);
-      return { IsTruncated: false, Contents: [{ Key: "incoming/a", LastModified: at }] };
+      return { IsTruncated: false, Contents: [{ Key: "incoming/a", LastModified: at, Size: 5 }] };
     });
     const pages = [];
-    for await (const page of listIncomingObjects()) pages.push(page);
+    for await (const page of listStoredVersions(INCOMING_PREFIX)) pages.push(page);
     expect(pages.flat()).toEqual([
-      { key: "incoming/a", versionId: undefined, lastModified: at, superseded: false },
+      { key: "incoming/a", versionId: undefined, lastModified: at, sizeBytes: 5, deleteMarker: false, superseded: false },
     ]);
   });
 });

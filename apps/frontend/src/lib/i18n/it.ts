@@ -73,6 +73,9 @@ export const it: LocaleDict = {
     heroGalleryProtected: "Questa galleria ha una password. Le sue foto non possono essere usate come immagine di intestazione della pagina.",
     heroFileInvalid: "Questa foto non può essere usata come immagine di intestazione: la sua galleria deve essere in questa pagina ed esservi mostrata.",
     invalidAssetKey: "Il caricamento non è stato associato a questa pagina. Caricalo di nuovo.",
+    assetNotUploaded: "Il file non è arrivato nello spazio di archiviazione. Caricalo di nuovo.",
+    assetTooLarge: "Il file è troppo grande. Le immagini possono avere al massimo 10 MB, la musica 30 MB.",
+    assetUploadLimit: "Qui è stato caricato troppo in poco tempo. I file non utilizzati vengono rimossi dopo un giorno. Riprova più tardi.",
     billingDisabled: "La registrazione self-service non è disponibile.",
     cannotDelete:
       "I broadcast in invio o già inviati non possono essere eliminati.",

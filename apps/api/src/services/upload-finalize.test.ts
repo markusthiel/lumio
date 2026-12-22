@@ -86,7 +86,7 @@ vi.mock("./storage.js", async (importActual) => {
         ? { sizeBytes: BigInt(o.body.length), eTag: `"${o.body}"`, versionId: o.versionId }
         : null;
     },
-    listIncomingObjects: async function* () {
+    listStoredVersions: async function* () {
       yield [...h.objects]
         .filter(([key]) => key.startsWith("incoming/"))
         .map(([key, o]) => ({ key, versionId: o.versionId, superseded: false }));

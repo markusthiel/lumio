@@ -179,6 +179,16 @@ Cosa significa per il bucket:
   fatturano l'oggetto eliminato in `incoming/` per quel periodo.
 - **I backup** possono escludere `incoming/`.
 
+## Immagini di intestazione, loghi e musica della presentazione
+
+Si trovano in `t/<studio>/galleries/<galleria>/assets/` e
+`t/<studio>/pages/<pagina>/assets/`. Quando si carica un file di questo tipo,
+l'API elimina i file della stessa galleria o pagina che hanno più di un giorno e
+non sono più utilizzati, in un bucket versionato comprese le loro versioni
+(permessi: `s3:ListBucketVersions`, `s3:DeleteObjectVersion`). Fino ad allora i
+file non utilizzati possono occupare al massimo 100 MB per galleria o pagina, e
+in un'ora se ne possono caricare al massimo 100 MB.
+
 ## Hetzner Object Storage
 
 Archiviazione compatibile S3 a Falkenstein, Norimberga o Helsinki. GDPR,

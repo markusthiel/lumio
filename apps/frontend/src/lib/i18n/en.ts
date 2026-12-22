@@ -76,6 +76,9 @@ export const en = {
     heroGalleryProtected: "This gallery has a password. Its photos cannot be used as the page's header image.",
     heroFileInvalid: "This photo cannot be used as header image: its gallery must be on this page and shown there.",
     invalidAssetKey: "The upload could not be assigned to this page. Please upload it again.",
+    assetNotUploaded: "The file has not arrived in storage. Please upload it again.",
+    assetTooLarge: "The file is too large. Images can be up to 10 MB, music up to 30 MB.",
+    assetUploadLimit: "Too much was uploaded here in a short time. Files that are not used are removed after a day. Please try again later.",
     billingDisabled: "Self-service sign-up is not available.",
     cannotDelete:
       "Broadcasts that are sending or already sent cannot be deleted.",

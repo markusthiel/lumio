@@ -42,10 +42,11 @@ import {
   customerGalleryAccess,
   customerStillHasAccess,
 } from "../services/customer-auth.js";
+import { checkHeaderAssets, checkHeaderAssetUpload } from "../services/header-assets.js";
 import { checkActiveGalleriesLimit, checkFeatureAvailable } from "../services/usage.js";
 import { publishEvent } from "../services/webhooks.js";
 import { galleryAccessWhere, canAccessGallery, canDeleteGallery } from "../lib/gallery-access.js";
-import { isGalleryAssetRef, servableGalleryAsset } from "../lib/gallery-asset-key.js";
+import { galleryAssetPrefix, isGalleryAssetRef, servableGalleryAsset } from "../lib/gallery-asset-key.js";
 import {
   createVisitorToken,
   heroPreviewSignature,
@@ -1072,6 +1073,9 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
           downloadEnabled: true,
           downloadOriginalsEnabled: true,
           downloadWebEnabled: true,
+          heroUrl: true,
+          eventLogoUrl: true,
+          slideshowAudioUrl: true,
         },
       });
       if (!existing) return reply.status(404).send({ error: "not_found" });
@@ -1082,6 +1086,12 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
           return reply.status(400).send({ error: "invalid_asset_key" });
         }
       }
+      const assetProblem = await checkHeaderAssets([
+        { kind: "hero", key: body.heroUrl, current: existing.heroUrl },
+        { kind: "logo", key: body.eventLogoUrl, current: existing.eventLogoUrl },
+        { kind: "audio", key: body.slideshowAudioUrl, current: existing.slideshowAudioUrl },
+      ]);
+      if (assetProblem) return reply.status(400).send(assetProblem);
       if (!resolveDownloadFlags(existing, body).ok) {
         return reply.status(400).send({ error: "download_variant_required" });
       }
@@ -3086,7 +3096,7 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
   // Client beim PATCH der Galerie als eventLogoUrl/heroUrl/
   // slideshowAudioUrl einträgt.
   //
-  // Limits:
+  // Limits (services/header-assets.ts), hier und beim PATCH geprüft:
   //   logo, hero  → image/*, max 10 MB
   //   audio       → audio/*, max 30 MB (3-5 min MP3 ist meist <10 MB,
   //                 längere Tracks knapp drüber)
@@ -3095,7 +3105,7 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
     Body: {
       kind: "logo" | "hero" | "audio";
       contentType: string;
-      contentLength?: number;
+      contentLength: number;
     };
   }>("/galleries/:id/assets/presign", async (req, reply) => {
     const s = req.requireAuth();
@@ -3103,13 +3113,12 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
     const schema = z.object({
       kind: z.enum(["logo", "hero", "audio"]),
       contentType: z.string().min(1).max(100),
-      contentLength: z.number().int().positive().optional(),
+      contentLength: z.number().int().positive(),
     });
     const body = schema.parse(req.body);
 
     // Pro Asset-Kind separate Validation. Wir machen das hier statt
-    // im zod-Schema, damit die Fehlermeldung passt ("audio darf bis
-    // 30 MB" vs "image bis 10 MB").
+    // im zod-Schema, damit die Fehlermeldung passt.
     //
     // The declared type picks the key's extension from an allowlist. That
     // is defence in depth, not the protection: a presigned PUT does not
@@ -3125,18 +3134,12 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
           message: "Accepted audio formats: MP3, M4A, AAC, OGG, Opus, WebM, WAV, FLAC, AIFF.",
         });
       }
-      if (body.contentLength && body.contentLength > 30 * 1024 * 1024) {
-        return reply.status(400).send({ error: "audio too large (max 30 MB)" });
-      }
     } else {
       if (!ext) {
         return reply.status(400).send({
           error: "must be image/*",
           message: "Accepted image formats: JPEG, PNG, WebP, GIF, AVIF, HEIC, HEIF, TIFF, BMP, ICO, SVG.",
         });
-      }
-      if (body.contentLength && body.contentLength > 10 * 1024 * 1024) {
-        return reply.status(400).send({ error: "image too large (max 10 MB)" });
       }
     }
 
@@ -3150,13 +3153,22 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
     });
     if (!gallery) return reply.status(404).send({ error: "not_found" });
 
+    const prefix = galleryAssetPrefix(gallery.tenantId, gallery.id);
+    const refused = await checkHeaderAssetUpload(
+      gallery.tenantId,
+      prefix,
+      body.kind,
+      body.contentLength
+    );
+    if (refused) return reply.status(refused.status).send(refused.body);
+
     // Storage-Key-Schema:
     //   t/<tenant>/galleries/<gallery>/assets/<kind>-<rand>.<ext>
     // Die Random-Komponente verhindert Browser-Cache-Probleme nach
     // Re-Upload (alte URL ist tot, neue lebt — kein "alter Cache zeigt
     // altes Logo"-Effekt).
     const rand = randomBytes(8).toString("hex");
-    const storageKey = `t/${gallery.tenantId}/galleries/${gallery.id}/assets/${body.kind}-${rand}.${ext}`;
+    const storageKey = `${prefix}${body.kind}-${rand}.${ext}`;
 
     const uploadUrl = await presignPut({
       key: storageKey,

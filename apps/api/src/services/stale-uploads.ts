@@ -44,7 +44,8 @@ import {
   finalKeyOf,
   headObject,
   isUnsupported,
-  listIncomingObjects,
+  INCOMING_PREFIX,
+  listStoredVersions,
   listMultipartUploadIds,
   MULTIPART_THRESHOLD,
   PRESIGN_PUT_TTL,
@@ -373,7 +374,7 @@ export async function cleanupIncomingLeftovers(now: Date = new Date()): Promise<
   let removed = 0;
   let failed = 0;
   try {
-    for await (const page of listIncomingObjects()) {
+    for await (const page of listStoredVersions(INCOMING_PREFIX)) {
       const old = page.filter((o) => o.lastModified && o.lastModified < cutoff);
       if (old.length === 0) continue;
       const used = await prisma.file.findMany({

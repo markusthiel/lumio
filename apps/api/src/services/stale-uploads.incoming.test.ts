@@ -40,7 +40,7 @@ vi.mock("../db.js", () => ({
 }));
 vi.mock("./storage.js", async (orig) => ({
   ...(await orig<typeof import("./storage.js")>()),
-  listIncomingObjects: async function* () {
+  listStoredVersions: async function* () {
     yield* h.pages;
   },
   deleteObject: h.deleteObject,

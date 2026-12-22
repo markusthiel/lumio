@@ -36,7 +36,7 @@ import {
   incomingKey,
   INCOMING_PREFIX,
   isIncomingKey,
-  listIncomingObjects,
+  listStoredVersions,
   MULTIPART_THRESHOLD,
 } from "./storage.js";
 import { checkUploadedSize, rejectUpload } from "./upload-verify.js";
@@ -261,7 +261,7 @@ async function resumeCopies(): Promise<void> {
  *  renders the same original once more. Nothing is copied here. */
 async function requeueMovedUploads(): Promise<void> {
   try {
-    for await (const page of listIncomingObjects()) {
+    for await (const page of listStoredVersions(INCOMING_PREFIX)) {
       const rows = await prisma.file.findMany({
         where: {
           storageKey: { in: [...new Set(page.map((o) => finalKeyOf(o.key)))] },

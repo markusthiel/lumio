@@ -45,6 +45,7 @@ import {
 import { hashPassword, type SessionContext } from "../services/auth.js";
 import { isFeatureEnabled } from "../services/feature-flags.js";
 import { logEvent } from "../services/audit.js";
+import { checkHeaderAssets, checkHeaderAssetUpload } from "../services/header-assets.js";
 import { deleteObject, presignGet, presignPut } from "../services/storage.js";
 import { resolveCoverThumbs } from "../services/gallery-covers.js";
 import { galleryAccessWhere } from "../lib/gallery-access.js";
@@ -101,7 +102,7 @@ const addGallerySchema = z.object({ galleryId: z.string().uuid() });
 const presignSchema = z.object({
   kind: z.enum(["hero", "logo"]),
   contentType: z.string().min(1).max(100),
-  contentLength: z.number().int().positive().optional(),
+  contentLength: z.number().int().positive(),
 });
 
 /** Photos per gallery offered as header image. Enough to pick from, bounded. */
@@ -476,6 +477,11 @@ export async function registerLandingPageRoutes(app: FastifyInstance) {
         return reply.status(400).send({ error: "invalid_asset_key" });
       }
     }
+    const assetProblem = await checkHeaderAssets([
+      { kind: "hero", key: body.heroUrl, current: existing.heroUrl },
+      { kind: "logo", key: body.eventLogoUrl, current: existing.eventLogoUrl },
+    ]);
+    if (assetProblem) return reply.status(400).send(assetProblem);
     if (body.heroFileId) {
       const hero = await resolvePageHeroFile({
         id,
@@ -641,14 +647,14 @@ export async function registerLandingPageRoutes(app: FastifyInstance) {
     if (!/^image\/(jpeg|png|webp|gif|avif|svg\+xml)$/.test(body.contentType)) {
       return reply.status(400).send({ error: "must be an image" });
     }
-    if (body.contentLength && body.contentLength > 10 * 1024 * 1024) {
-      return reply.status(400).send({ error: "image too large (max 10 MB)" });
-    }
     const page = await loadPage(tenantId, id);
     if (!page) return reply.status(404).send({ error: "not_found" });
+    const prefix = pageAssetPrefix(tenantId, id);
+    const refused = await checkHeaderAssetUpload(tenantId, prefix, body.kind, body.contentLength);
+    if (refused) return reply.status(refused.status).send(refused.body);
 
     const ext = body.contentType.split("/")[1]?.split("+")[0] ?? "bin";
-    const storageKey = `${pageAssetPrefix(tenantId, id)}${body.kind}-${randomBytes(8).toString("hex")}.${ext}`;
+    const storageKey = `${prefix}${body.kind}-${randomBytes(8).toString("hex")}.${ext}`;
     const uploadUrl = await presignPut({
       key: storageKey,
       contentType: body.contentType,

@@ -139,6 +139,10 @@ Was das für den Bucket bedeutet:
 - **Kosten:** Die Kopie bleibt im Bucket und verursacht keinen ausgehenden Traffic. Anbieter mit Mindestspeicherdauer (z.B. Wasabi, 90 Tage) berechnen das gelöschte Objekt in `incoming/` für diese Zeit.
 - **Backups** können `incoming/` auslassen.
 
+## Headerbilder, Logos und Diashow-Musik
+
+Sie liegen unter `t/<Studio>/galleries/<Galerie>/assets/` und `t/<Studio>/pages/<Seite>/assets/`. Beim Hochladen einer solchen Datei löscht die API die Dateien derselben Galerie oder Seite, die älter als ein Tag sind und nicht mehr verwendet werden, bei einem versionierten Bucket samt ihren Versionen (Rechte: `s3:ListBucketVersions`, `s3:DeleteObjectVersion`). Bis dahin dürfen nicht verwendete Dateien höchstens 100 MB je Galerie oder Seite belegen, und innerhalb einer Stunde lassen sich dort höchstens 100 MB hochladen.
+
 ## Hetzner Object Storage
 
 S3-kompatibler Storage in Falkenstein, Nürnberg oder Helsinki. DSGVO, deutscher Anbieter.

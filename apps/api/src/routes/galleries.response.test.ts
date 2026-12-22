@@ -18,6 +18,7 @@ vi.mock("../config.js", () => ({
     DEPLOYMENT_MODE: "single",
     PUBLIC_URL: "http://localhost:3000",
     BILLING_ENABLED: false,
+    LOG_LEVEL: "silent",
   },
 }));
 vi.mock("../db.js", () => ({

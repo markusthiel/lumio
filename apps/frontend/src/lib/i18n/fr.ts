@@ -76,6 +76,9 @@ export const fr = {
     heroGalleryProtected: "Cette galerie a un mot de passe. Ses photos ne peuvent pas être utilisées comme image d’en-tête de la page.",
     heroFileInvalid: "Cette photo ne peut pas être utilisée comme image d'en-tête : sa galerie doit être sur cette page et y être affichée.",
     invalidAssetKey: "L'import n'a pas pu être associé à cette page. Veuillez l'importer à nouveau.",
+    assetNotUploaded: "Le fichier n'est pas arrivé dans le stockage. Veuillez l'importer à nouveau.",
+    assetTooLarge: "Le fichier est trop volumineux. La limite est de 10 Mo pour les images et de 30 Mo pour la musique.",
+    assetUploadLimit: "Trop de données ont été importées ici en peu de temps. Les fichiers inutilisés sont supprimés après un jour. Veuillez réessayer plus tard.",
     billingDisabled: "L'inscription en libre-service n'est pas disponible.",
     cannotDelete:
       "Les diffusions en cours d'envoi ou déjà envoyées ne peuvent pas être supprimées.",

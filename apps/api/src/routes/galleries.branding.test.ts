@@ -41,6 +41,7 @@ vi.mock("../services/storage.js", () => ({
   getObjectStream: vi.fn(),
 }));
 vi.mock("../services/tenant.js", () => ({ isTenantPubliclyVisible: () => true }));
+vi.mock("../logger.js", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock("../services/queue.js", () => ({ enqueue: vi.fn(), Queues: {} }));
 vi.mock("../services/audit.js", () => ({ logEvent: vi.fn() }));
 vi.mock("../services/webhooks.js", () => ({ publishEvent: vi.fn() }));

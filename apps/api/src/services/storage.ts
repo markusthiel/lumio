@@ -497,6 +497,7 @@ export interface StoredObjectInfo {
   versionId?: string;
   /** Lets a copy insist on exactly this content, see copyObject(). */
   eTag?: string;
+  lastModified?: Date;
 }
 
 /** Size and version of a stored object, or null if there is none. Other
@@ -510,6 +511,7 @@ export async function headObject(key: string): Promise<StoredObjectInfo | null> 
       sizeBytes: BigInt(res.ContentLength ?? 0),
       versionId: res.VersionId,
       eTag: res.ETag,
+      lastModified: res.LastModified,
     };
   } catch (err) {
     const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
@@ -547,20 +549,23 @@ export async function copyObject(opts: {
   return { versionId: res.VersionId };
 }
 
-export interface IncomingObject {
+export interface StoredVersion {
   key: string;
   versionId?: string;
   lastModified?: Date;
+  /** 0 for a delete marker. */
+  sizeBytes: number;
+  deleteMarker: boolean;
   /** An older version: something newer is stored under the same key. */
   superseded: boolean;
 }
 
-/** Everything stored under the incoming prefix, page by page. Includes older
+/** Everything stored under a prefix, page by page. Includes older
  *  versions and delete markers where the store lists them; a store that does
  *  not (or a key without the right) gets a plain listing. */
-export async function* listIncomingObjects(): AsyncGenerator<IncomingObject[]> {
+export async function* listStoredVersions(prefix: string): AsyncGenerator<StoredVersion[]> {
   const client = getS3Client();
-  const base = { Bucket: getBucket(), Prefix: INCOMING_PREFIX };
+  const base = { Bucket: getBucket(), Prefix: prefix };
   try {
     let KeyMarker: string | undefined;
     let VersionIdMarker: string | undefined;
@@ -568,10 +573,14 @@ export async function* listIncomingObjects(): AsyncGenerator<IncomingObject[]> {
       const res = await client.send(
         new ListObjectVersionsCommand({ ...base, KeyMarker, VersionIdMarker })
       );
-      yield [...(res.Versions ?? []), ...(res.DeleteMarkers ?? [])].map((v) => ({
+      const versions = (res.Versions ?? []).map((v) => ({ ...v, deleteMarker: false }));
+      const markers = (res.DeleteMarkers ?? []).map((m) => ({ ...m, Size: 0, deleteMarker: true }));
+      yield [...versions, ...markers].map((v) => ({
         key: v.Key!,
         versionId: v.VersionId,
         lastModified: v.LastModified,
+        sizeBytes: v.Size ?? 0,
+        deleteMarker: v.deleteMarker,
         superseded: v.IsLatest === false,
       }));
       if (!res.IsTruncated || !res.NextKeyMarker) return;
@@ -588,6 +597,8 @@ export async function* listIncomingObjects(): AsyncGenerator<IncomingObject[]> {
       key: o.Key!,
       versionId: undefined,
       lastModified: o.LastModified,
+      sizeBytes: o.Size ?? 0,
+      deleteMarker: false,
       superseded: false,
     }));
     ContinuationToken = res.IsTruncated ? res.NextContinuationToken : undefined;

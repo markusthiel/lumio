@@ -139,6 +139,10 @@ What this means for the bucket:
 - **Costs:** the copy stays inside the bucket and causes no egress. Providers with a minimum storage duration (e.g. Wasabi, 90 days) bill the deleted object in `incoming/` for that time.
 - **Backups** can leave out `incoming/`.
 
+## Header images, logos and slideshow music
+
+They are stored under `t/<studio>/galleries/<gallery>/assets/` and `t/<studio>/pages/<page>/assets/`. When such a file is uploaded, the API deletes the files of the same gallery or page that are older than a day and no longer used, on a versioned bucket including their versions (rights: `s3:ListBucketVersions`, `s3:DeleteObjectVersion`). Unused files may take up at most 100 MB per gallery or page until then, and at most 100 MB can be uploaded to one within an hour.
+
 ## Hetzner Object Storage
 
 S3-compatible storage in Falkenstein, Nuremberg or Helsinki. GDPR, German provider.
