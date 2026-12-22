@@ -164,6 +164,7 @@ export const fr = {
     notPendingDeletion: "Ce studio n'est pas en délai de grâce.",
     notScheduled: "Aucun archivage n'est prévu.",
     onlinePaymentUnavailable: "Le paiement en ligne est actuellement indisponible.",
+    internalError: "Une erreur inattendue s'est produite. Veuillez réessayer.",
     orderChanged: "La commande a changé entre-temps. Rechargez la page et réessayez.",
     onlinePaymentReceived: "Le client a déjà payé en ligne. La commande apparaîtra bientôt comme payée ; remboursez-la si vous ne souhaitez pas l'honorer.",
     onlinePaymentProcessing: "Le paiement en ligne du client est en cours de traitement. Réessayez une fois qu'il aura abouti ou échoué.",

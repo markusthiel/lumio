@@ -24,3 +24,15 @@ export class PrintOrderError extends Error {
     this.name = "PrintOrderError";
   }
 }
+
+/**
+ * A cart that cannot be ordered as it is. The message may be shown to the
+ * visitor. Every other error thrown while pricing or ordering is internal
+ * and must not reach them.
+ */
+export class CartError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CartError";
+  }
+}

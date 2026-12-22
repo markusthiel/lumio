@@ -164,6 +164,7 @@ export const en = {
     notPendingDeletion: "This tenant is not in the grace period.",
     notScheduled: "No archiving is scheduled.",
     onlinePaymentUnavailable: "Online payment is currently unavailable.",
+    internalError: "An unexpected error occurred. Please try again.",
     orderChanged: "The order has changed in the meantime. Reload the page and try again.",
     onlinePaymentReceived: "The client has already paid online. The order will show as paid shortly; refund it if you do not want to fulfil it.",
     onlinePaymentProcessing: "The client's online payment is being processed right now. Try again once it has gone through or failed.",

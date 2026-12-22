@@ -22,7 +22,7 @@ import {
 } from "./customer-data.js";
 import { getInvoiceSettings } from "./shop.js";
 import { newConfirmationToken } from "./confirmation-token.js";
-import { PrintOrderError } from "./order-error.js";
+import { CartError, PrintOrderError } from "./order-error.js";
 import {
   tmplPrintOrderConfirmGuest,
   tmplPrintOrderPaidGuest,
@@ -40,14 +40,45 @@ import {
   tenantMailLocale,
 } from "../mail-i18n.js";
 
-// Order-Number: LP-YYYYMMDD-XXXX, mit XXXX = 4 hex random.
-// Kurz genug zum telefonieren, lang genug fuer Eindeutigkeit.
+// Order-Number: LP-YYYYMMDD-XXXXXXXXXX, 10 random hex digits. Still short
+// enough to read out on the phone. Orders from before have 4 digits; their
+// numbers stay valid.
 import { randomBytes } from "node:crypto";
+
+/** Random bytes in an order number. The number is unique across all studios,
+ *  so two bytes (65,536 a day) collided on busy days; five do not. */
+const ORDER_NUMBER_RANDOM_BYTES = 5;
+/** Attempts to store an order before a number collision is given up on. */
+const ORDER_NUMBER_ATTEMPTS = 3;
+
 function generateOrderNumber(): string {
   const now = new Date();
   const yyyymmdd = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, "0")}${String(now.getUTCDate()).padStart(2, "0")}`;
-  const rand = randomBytes(2).toString("hex").toUpperCase();
+  const rand = randomBytes(ORDER_NUMBER_RANDOM_BYTES).toString("hex").toUpperCase();
   return `LP-${yyyymmdd}-${rand}`;
+}
+
+/** Runs `create` with a new order number, and again with another one when
+ *  that number is already taken. */
+async function withOrderNumber<T>(
+  create: (orderNumber: string) => Promise<T>
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await create(generateOrderNumber());
+    } catch (err) {
+      if (attempt >= ORDER_NUMBER_ATTEMPTS || !isOrderNumberTaken(err)) throw err;
+    }
+  }
+}
+
+function isOrderNumberTaken(err: unknown): boolean {
+  const e = err as { code?: unknown; meta?: { target?: unknown } } | null;
+  return (
+    e?.code === "P2002" &&
+    Array.isArray(e.meta?.target) &&
+    e.meta.target.includes("orderNumber")
+  );
 }
 
 // =============================================================================
@@ -163,10 +194,10 @@ export function resolveCartItemPricing(
     if (v.finishOptions.length > 0) {
       finishOption = v.finishOptions.find((f) => f.id === i.finishOptionId) ?? null;
       if (!finishOption) {
-        throw new Error(`Finish option required for variant ${i.variantId}`);
+        throw new CartError(`Finish option required for variant ${i.variantId}`);
       }
     } else if (i.finishOptionId) {
-      throw new Error(`Variant ${i.variantId} has no finish options`);
+      throw new CartError(`Variant ${i.variantId} has no finish options`);
     }
     const unit = tierUnit + (finishOption?.priceDeltaCents ?? 0);
 
@@ -226,7 +257,7 @@ export async function priceCart(opts: {
   shippingMethodId: string | null;
 }): Promise<PricingResult> {
   if (opts.items.length === 0) {
-    throw new Error("Cart leer");
+    throw new CartError("Cart leer");
   }
 
   // Tenant-Config holen (VAT, Currency, Fee-Override)
@@ -234,7 +265,7 @@ export async function priceCart(opts: {
     where: { tenantId: opts.tenantId },
   });
   if (!cfg || !cfg.enabled) {
-    throw new Error("Print-Shop nicht aktiv");
+    throw new CartError("Print-Shop nicht aktiv");
   }
 
   // Plan-Fee-Default holen
@@ -262,7 +293,7 @@ export async function priceCart(opts: {
   });
   const variantMap = new Map(variants.map((v) => [v.id, v]));
   if (variantMap.size !== new Set(variantIds).size) {
-    throw new Error("Eine Variante ist nicht (mehr) verfuegbar");
+    throw new CartError("Eine Variante ist nicht (mehr) verfuegbar");
   }
 
   // Files verifizieren — muessen in der Galerie liegen + tenant-owned.
@@ -307,7 +338,7 @@ export async function priceCart(opts: {
         enabled: true,
       },
     });
-    if (!sm) throw new Error("Versandmethode unbekannt");
+    if (!sm) throw new CartError("Versandmethode unbekannt");
     shippingCents = resolveShippingCents(
       sm.priceCents,
       sm.freeShippingThresholdCents,
@@ -409,7 +440,7 @@ export async function createOrder(input: CheckoutInput): Promise<{
     shippingMethodId: input.shippingMethodId,
   });
   if (!totals.isPickupDelivery && !input.shippingAddress) {
-    throw new Error("Lieferadresse erforderlich fuer diese Versandmethode");
+    throw new CartError("Lieferadresse erforderlich fuer diese Versandmethode");
   }
   // A courier needs a phone number; pickup does not. Only known now, once
   // priceCart() has resolved the shipping method.
@@ -431,13 +462,12 @@ export async function createOrder(input: CheckoutInput): Promise<{
     where: { id: input.items[0].variantId },
     include: { printProduct: { select: { providerKey: true } } },
   });
-  if (!firstVariant) throw new Error("Variante nicht gefunden");
+  if (!firstVariant) throw new CartError("Variante nicht gefunden");
   const providerKey = firstVariant.printProduct.providerKey;
 
-  const orderNumber = generateOrderNumber();
   const confirmation = newConfirmationToken();
 
-  const order = await prisma.$transaction(async (tx) => {
+  const insertOrder = (orderNumber: string) => prisma.$transaction(async (tx) => {
     await lockOrderableFiles(
       tx,
       totals.items.map((i) => i.fileId)
@@ -508,16 +538,19 @@ export async function createOrder(input: CheckoutInput): Promise<{
       },
     });
   });
+  const { id: orderId, orderNumber } = await withOrderNumber(
+    async (orderNumber) => ({ ...(await insertOrder(orderNumber)), orderNumber })
+  );
 
   // Order received: tell the customer (and the studio, for an offline
   // invoice — see studioNewOrderMailTrigger). The order is still
   // 'pending_payment' here; the payment mail follows once it is paid.
-  void sendOrderMails(order.id, "created").catch((err) =>
-    logger.warn({ err, orderId: order.id }, "print.order.mail_failed")
+  void sendOrderMails(orderId, "created").catch((err) =>
+    logger.warn({ err, orderId }, "print.order.mail_failed")
   );
 
   return {
-    orderId: order.id,
+    orderId,
     orderNumber,
     confirmationToken: confirmation.token,
     totals,

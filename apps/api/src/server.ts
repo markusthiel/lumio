@@ -11,6 +11,7 @@ import sensible from "@fastify/sensible";
 import { ZodError } from "zod";
 
 import { config } from "./config.js";
+import { errorStatus } from "./lib/public-error.js";
 import { parseTrustProxy } from "./lib/trust-proxy.js";
 import { registerRateLimit } from "./lib/rate-limit.js";
 import { logger, loggerOptions } from "./logger.js";
@@ -206,7 +207,7 @@ async function buildServer() {
         details: err.validation,
       });
     }
-    const status = err.statusCode ?? 500;
+    const status = errorStatus(err);
     return reply.status(status).send({
       error: status >= 500 ? "internal_error" : err.name,
       message: status >= 500 ? "Internal server error" : err.message,

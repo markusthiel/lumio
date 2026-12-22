@@ -163,6 +163,7 @@ export const it: LocaleDict = {
     notPendingDeletion: "Questo tenant non è nel periodo di tolleranza.",
     notScheduled: "Nessuna archiviazione programmata.",
     onlinePaymentUnavailable: "Il pagamento online non è attualmente disponibile.",
+    internalError: "Si è verificato un errore imprevisto. Riprova.",
     orderChanged: "Nel frattempo l'ordine è cambiato. Ricarica la pagina e riprova.",
     onlinePaymentReceived: "Il cliente ha già pagato online. L'ordine risulterà pagato a breve; rimborsalo se non vuoi evaderlo.",
     onlinePaymentProcessing: "Il pagamento online del cliente è in elaborazione. Riprova quando sarà riuscito o fallito.",

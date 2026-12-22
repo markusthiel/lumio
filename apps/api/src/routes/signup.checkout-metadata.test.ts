@@ -27,7 +27,7 @@ vi.mock("../db.js", () => ({
     tenant: {
       findUnique: vi.fn().mockResolvedValue(null),
       update: vi.fn().mockResolvedValue({}),
-      delete: vi.fn(),
+      delete: vi.fn().mockResolvedValue({}),
     },
     $transaction: vi.fn(async (cb: (t: typeof tx) => unknown) => cb(tx)),
   },
@@ -35,7 +35,7 @@ vi.mock("../db.js", () => ({
 vi.mock("../services/stripe-client.js", () => ({
   isStripeEnabled: () => true,
   getStripe: () => ({
-    customers: { create: vi.fn().mockResolvedValue({ id: "cus_1" }), del: vi.fn() },
+    customers: { create: vi.fn().mockResolvedValue({ id: "cus_1" }), del: vi.fn().mockResolvedValue({}) },
     checkout: { sessions: { create: sessionsCreate } },
   }),
 }));
@@ -61,7 +61,7 @@ describe("POST /signup checkout metadata", () => {
     sessionsCreate.mockReset().mockResolvedValue({ id: "cs_test_1", url: "https://x" });
   });
 
-  it("stores the signup user's id in the checkout session metadata", async () => {
+  const signup = async () => {
     const app = Fastify();
     await app.register(cookie);
     await registerSignupRoutes(app);
@@ -77,6 +77,11 @@ describe("POST /signup checkout metadata", () => {
       },
     });
     await app.close();
+    return res;
+  };
+
+  it("stores the signup user's id in the checkout session metadata", async () => {
+    const res = await signup();
     expect(res.statusCode).toBe(200);
     expect(sessionsCreate).toHaveBeenCalledTimes(1);
     expect(sessionsCreate.mock.calls[0][0].metadata).toEqual({
@@ -84,5 +89,18 @@ describe("POST /signup checkout metadata", () => {
       lumio_signup: "true",
       lumio_signup_user_id: "user-1",
     });
+  });
+
+  it("does not show the visitor Stripe's text", async () => {
+    sessionsCreate.mockRejectedValue(
+      Object.assign(new Error("The key sk_x has no access to acct_x"), {
+        statusCode: 403,
+        code: "account_invalid",
+      })
+    );
+    const res = await signup();
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error).toBe("account_invalid");
+    expect(res.body).not.toMatch(/sk_x|acct_x/);
   });
 });

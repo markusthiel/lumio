@@ -1,7 +1,7 @@
 /**
  * Lumio API — confirmation token of a print order (#134)
  *
- * The order number (LP-YYYYMMDD-XXXX) is short on purpose — it is read out
+ * The order number (LP-YYYYMMDD-XXXXXXXXXX) is short on purpose — it is read out
  * on the phone — and therefore guessable. The confirmation page needs a
  * secret on top: a random token that the checkout hands to the buyer and
  * that is part of the confirmation URL.

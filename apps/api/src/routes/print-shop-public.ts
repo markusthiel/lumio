@@ -34,6 +34,7 @@ import {
   getInvoiceSettings,
   resolveDefaultCountry,
 } from "../services/print/shop.js";
+import { CartError, PrintOrderError } from "../services/print/order-error.js";
 import { createPaymentIntentForOrder } from "../services/print/payment.js";
 import { isOnlinePrintPaymentConfigured } from "../services/stripe-client.js";
 import { getPrintProvider } from "../services/print/providers.js";
@@ -290,9 +291,12 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
         if (err instanceof CheckoutValidationError) {
           return reply.status(400).send({ error: err.code, message: err.message });
         }
+        // Anything unexpected goes to the central error handler, which logs
+        // it and answers without details.
+        if (!(err instanceof CartError)) throw err;
         return reply.status(400).send({
           error: "price_failed",
-          message: err instanceof Error ? err.message : "Fehler",
+          message: err.message,
         });
       }
     }
@@ -430,8 +434,10 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
         };
       } catch (err) {
         // A value that fails validation carries its own stable code and the
-        // field concerned, so the frontend can translate it; everything else
-        // stays the generic checkout_failed.
+        // field concerned, so the frontend can translate it. A cart that
+        // cannot be ordered stays checkout_failed with its reason. Anything
+        // unexpected goes to the central error handler, which logs it and
+        // answers without details.
         if (err instanceof CheckoutValidationError) {
           return reply.status(400).send({
             error: err.code,
@@ -439,9 +445,15 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
             ...(err.field ? { field: err.field } : {}),
           });
         }
+        if (err instanceof PrintOrderError) {
+          return reply
+            .status(409)
+            .send({ error: err.code, message: err.message });
+        }
+        if (!(err instanceof CartError)) throw err;
         return reply.status(400).send({
           error: "checkout_failed",
-          message: err instanceof Error ? err.message : "Fehler",
+          message: err.message,
         });
       }
     }
@@ -450,8 +462,8 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
   // ----------------------------------------------------------------------
   // GET /g/:slug/print-shop/order/:orderNumber?token=...
   // ----------------------------------------------------------------------
-  // Confirmation page. The order number alone is guessable
-  // (LP-YYYYMMDD + 4 hex), so the order is shown only with the confirmation
+  // Confirmation page. The order number alone proves nothing (it is read out
+  // on the phone, and older ones are guessable), so the order is shown only with the confirmation
   // token the checkout handed to the buyer (#134). Unknown number, order of
   // another gallery, missing or wrong token: all the same 404, so the
   // answer says nothing about which order numbers exist.

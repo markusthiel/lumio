@@ -21,6 +21,7 @@ import { describe, it, expect } from "vitest";
 import Fastify from "fastify";
 import { z } from "zod";
 import { ZodError } from "zod";
+import { errorStatus } from "./lib/public-error.js";
 
 /** The handler under test, kept in step with server.ts by review — the same
  *  convention the other route tests here use for schemas. */
@@ -44,7 +45,7 @@ function attachErrorHandler(app: ReturnType<typeof Fastify>) {
         details: err.validation,
       });
     }
-    const status = err.statusCode ?? 500;
+    const status = errorStatus(err);
     return reply.status(status).send({
       error: status >= 500 ? "internal_error" : err.name,
       message: status >= 500 ? "Internal server error" : err.message,

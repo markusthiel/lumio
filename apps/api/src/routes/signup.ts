@@ -435,10 +435,9 @@ export async function registerSignupRoutes(app: FastifyInstance) {
         err && typeof err === "object" && "code" in err
           ? String((err as { code: string }).code)
           : "stripe_error";
+      // Not Stripe's own text: it can name keys and accounts. It is in the log.
       const message =
-        err && typeof err === "object" && "message" in err
-          ? String((err as { message: string }).message)
-          : "Stripe-Fehler beim Sign-up.";
+        "Die Anmeldung konnte bei Stripe nicht abgeschlossen werden. Bitte prüfe deine Angaben oder versuche es später noch einmal.";
       return reply.status(status >= 400 && status < 600 ? status : 500).send({
         error: code,
         message,

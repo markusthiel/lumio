@@ -164,6 +164,7 @@ export const fi = {
     notPendingDeletion: "Tämä studio ei ole armonaikajaksolla.",
     notScheduled: "Arkistointia ei ole ajastettu.",
     onlinePaymentUnavailable: "Verkkomaksu ei ole tällä hetkellä käytettävissä.",
+    internalError: "Tapahtui odottamaton virhe. Yritä uudelleen.",
     orderChanged: "Tilaus on muuttunut sillä välin. Lataa sivu uudelleen ja yritä uudelleen.",
     onlinePaymentReceived: "Asiakas on jo maksanut verkossa. Tilaus näkyy pian maksettuna; hyvitä se, jos et aio toimittaa sitä.",
     onlinePaymentProcessing: "Asiakkaan verkkomaksua käsitellään parhaillaan. Yritä uudelleen, kun maksu on onnistunut tai epäonnistunut.",
