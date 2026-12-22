@@ -150,6 +150,36 @@ abgeschlossene, und erstattet nie etwas:
 docker compose exec api npm run print-payments-reconcile
 ```
 
+## Bestellungen: Mails, Länder und Grenzen
+
+- **Mail an den Käufer.** Bei einer Bestellung auf Rechnung geht sie sofort
+  raus. Bei einer Online-Bestellung bekommt der Käufer eine Mail mit Bestellung
+  und Zahlung, sobald bezahlt ist, denn vorher hat niemand die Adresse geprüft.
+  Bis dahin steht auf der Bestätigungsseite, dass die Zahlung bestätigt wird
+  oder dass sie nicht durchgegangen ist. Nimmt das Studio eine solche
+  Bestellung mit Zahlung bei Lieferung an, geht die Mail in diesem Moment raus.
+- **Testphase ohne hinterlegte Karte (SaaS-Modus).** Ein solches Studio kann
+  keine Mails an Personen außerhalb des Studios schicken, also auch nicht an
+  Käufer. Bestellungen und die Mails an das Studio laufen normal, der Käufer
+  sieht aber nur die Bestätigungsseite. Installationen ohne Abrechnung sind
+  nicht betroffen.
+- **Länder.** Eine Versandart liefert nur in die Länder, die bei ihr
+  eingetragen sind; eine leere Liste heißt alle Länder. Das Formular nimmt nur
+  ISO-Codes aus zwei Buchstaben an, also `GB` statt `UK` und die EU-Länder
+  einzeln. Abholung ist nicht betroffen. Der Checkout zeigt, wenn eine
+  Versandart nicht zur Lieferadresse passt.
+- **Grenzen.** Der Checkout nimmt 60 Versuche pro IP-Adresse in 10 Minuten an.
+  Eine Bestellung auf Rechnung schickt außerdem eine Mail an eine Adresse, die
+  der Besucher eingetippt hat. Diese Mails sind begrenzt: 100 pro Galerie und
+  Stunde, 300 pro Galerie und Tag, 10 pro E-Mail-Adresse des Käufers und Tag.
+  Darüber wird die Bestellung trotzdem angenommen, der Käufer bekommt die Mail
+  aber erst, wenn die Bestellung als bezahlt markiert oder mit Zahlung bei
+  Lieferung angenommen wird; die Bestätigungsseite sagt das. Das Studio bekommt
+  die Mails zu solchen Bestellungen gebündelt, höchstens eine alle zehn Minuten,
+  und die API schreibt eine Warnung ins Log
+  (`print.checkout_limit.buyer_mail_withheld`). Die Zahlen stehen in
+  `apps/api/src/services/print/checkout-limits.ts`.
+
 ## Einen neuen Provider hinzufügen
 
 1. Eintrag in der Registry (`providers.ts`): `key`, `label`, `market`,

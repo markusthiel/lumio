@@ -114,6 +114,33 @@ all orders with an online payment, including closed ones, and never refunds:
 docker compose exec api npm run print-payments-reconcile
 ```
 
+## Orders: mails, countries and limits
+
+- **Mail to the buyer.** For an order by invoice it goes out at once. For an
+  online order the buyer gets one mail with the order and the payment once it
+  is paid, because nobody has checked the address before. Until then the
+  confirmation page says that the payment is being confirmed, or that it
+  failed. If the studio accepts such an order for payment on delivery, the mail
+  goes out then.
+- **Trial without a verified card (SaaS mode).** Such a studio cannot send mail
+  to people outside the studio, and that includes buyers. Orders and the mails
+  to the studio work as usual, but the buyer only sees the confirmation page.
+  Installations without billing are not affected.
+- **Countries.** A shipping method delivers only to the countries entered in
+  it; an empty list means all countries. The form accepts two-letter ISO codes
+  only, so `GB` and not `UK`, and the EU countries one by one. Pickup is not
+  affected. The checkout shows when a method does not fit the delivery address.
+- **Limits.** The checkout accepts 60 attempts per IP address in 10 minutes.
+  An order by invoice also sends a mail to an address the visitor typed in, so
+  these mails are limited: 100 per gallery and hour, 300 per gallery and day,
+  10 per buyer's e-mail address and day. Above that the order is still
+  accepted, but the buyer gets the mail only once the order is marked as paid
+  or accepted for payment on delivery, and the confirmation page says so. The
+  studio gets the mails about such orders bundled, one every ten minutes at
+  most, and the API writes a warning to the log
+  (`print.checkout_limit.buyer_mail_withheld`). The numbers are in
+  `apps/api/src/services/print/checkout-limits.ts`.
+
 ## Adding a new provider
 
 1. An entry in the registry (`providers.ts`): `key`, `label`, `market`, `credentialFields`, `categories`, initially `stage: "planned"` with `new NotImplementedAdapter("<key>")`.
