@@ -1337,6 +1337,9 @@ model BillingSubscription {
   purgeScheduledFor     DateTime?
   archiveNoticeMailedAt DateTime?
   purgeReminderMailedAt DateTime?
+  // Set when the owner cancelled a deletion shortly before the suspension or
+  // purge and got one more week. Only once until the studio pays again.
+  reclaimGraceAt        DateTime?
 
   // -------------------------------------------------------------------------
   // Marketing / Lifecycle E-Mails

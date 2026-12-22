@@ -33,15 +33,19 @@ const READ_ONLY_ALLOWLIST = [
   "/c/", // Kundenportal: Anmelden/Abmelden aendert keine Studio-Daten (#100)
 ];
 
+/** Requesting the deletion of the studio and cancelling it. Exact paths, so
+ *  nothing else under /account/ slips through. */
+const DELETION_REQUEST_PATH = "/account/delete-request";
+const DELETION_CANCEL_PATH = "/account/delete-request/cancel";
+
 function isWritableMethod(method: string): boolean {
   return !["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase());
 }
 
-function isAllowlisted(url: string): boolean {
-  // url kommt mit oder ohne /api/v1-Prefix je nach Hook-Registration.
-  // Wir normalisieren auf den /-Prefix nach /api/v1.
-  const path = url.replace(/^\/api\/v1/, "").split("?")[0];
-  return READ_ONLY_ALLOWLIST.some((prefix) => path.startsWith(prefix));
+/** The route that will run, without /api/v1. Not the raw URL: the router
+ *  decodes it, so /billing/%73ubscription reaches the same handler. */
+function routePath(req: FastifyRequest): string {
+  return (req.routeOptions.url ?? "").replace(/^\/api\/v1/, "");
 }
 
 /**
@@ -78,7 +82,8 @@ export function registerReadOnlyEnforcement(app: FastifyInstance) {
     // Nur Schreibmethoden
     if (!isWritableMethod(req.method)) return;
     // Allowlist: Billing + Auth dürfen immer schreiben
-    if (isAllowlisted(req.url)) return;
+    const path = routePath(req);
+    if (READ_ONLY_ALLOWLIST.some((prefix) => path.startsWith(prefix))) return;
     const tenantId = await studioOf(req);
     if (!tenantId) return;
 
@@ -98,8 +103,7 @@ export function registerReadOnlyEnforcement(app: FastifyInstance) {
     if (tenant?.status === "pending_deletion") {
       // Cancel-Endpoint allow-listen (sonst kann der User nicht
       // reaktivieren) — aber alles andere blockieren.
-      const path = req.url.replace(/^\/api\/v1/, "").split("?")[0];
-      if (!path.startsWith("/account/delete-request/cancel")) {
+      if (path !== DELETION_CANCEL_PATH) {
         return reply.status(409).send({
           error: "pending_deletion",
           message:
@@ -108,6 +112,11 @@ export function registerReadOnlyEnforcement(app: FastifyInstance) {
         });
       }
     }
+
+    // Both work without a paid plan: the subscription is cancelled with the
+    // deletion request, so the studio often becomes read-only during the
+    // grace period and could otherwise not be kept any more.
+    if (path === DELETION_REQUEST_PATH || path === DELETION_CANCEL_PATH) return;
 
     const sub = await prisma.billingSubscription.findUnique({
       where: { tenantId },

@@ -55,6 +55,20 @@ function currentlyArchived() {
   } satisfies Prisma.BillingSubscriptionWhereInput;
 }
 
+// The billing run (enforce_limits in the worker) suspends a studio after this
+// time in read-only.
+const SUSPEND_AFTER_DAYS = 30;
+// See deadlinesAfterDeletionCancel.
+const RECLAIM_GRACE_DAYS = 7;
+
+const NO_ARCHIVE = {
+  archivedSince: null,
+  purgeScheduledFor: null,
+  archiveNoticeMailedAt: null,
+  purgeReminderMailedAt: null,
+  reclaimGraceAt: null,
+};
+
 function addMonths(d: Date, months: number): Date {
   const r = new Date(d);
   r.setMonth(r.getMonth() + months);
@@ -336,12 +350,7 @@ export async function clearArchiveOnReactivation(
 
   await prisma.billingSubscription.update({
     where: { tenantId },
-    data: {
-      archivedSince: null,
-      purgeScheduledFor: null,
-      archiveNoticeMailedAt: null,
-      purgeReminderMailedAt: null,
-    },
+    data: NO_ARCHIVE,
   });
 
   await restoreAfterArchive(tenantId);
@@ -363,6 +372,81 @@ async function restoreAfterArchive(tenantId: string): Promise<void> {
     { tenantId, filesQueued: queued },
     "billing-archive: reactivated, regeneration enqueued"
   );
+}
+
+/**
+ * A super admin lifts the suspension of a studio without a paid
+ * subscription. It stays read-only, but the periods until suspension, archive
+ * and purge start over; with the old date they would hit again within
+ * minutes, before the owner could pick a plan. An owner who cancels a
+ * deletion gets less, see deadlinesAfterDeletionCancel.
+ *
+ * Call this BEFORE the tenant is set to active, so no sweep sees an active
+ * tenant with the old date. No-op for studios that are not read-only.
+ */
+export async function restartReadOnlyPhase(tenantId: string): Promise<void> {
+  const sub = await prisma.billingSubscription.findUnique({
+    where: { tenantId },
+    select: { archivedSince: true },
+  });
+  const { count } = await prisma.billingSubscription.updateMany({
+    where: { tenantId, readOnlySince: { not: null } },
+    data: { readOnlySince: new Date(), ...NO_ARCHIVE },
+  });
+  // The archive had deleted the previews of galleries that are online again.
+  if (count > 0 && sub?.archivedSince) await enqueueRegeneration(tenantId);
+}
+
+interface Deadlines {
+  readOnlySince: Date | null;
+  archivedSince: Date | null;
+  purgeScheduledFor: Date | null;
+  reclaimGraceAt: Date | null;
+}
+
+/**
+ * The dates of a read-only studio whose owner cancels the deletion. They
+ * stood still while the deletion was pending, so they move by that time and
+ * no more: a full restart would let an unpaid studio stay online for ever by
+ * requesting and cancelling.
+ *
+ * If less than a week is left until the suspension (after which the owner
+ * cannot sign in to pay) or the purge, the studio gets that week, but only
+ * once until it pays (reclaimGraceAt). Returns the fields to change.
+ */
+export function deadlinesAfterDeletionCancel(
+  sub: Deadlines,
+  requestedAt: Date | null,
+  now: Date
+): Partial<Deadlines> {
+  if (!sub.readOnlySince) return {};
+  const pausedFrom = Math.max(
+    requestedAt?.getTime() ?? now.getTime(),
+    sub.readOnlySince.getTime()
+  );
+  const paused = Math.max(0, now.getTime() - pausedFrom);
+  const later = (d: Date, min = 0) => new Date(Math.max(d.getTime() + paused, min));
+
+  const latestStart = now.getTime() - (SUSPEND_AFTER_DAYS - RECLAIM_GRACE_DAYS) * DAY_MS;
+  const earliestPurge = now.getTime() + RECLAIM_GRACE_DAYS * DAY_MS;
+  const grace =
+    !sub.reclaimGraceAt &&
+    (later(sub.readOnlySince).getTime() < latestStart ||
+      (sub.purgeScheduledFor !== null &&
+        later(sub.purgeScheduledFor).getTime() < earliestPurge));
+
+  const readOnlySince = later(sub.readOnlySince, grace ? latestStart : 0);
+  return {
+    readOnlySince,
+    // Never before readOnlySince: the archive stays part of this phase.
+    ...(sub.archivedSince && {
+      archivedSince: later(sub.archivedSince, grace ? readOnlySince.getTime() : 0),
+    }),
+    ...(sub.purgeScheduledFor && {
+      purgeScheduledFor: later(sub.purgeScheduledFor, grace ? earliestPurge : 0),
+    }),
+    ...(grace && { reclaimGraceAt: now }),
+  };
 }
 
 /**

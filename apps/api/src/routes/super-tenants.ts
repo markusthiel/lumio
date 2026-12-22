@@ -74,7 +74,7 @@ import { enqueueTenantStorageCleanup } from "../services/storage-cleanup.js";
 import { createExport, createRecoveryExport } from "../services/export-service.js";
 import { presignGet } from "../services/storage.js";
 import { cancelDeletion } from "../services/tenant-deletion.js";
-import { clearArchiveOnReactivation } from "../services/billing-archive.js";
+import { clearArchiveOnReactivation, restartReadOnlyPhase } from "../services/billing-archive.js";
 import { computeCurrentMrr, listRecentSnapshots } from "../services/mrr.js";
 import { FEATURE_FLAG_DEFS, setFeatureFlag } from "../services/feature-flags.js";
 import {
@@ -700,6 +700,10 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
           .status(409)
           .send({ error: "tenant_archived", message: "Archived tenants cannot be reactivated via UI" });
       }
+      // Without a paid plan the studio stays read-only. With the old date it
+      // would be suspended again within minutes, before the owner could sign
+      // in and pick a plan.
+      await restartReadOnlyPhase(t.id);
       const updated = await prisma.tenant.update({
         where: { id: t.id },
         data: { status: "active" },

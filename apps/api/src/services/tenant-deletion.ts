@@ -19,6 +19,8 @@
  *
  * 2) cancelDeletion(): the user changes their mind during the grace period
  *    - status='active', timestamps cleared
+ *    - a studio that became read-only in the meantime stays read-only, but
+ *      the periods until suspension, archive and purge start over
  *    - the Stripe subscription may have to be started AGAIN (manually by
  *      the user via the billing portal); reactivating the old one is NOT
  *      attempted, that quickly gets messy in Stripe
@@ -66,6 +68,7 @@
 import { prisma } from "../db.js";
 import { logger } from "../logger.js";
 import { logEvent } from "./audit.js";
+import { deadlinesAfterDeletionCancel } from "./billing-archive.js";
 import { cancelSubscriptionImmediately } from "./stripe-service.js";
 import {
   enqueueTenantStorageCleanup,
@@ -199,19 +202,46 @@ export async function cancelDeletion(opts: {
     return { status: "not_pending" };
   }
 
-  // Conditional write: if the hard deletion (or a parallel cancel) got
-  // there first, nothing matches and the cancel must not claim success.
-  const { count } = await prisma.tenant.updateMany({
-    where: { id: opts.tenantId, status: "pending_deletion" },
-    data: {
-      status: "active",
-      selfDeletionRequestedAt: null,
-      selfDeletionRequestedById: null,
-      selfDeletionScheduledFor: null,
-      selfDeletionReminderMailedAt: null,
-    },
+  const reactivated = await prisma.$transaction(async (tx) => {
+    // Subscription first: the same lock order as the billing run and the
+    // purge. Parallel cancels wait here, so the dates move only once.
+    await tx.$queryRaw`SELECT 1 FROM "billing_subscriptions" WHERE "tenantId" = ${opts.tenantId}::uuid FOR UPDATE`;
+    const pending = await tx.tenant.findFirst({
+      where: { id: opts.tenantId, status: "pending_deletion" },
+      select: { selfDeletionRequestedAt: true },
+    });
+    // Conditional write: if the hard deletion (or a parallel cancel) got
+    // there first, nothing matches and the cancel must not claim success.
+    const { count } = await tx.tenant.updateMany({
+      where: { id: opts.tenantId, status: "pending_deletion" },
+      data: {
+        status: "active",
+        selfDeletionRequestedAt: null,
+        selfDeletionRequestedById: null,
+        selfDeletionScheduledFor: null,
+        selfDeletionReminderMailedAt: null,
+      },
+    });
+    if (!pending || count === 0) return false;
+
+    const sub = await tx.billingSubscription.findUnique({
+      where: { tenantId: opts.tenantId },
+      select: {
+        readOnlySince: true,
+        archivedSince: true,
+        purgeScheduledFor: true,
+        reclaimGraceAt: true,
+      },
+    });
+    if (sub?.readOnlySince) {
+      await tx.billingSubscription.updateMany({
+        where: { tenantId: opts.tenantId },
+        data: deadlinesAfterDeletionCancel(sub, pending.selfDeletionRequestedAt, new Date()),
+      });
+    }
+    return true;
   });
-  if (count === 0) {
+  if (!reactivated) {
     return { status: "not_pending" };
   }
 
