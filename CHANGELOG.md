@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-22
+
+A pull is enough: two small database migrations run automatically at start, no `.env` change. Update the main server **and** the worker nodes. Print shop studios: please check the shipping countries (see upgrade notes).
+
 ### ⚠️ Upgrade notes
 Two small database migrations run automatically at start.
 - **Early studio deletions are now refunded automatically.** If an owner requests the deletion within 14 days after the checkout, Lumio refunds the last payment of the subscription right away, and anything Stripe charged after the request. For deletions that are already pending, this happens within six hours after the update. Watch for failed refunds in Stripe (event `refund.failed`): Lumio does not follow a refund once Stripe has accepted it. If your `STRIPE_SECRET_KEY` has restricted permissions, allow reading invoices, payment intents and charges and writing refunds; otherwise such studios are not deleted and the error is shown on the super admin dashboard. The database migration runs automatically; update the worker nodes too. Details: `docs/SAAS_MODE.md`.
