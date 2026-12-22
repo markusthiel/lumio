@@ -140,6 +140,7 @@ class Studio:
             "id": "in_1",
             "customer": self.customer,
             "parent": {"type": "subscription_details", "subscription_details": details},
+            "amount_paid": 1900,
             **kw,
         }
 
@@ -534,10 +535,14 @@ def test_recovered_studio_is_not_locked_again(studio):
         ({"parent": None}, NOW, False),  # a one-off invoice
         ({"sub_id": "sub_9"}, NOW, False),
         ({}, ago(days=6), False),  # paid before the studio was locked
+        # Settled without a payment, for example by the credit of a plan change.
+        ({"amount_paid": 0}, NOW, False),
+        ({"amount_paid": None}, NOW, False),
     ],
 )
-def test_paid_invoice_lifts_the_lock_of_its_subscription(studio, invoice, at, lifted):
-    studio.set_sub(status="unpaid", stripeSubscriptionId=studio.subscription()["id"],
+@pytest.mark.parametrize("status", ["past_due", "unpaid"])
+def test_paid_invoice_lifts_the_lock_of_its_subscription(studio, status, invoice, at, lifted):
+    studio.set_sub(status=status, stripeSubscriptionId=studio.subscription()["id"],
                    readOnlySince=ago(days=5), trialEndsAt=None)
     invoice = dict(invoice)
     sub_id = invoice.pop("sub_id", "sub_1")
@@ -545,3 +550,33 @@ def test_paid_invoice_lifts_the_lock_of_its_subscription(studio, invoice, at, li
         invoice["subscription"] = studio.subscription()["id"]
     studio.event("invoice.paid", studio.invoice(sub_id, **invoice), at=at)
     assert (studio.sub["readOnlySince"] is None) is lifted
+
+
+@pytest.mark.parametrize("status", ["past_due", "unpaid"])
+def test_invoice_without_a_payment_does_not_lift_a_suspension(studio, status):
+    studio.set_sub(status=status, stripeSubscriptionId=studio.subscription()["id"],
+                   readOnlySince=ago(days=31), trialEndsAt=None)
+    studio.billing.enforce_limits()
+    assert studio.tenant["status"] == "suspended"
+    studio.event("invoice.paid", studio.invoice(amount_paid=0))
+    assert studio.tenant["status"] == "suspended"
+    assert studio.sub["readOnlySince"] is not None
+    studio.event("invoice.paid", studio.invoice(amount_paid=1900))
+    assert studio.tenant["status"] == "active"
+
+
+@pytest.mark.parametrize("status", ["past_due", "unpaid"])
+def test_scheduling_or_undoing_a_cancellation_does_not_lift_a_suspension(studio, status):
+    gallery = studio.add_gallery("live")
+    studio.set_sub(status=status, stripeSubscriptionId=studio.subscription()["id"],
+                   readOnlySince=ago(days=31), trialEndsAt=None)
+    studio.billing.enforce_limits()
+    locked_since = studio.sub["readOnlySince"]
+    for cancel in (True, False):
+        studio.sub_event("updated", status=status, cancel_at_period_end=cancel,
+                         previous={"cancel_at_period_end": not cancel})
+        assert studio.sub["cancelAtPeriodEnd"] is cancel  # the event was applied
+        studio.billing.enforce_limits()
+        assert studio.tenant["status"] == "suspended"
+        assert studio.sub["readOnlySince"] == locked_since
+        assert studio.gallery_status(gallery) == "archived"

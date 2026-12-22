@@ -610,7 +610,9 @@ def _handle_invoice_paid(
         return None
 
     # The status follows with customer.subscription.updated; this only lifts
-    # the lock a little earlier. Not for a payment from before the lock.
+    # the lock a little earlier. Not for a payment from before the lock, and
+    # not without a payment: a credit, for example from a plan change, settles
+    # an invoice with amount_paid 0.
     stored = _lock_subscription(conn, tenant_id)
     if (
         stored
@@ -619,6 +621,7 @@ def _handle_invoice_paid(
         and stored["status"] in ("past_due", "unpaid")
         and stored["readOnlySince"]
         and _utc(event["created"]) > stored["readOnlySince"]
+        and (invoice.get("amount_paid") or 0) > 0
     ):
         _reactivate(conn, tenant_id)
     log.info(

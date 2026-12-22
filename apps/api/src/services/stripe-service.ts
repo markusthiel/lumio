@@ -110,6 +110,80 @@ function isLumioSubscription(
 }
 
 /**
+ * Whether Stripe already has a subscription Lumio sold to this studio that
+ * a new purchase would come on top of. Our database only learns about a
+ * purchase from the webhook, which can take a while.
+ *
+ * - "payment_processing": bought, the studio is released soon.
+ * - "open_invoice": running, but its invoice has to be paid.
+ * - null: nothing running, a new plan can be bought.
+ */
+export async function findRunningSubscription(
+  tenantId: string,
+  customerId: string,
+  storedId: string | null
+): Promise<"payment_processing" | "open_invoice" | null> {
+  let openInvoice = false;
+  for await (const s of getStripe().subscriptions.list({
+    customer: customerId,
+    status: "all",
+    limit: 100,
+  })) {
+    if (!isLumioSubscription(s, tenantId, storedId)) continue;
+    if (["active", "trialing", "incomplete"].includes(s.status)) return "payment_processing";
+    if (s.status === "past_due") openInvoice = true;
+  }
+  return openInvoice ? "open_invoice" : null;
+}
+
+/** Marks our portal configuration in Stripe, see below. */
+const SUSPENDED_PORTAL = { lumio_portal: "suspended" };
+
+/**
+ * The Stripe portal for a suspended studio: pay invoices, change the payment
+ * method and the billing details. No plan change, whatever the Dashboard
+ * allows for the default portal: the credit from a cheaper plan could settle
+ * the open invoice, and the studio would be released without a payment. For
+ * the same reason a cancellation takes effect at the end of the period and
+ * gives no credit.
+ */
+const SUSPENDED_PORTAL_FEATURES = {
+  subscription_update: { enabled: false },
+  subscription_cancel: { enabled: true, mode: "at_period_end", proration_behavior: "none" },
+  invoice_history: { enabled: true },
+  payment_method_update: { enabled: true },
+  customer_update: {
+    enabled: true,
+    allowed_updates: ["name", "email", "address", "phone", "tax_id"],
+  },
+} satisfies Stripe.BillingPortal.ConfigurationCreateParams.Features;
+
+/**
+ * The id of that portal configuration. There is one per Stripe account, found
+ * by its metadata. It is written every time, so changes somebody made to it
+ * do not last. Throws if Stripe refuses; never use the default instead.
+ */
+export async function suspendedPortalConfiguration(): Promise<string> {
+  const { configurations } = getStripe().billingPortal;
+  for await (const c of configurations.list({ limit: 100 })) {
+    if (c.metadata?.lumio_portal !== SUSPENDED_PORTAL.lumio_portal) continue;
+    await configurations.update(c.id, { active: true, features: SUSPENDED_PORTAL_FEATURES });
+    return c.id;
+  }
+  const created = await configurations.create(
+    {
+      name: "Lumio: suspended studios",
+      metadata: SUSPENDED_PORTAL,
+      features: SUSPENDED_PORTAL_FEATURES,
+    },
+    // Several requests or API instances at once get the same one. Change the
+    // key together with the parameters, Stripe refuses it otherwise.
+    { idempotencyKey: "lumio-portal-suspended-1" }
+  );
+  return created.id;
+}
+
+/**
  * Makes sure Lumio charges a studio nothing any more: closes its open
  * checkouts and cancels every subscription Lumio sold to it right away (no
  * proration, no refund). Used when a studio is archived or deleted.
