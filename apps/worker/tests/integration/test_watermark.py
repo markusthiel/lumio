@@ -5,6 +5,7 @@ involved.
 """
 from __future__ import annotations
 
+import io
 import uuid
 
 import pytest
@@ -106,8 +107,97 @@ def test_every_pdf_page_is_marked_from_its_own_page(db, add_file, s3):
     assert sorted(marked) == [0, 1, 2]
     for page, grey in ((0, 60), (1, 120), (2, 180)):
         minimum, deviation = marked[page]
-        assert abs(minimum - grey) < 12, f"page {page} made from another page"
+        # The pages are 60 levels apart; edges of the mark and WebP move the
+        # minimum a little, by how much depends on the libvips version.
+        assert abs(minimum - grey) < 25, f"page {page} made from another page"
         assert deviation > 1, f"page {page} carries no mark"
+
+
+def _logo(mode: str) -> bytes:
+    """A logo in the given Pillow mode that differs clearly from grey 90."""
+    from PIL import Image
+
+    white = {"1": 1, "L": 255, "LA": (255, 255), "I;16": 65535,
+             "RGB": (255, 255, 255), "RGBA": (255, 255, 255, 255),
+             "P": 0, "CMYK": (0, 0, 0, 0)}[mode]
+    img = Image.new(mode, (300, 200), white)
+    if mode == "P":
+        img.putpalette([255, 255, 255])
+    out = io.BytesIO()
+    img.save(out, "JPEG" if mode == "CMYK" else "PNG")
+    return out.getvalue()
+
+
+def _use_logo(db, s3, body: bytes, ext: str = "png") -> None:
+    key = f"logo-{uuid.uuid4()}.{ext}"
+    s3.put_object(Bucket="lumio-test", Key=key, Body=body)
+    db.execute('UPDATE tenants SET "watermarkImageKey" = %s', (key,))
+    db.commit()
+
+
+def _visible_mark(db, s3, file_id, page=0) -> tuple[float, float]:
+    """Mean difference to the unmarked grey 90: (centre, corner). The logo
+    sits in the centre only, the text pattern covers everything."""
+    import pyvips
+
+    db.commit()
+    key = db.execute(
+        'SELECT "storageKey" FROM renditions WHERE "fileId" = %s '
+        "AND kind = 'watermarked' AND page = %s", (file_id, page)).fetchone()[0]
+    body = s3.get_object(Bucket="lumio-test", Key=key)["Body"].read()
+    diff = (pyvips.Image.new_from_buffer(body, "") - 90).abs()
+    return diff.crop(250, 150, 100, 100).avg(), diff.crop(0, 0, 100, 400).max()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("mode", ["1", "L", "LA", "I;16", "P", "RGB", "RGBA", "CMYK"])
+def test_logo_of_any_colour_type_leaves_a_visible_mark(db, add_file, s3, mode):
+    from tasks.process_watermark import generate_watermark
+
+    _use_logo(db, s3, _logo(mode), "jpg" if mode == "CMYK" else "png")
+    file_id = add_file(kind="pdf", renditions=[("web", 0, 90), ("web", 1, 90)])
+    result = generate_watermark.apply(args=[file_id], throw=False).result
+    assert result == {"file_id": file_id, "status": "ready"}
+    for page in (0, 1):
+        centre, corner = _visible_mark(db, s3, file_id, page)
+        assert centre > 30  # white at 35 % on grey 90
+        assert corner < 5   # the logo, not the text pattern
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("broken", ["garbage", "truncated", "transparent"])
+def test_unreadable_logo_falls_back_to_the_text(db, add_file, s3, broken):
+    import os
+
+    from PIL import Image
+
+    from tasks.process_watermark import generate_watermark
+
+    noise = io.BytesIO()
+    Image.frombytes("RGB", (300, 200), os.urandom(180_000)).save(noise, "PNG")
+    clear = io.BytesIO()
+    Image.new("RGBA", (300, 200), (255, 255, 255, 0)).save(clear, "PNG")
+    _use_logo(db, s3, {
+        "garbage": b"not an image",
+        "truncated": noise.getvalue()[:2000],
+        "transparent": clear.getvalue(),
+    }[broken])
+    file_id = add_file()
+    result = generate_watermark.apply(args=[file_id], throw=False).result
+    assert result == {"file_id": file_id, "status": "ready"}
+    assert _visible_mark(db, s3, file_id)[1] > 15
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("text", ["   ", " \n\t\n"])
+def test_blank_text_falls_back_to_the_studio_name(db, add_file, s3, text):
+    from tasks.process_watermark import generate_watermark
+
+    db.execute('UPDATE tenants SET "watermarkText" = %s', (text,))
+    file_id = add_file()
+    result = generate_watermark.apply(args=[file_id], throw=False).result
+    assert result == {"file_id": file_id, "status": "ready"}
+    assert _visible_mark(db, s3, file_id)[1] > 15
 
 
 @pytest.mark.integration

@@ -101,7 +101,7 @@ def _mark_file(file_id: str, count_attempt: bool = True) -> str:
     _process(
         file_row=file_row,
         sources=sources,
-        text=cfg["text"] or cfg["tenant_name"],
+        text=(cfg["text"] or "").strip() or cfg["tenant_name"].strip(),
         image_key=cfg["image_key"],
     )
     clear_watermark_attempts(file_id)
@@ -204,8 +204,8 @@ def _mark_page(*, file_row: dict, page: int, source_key: str, text: str,
 
 def _apply_watermark(*, img, text: str, image_path: Path | None):
     """Komponiert Watermark über das Bild. Bei image_path: PNG-Overlay
-    mittig, leicht transparent. Sonst: Text diagonal als wiederholtes
-    Pattern."""
+    mittig, leicht transparent. Sonst (auch wenn das Logo unbrauchbar ist):
+    Text diagonal als wiederholtes Pattern."""
     pyvips = vips()
 
     # Composite verlangt einen gemeinsamen Farbraum. Die web-Rendition ist
@@ -215,15 +215,8 @@ def _apply_watermark(*, img, text: str, image_path: Path | None):
     if img.interpretation != "srgb":
         img = img.colourspace("srgb")
 
-    if image_path is not None:
-        overlay = open_image(image_path, access="sequential")
-        # Auf ~40 % der Bildbreite skalieren
-        target_w = int(img.width * 0.4)
-        scale = target_w / overlay.width if overlay.width > 0 else 1
-        overlay = overlay.resize(scale)
-        # 35 % Opazität (overlay muss Alpha haben — falls nicht, ergänzen)
-        if not overlay.hasalpha():
-            overlay = overlay.bandjoin(255)
+    overlay = _load_logo(image_path, img) if image_path else None
+    if overlay is not None:
         overlay = _reduce_alpha(overlay, 0.35)
 
         x = (img.width - overlay.width) // 2
@@ -282,6 +275,32 @@ def _apply_watermark(*, img, text: str, image_path: Path | None):
     pattern = _reduce_alpha(pattern, 0.25)
 
     return img.composite([pattern], "over")
+
+
+def _load_logo(path: Path, img):
+    """The studio's logo as sRGB with alpha, scaled for `img`, or None if it
+    is unusable; the text mark is used then. Decoded completely here: a
+    broken file would otherwise only fail while the result is written, or
+    leave no mark at all."""
+    try:
+        logo = open_image(path, access="sequential", fail_on="error")
+        # Greyscale, 16-bit and CMYK logos: composite() needs the colour
+        # space of the image, and CMYK has a fourth band that is not alpha.
+        if logo.interpretation != "srgb":
+            logo = logo.colourspace("srgb")
+        if not logo.hasalpha():
+            logo = logo.bandjoin(255)
+        # ~40 % of the image width, never higher than the image
+        scale = min(img.width * 0.4 / logo.width, img.height / logo.height)
+        logo = logo.resize(scale).copy_memory()
+        if logo[3].max() < 1:
+            raise ValueError("logo is fully transparent")
+        return logo
+    except SoftTimeLimitExceeded:
+        raise
+    except Exception as err:
+        log.warning("watermark.logo_unusable", err=str(err))
+        return None
 
 
 def _reduce_alpha(im, factor: float):

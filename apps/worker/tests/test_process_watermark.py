@@ -143,3 +143,15 @@ def test_retries_of_one_job_count_as_one_attempt(stored, monkeypatch):
     monkeypatch.setattr(pw, "download_to_file", broken)
     pw.generate_watermark.apply(args=["f1"], throw=False)
     assert attempts == ["f1"]
+
+
+@pytest.mark.parametrize("text", [None, "", "  \n\t "])
+def test_blank_text_falls_back_to_the_studio_name(stored, monkeypatch, text):
+    used = []
+    monkeypatch.setattr(pw, "_fetch_tenant_watermark", lambda _t: {
+        "image_key": None, "text": text, "tenant_name": "Studio"})
+    monkeypatch.setattr(pw, "_apply_watermark",
+                        lambda text, **_kw: used.append(text) or FakeImage())
+    monkeypatch.setattr(pw, "download_to_file", lambda *_a: None)
+    pw.generate_watermark.apply(args=["f1"])
+    assert used == ["Studio", "Studio"]
