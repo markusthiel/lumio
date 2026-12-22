@@ -40,6 +40,7 @@ from hashing import sha256_file
 from imaging import render_image_sizes
 from rt import file_status as _publish_status
 from storage import download_to_file, rendition_key, upload_file
+from watermark_queue import queue_watermark
 
 log = structlog.get_logger(__name__)
 
@@ -173,4 +174,5 @@ def _process(file_row: dict) -> int:
                         width=first_w, height=first_h)
         log.info("process_pdf.complete", file_id=file_id,
                  pages=page_count, sha256=src_sha)
+        queue_watermark(file_id)
         return page_count

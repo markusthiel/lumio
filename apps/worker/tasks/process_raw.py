@@ -37,6 +37,7 @@ from exif_meta import extract_all
 from hashing import sha256_file
 from rt import file_status as _publish_status
 from storage import download_to_file, rendition_key, upload_file
+from watermark_queue import queue_watermark
 
 log = structlog.get_logger(__name__)
 
@@ -156,6 +157,8 @@ def _process(file_row: dict) -> None:
         log.info("process_raw.complete",
                  file_id=file_id, width=final_w, height=final_h,
                  sha256=src_sha, original_md5=original_md5, original_size=original_size)
+        queue_watermark(file_id)
+
         # Kick off auto-tagging -- same as process_file. The task itself
         # decides via the feature flag whether it does anything.
         try:

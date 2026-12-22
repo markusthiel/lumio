@@ -44,6 +44,7 @@ from storage import (
     rendition_key,
     upload_file,
 )
+from watermark_queue import queue_watermark
 
 log = structlog.get_logger(__name__)
 
@@ -184,6 +185,8 @@ def _process(file_row: dict) -> None:
         log.info("process_file.complete", file_id=file_id,
                  width=final_w, height=final_h, sha256=src_sha,
                  original_md5=original_md5, original_size=original_size)
+
+        queue_watermark(file_id)
 
         # Kick off auto-tagging -- a separate Celery task, asynchronous.
         # The task itself checks the feature flag and skips if it's off.

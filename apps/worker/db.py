@@ -217,6 +217,30 @@ def upsert_rendition(
         )
 
 
+def watermark_wanted(file_id: str) -> bool:
+    """True if the file's own gallery or any collection linking the file has
+    the watermark switched on. The marked version belongs to the file, so one
+    of them is enough."""
+    with get_conn() as conn:
+        row = conn.execute(
+            """
+            SELECT 1
+            FROM galleries g
+            WHERE g."watermarkEnabled"
+              AND (
+                g.id = (SELECT "galleryId" FROM files WHERE id = %s)
+                OR g.id IN (
+                    SELECT "galleryId" FROM gallery_file_links
+                    WHERE "fileId" = %s
+                )
+              )
+            LIMIT 1
+            """,
+            (file_id, file_id),
+        ).fetchone()
+    return row is not None
+
+
 def set_page_count(file_id: str, page_count: int) -> None:
     """Sets the page count of a multi-page document (PDF)."""
     with get_conn() as conn:
