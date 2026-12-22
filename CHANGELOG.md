@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [0.121.0] - 2026-12-22
+
+Security release. A pull is enough: one database migration runs automatically at start, no `.env` change. Update the main server **and** the worker nodes together (older workers do not keep the hidden status and do not create watermarked versions). Please read the heads-up about 1.0.0.
+
 ### ⚠️ Heads-up: 1.0.0 is next
 The next release will be **1.0.0** and needs attention from some self-hosted installations. Please check before updating:
 - **Placeholder S3 keys** (announced in 0.120.0): the API will refuse to start with the S3 keys from `.env.example`. Check: `grep -E '^S3_(ACCESS|SECRET)_KEY=' .env` — change any value containing `CHANGEME`.
