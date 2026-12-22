@@ -30,14 +30,14 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 ## [Unreleased]
 
 ### Security
-- **Studio search showed galleries a team member has no access to.** For members and admins the text search replaced the access filter instead of narrowing it, so title, link name and status of other galleries of the same studio were listed. Search now only returns galleries the user may open; owners still find everything.
-- **Moving a folder could open galleries to a customer, or take them away.** A folder assigned to a customer covers everything below it, but members could move folders holding galleries they have no access to. Moving now follows the same rule as deleting: members need access to every gallery in the folder and its subfolders. Members can also no longer delete a folder that is assigned to a customer. Renaming and moving folders is written to the audit log.
-- **Custom CSS of a branding could read what customers type into password and e-mail fields.** The password field of protected galleries and pages and the e-mail field of the customer portal repeated the typed text in the page markup, where a branding's CSS can match it. The typed text now stays out of the markup.
-- **Studio responses contained more than the user needs.** Changing a gallery returned the hash of its password to the signed-in user; the response now only says whether a password is set (`hasPassword`). The hint in which collection galleries files are used no longer shows titles of galleries the user cannot open, only how many there are.
+- **Studio search showed galleries a team member has no access to.** For members and admins the text search replaced the access filter instead of narrowing it, so title, link name and status of other galleries of the same studio were listed. Search now only returns galleries the user may open; owners still find everything. (#181)
+- **Moving a folder could open galleries to a customer, or take them away.** A folder assigned to a customer covers everything below it, but members could move folders holding galleries they have no access to. Moving now follows the same rule as deleting: members need access to every gallery in the folder and its subfolders. Members can also no longer delete a folder that is assigned to a customer. Renaming and moving folders is written to the audit log. (#181)
+- **Custom CSS of a branding could read what customers type into password and e-mail fields.** The password field of protected galleries and pages and the e-mail field of the customer portal repeated the typed text in the page markup, where a branding's CSS can match it. The typed text now stays out of the markup. (#181)
+- **Studio responses contained more than the user needs.** Changing a gallery returned the hash of its password to the signed-in user; the response now only says whether a password is set (`hasPassword`). The hint in which collection galleries files are used no longer shows titles of galleries the user cannot open, only how many there are. (#181)
 
 ### Fixed
-- **A studio could end up without an active owner** when two owners were downgraded, disabled or removed at the same moment. The check and the change now run in one step per studio, in the team settings and in the super admin area.
-- **Downgrading an owner who is already disabled was refused** with "last owner" although another owner is active.
+- **A studio could end up without an active owner** when two owners were downgraded, disabled or removed at the same moment. The check and the change now run in one step per studio, in the team settings and in the super admin area. (#181)
+- **Downgrading an owner who is already disabled was refused** with "last owner" although another owner is active. (#181)
 
 ### Changed
 - Development: the smoke test publishes the HTTPS port on 8443, because some CI runners already use port 443. No effect on installations. (#175, thanks to NilsR0711)
