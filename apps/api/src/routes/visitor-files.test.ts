@@ -244,3 +244,13 @@ describe("visitor responses that include files", () => {
     expect(await seen()).toEqual({ list: 0, hero: null, cover: null, comments: 0 });
   });
 });
+
+describe("HLS caching", () => {
+  it.each([
+    ["master.m3u8", "private, max-age=10"],
+    ["v0/seg_001.ts", "private, max-age=31536000, immutable"],
+  ])("%s is kept by the visitor's browser only", async (name, header) => {
+    const res = await call("GET", `${F}/hls/${name}`);
+    expect(res.headers["cache-control"]).toBe(header);
+  });
+});

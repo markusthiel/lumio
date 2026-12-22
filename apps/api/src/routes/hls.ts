@@ -108,9 +108,11 @@ async function streamHls(
       "Content-Type",
       isManifest ? "application/vnd.apple.mpegurl" : "video/MP2T"
     );
+    // private: a shared cache would hand the video to visitors who have not
+    // unlocked the gallery, and keep it after access has ended.
     reply.header(
       "Cache-Control",
-      isManifest ? "public, max-age=10" : "public, max-age=31536000, immutable"
+      isManifest ? "private, max-age=10" : "private, max-age=31536000, immutable"
     );
     if (result.ContentLength) {
       reply.header("Content-Length", String(result.ContentLength));

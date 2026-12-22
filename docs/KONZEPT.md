@@ -546,7 +546,7 @@ Where Picdrop feels "fast" — and how we replicate it:
 | `srcset` / responsive images        | The browser fetches the size matching the viewport                                     |
 | AVIF/WebP instead of JPEG               | 30–50% smaller files at the same quality                              |
 | HTTP/3 (QUIC)                      | Several parallel streams without head-of-line blocking                        |
-| Aggressive HTTP caching            | `Cache-Control: public, immutable, max-age=31536000` for renditions (hash in the path) |
+| Aggressive HTTP caching            | `Cache-Control: private, immutable, max-age=31536000` for renditions (hash in the path) |
 | CDN-ready                          | Static assets + renditions are cacheable; a Cloudflare/Bunny CDN can be put in front |
 | Prefetching                        | Next/prev images in the lightbox are preloaded                       |
 | libvips instead of ImageMagick          | 4–8× faster on thumbnails                                               |

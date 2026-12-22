@@ -29,6 +29,7 @@ import { registerProofingRoutes } from "./routes/proofing.js";
 import { registerBillingRoutes, registerMarketingOptOutRoutes } from "./routes/billing.js";
 import { registerUnsubscribeRoute } from "./routes/unsubscribe.js";
 import { registerSignupRoutes } from "./routes/signup.js";
+import { registerCacheDefault } from "./plugins/cache-headers.js";
 import { registerReadOnlyEnforcement } from "./plugins/read-only.js";
 import { registerHlsRoutes } from "./routes/hls.js";
 import { registerZipRoutes } from "./routes/zip.js";
@@ -221,6 +222,8 @@ async function buildServer() {
       // greift. Auth + Billing-Endpoints stehen in der Allowlist
       // (siehe plugins/read-only.ts).
       registerReadOnlyEnforcement(api);
+      // Responses without a Cache-Control header are not for caches.
+      registerCacheDefault(api);
 
       await registerAuthRoutes(api);
       await registerGalleryRoutes(api);
