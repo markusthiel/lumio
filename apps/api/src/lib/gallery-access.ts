@@ -29,6 +29,10 @@ import type { SessionContext } from "../services/auth.js";
  *
  * Für Studio-Owner ist das Fragment leer (= keine Einschränkung über die
  * Tenant-Grenze hinaus → alle Galerien des Studios).
+ *
+ * The fragment uses `OR`. A where that needs its own `OR` must combine the
+ * two as `AND: [galleryAccessWhere(s), { OR: [...] }]`; with a spread the
+ * later `OR` silently replaces the access filter.
  */
 export function galleryAccessWhere(
   s: SessionContext

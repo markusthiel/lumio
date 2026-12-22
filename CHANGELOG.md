@@ -29,6 +29,9 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Security
+- **Studio search showed galleries a team member has no access to.** For members and admins the text search replaced the access filter instead of narrowing it, so title, link name and status of other galleries of the same studio were listed. Search now only returns galleries the user may open; owners still find everything.
+
 ### Changed
 - Development: the smoke test publishes the HTTPS port on 8443, because some CI runners already use port 443. No effect on installations. (#175, thanks to NilsR0711)
 

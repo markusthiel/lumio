@@ -26,9 +26,10 @@
  *    halben Tenant zurückliefern, und der User meint das selten
  *    ernst. Frontend debounced sowieso.
  *
- * 4) Owner-Scope: nur Galerien, die dem aktuellen User gehören. Files
- *    werden über die Galerie gefiltert. Brandings + Templates sind
- *    tenant-weit (nicht owner-spezifisch).
+ * 4) Access scope: only galleries the current user may access
+ *    (galleryAccessWhere: own and shared ones, for the studio owner all).
+ *    Files are filtered through their gallery. Brandings and templates are
+ *    tenant-wide.
  */
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -68,11 +69,17 @@ export async function registerSearchRoutes(app: FastifyInstance) {
       prisma.gallery.findMany({
         where: {
           tenantId: req.tenantId,
-          ...galleryAccessWhere(s),
-          OR: [
-            { title: { contains: q, mode: "insensitive" } },
-            { description: { contains: q, mode: "insensitive" } },
-            { slug: { contains: q, mode: "insensitive" } },
+          // Both conditions are an OR. Spread next to each other, the second
+          // would replace the first, so they go into an AND.
+          AND: [
+            galleryAccessWhere(s),
+            {
+              OR: [
+                { title: { contains: q, mode: "insensitive" } },
+                { description: { contains: q, mode: "insensitive" } },
+                { slug: { contains: q, mode: "insensitive" } },
+              ],
+            },
           ],
         },
         select: {
