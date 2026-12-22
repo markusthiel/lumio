@@ -39,7 +39,7 @@
 # trusted_proxies sorgt dafür, dass X-Forwarded-Proto eines externen
 # Reverse-Proxies respektiert wird (siehe Kommentar dort). Welche Adressen
 # als Proxy gelten, steuert LUMIO_TRUSTED_PROXIES (#86): Standard
-# private_ranges (externer Proxy im lokalen Netz, z. B. Synology DSM);
+# private_ranges (externer Proxy im lokalen Netz);
 # hinter einem CDN dessen Bereiche, durch Leerzeichen getrennt. Siehe
 # docs/SELFHOSTING.md, "Behind a proxy or CDN".
 
@@ -92,6 +92,30 @@
 	@docker_gateway remote_ip {$LUMIO_UNTRUSTED_GATEWAYS:private_ranges}
 	vars lumio_client_ip {client_ip}
 	vars @docker_gateway lumio_client_ip {remote_host}
+
+	# private_ranges covers every private address, also those of visitors: from
+	# the local network, or IPv6 visitors that reach a proxy in another container
+	# through that network's gateway. Skipping such an address in the list like a
+	# proxy would end up at an entry the visitor wrote. So with private_ranges
+	# the last entry counts if it is private; it is what the proxy itself saw.
+	# Several private proxies in a row: list their addresses instead.
+	@private_visitor {
+		not remote_ip {$LUMIO_UNTRUSTED_GATEWAYS:private_ranges}
+		remote_ip {$LUMIO_PRIVATE_PROXIES:private_ranges}
+		vars_regexp last {http.request.header.X-Forwarded-For} (?i)(?:^|,)\s*((?:10|127|192\.168|172\.(?:1[6-9]|2[0-9]|3[01]))\.[0-9.]+|fd[0-9a-f:]+|::1)(?::[0-9]+)?\s*$
+	}
+	vars @private_visitor lumio_client_ip {re.last.1}
+
+	# Caddy skips an entry it cannot read as an address ("unknown", "unix:",
+	# " [2001:db8::1]:443") and goes on to the one before it, which the visitor
+	# may have written. If the last entry is unreadable, count the proxy instead.
+	@unreadable_visitor {
+		remote_ip {$LUMIO_TRUSTED_PROXIES:private_ranges}
+		header X-Forwarded-For *
+		not vars_regexp {http.request.header.X-Forwarded-For} (?i)(?:^|,)\s*[0-9a-f:.]+\s*$
+		not vars_regexp {http.request.header.X-Forwarded-For} (?i)^\[[0-9a-f:.]+\](?::[0-9]+)?$
+	}
+	vars @unreadable_visitor lumio_client_ip {remote_host}
 
 	reverse_proxy /api/* api:3001 {
 		import lumio_client_address

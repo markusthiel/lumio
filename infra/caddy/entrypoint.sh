@@ -65,6 +65,24 @@ else
 fi
 export LUMIO_UNTRUSTED_GATEWAYS
 
+# Whether private addresses are trusted as a whole (private_ranges, the default,
+# or any listed range with private addresses) or only single proxies, see
+# @private_visitor in the Caddyfile. A range can contain visitors, too.
+LUMIO_PRIVATE_PROXIES=255.255.255.255/32
+for entry in ${LUMIO_TRUSTED_PROXIES:-private_ranges}; do
+	case "$entry" in
+		private_ranges | */[0-9]) LUMIO_PRIVATE_PROXIES=private_ranges ;;
+		*/32 | */128)
+			# One address, except that /32 is a whole network in IPv6.
+			case "$entry" in [Ff][CcDd]*:*/32) LUMIO_PRIVATE_PROXIES=private_ranges ;; esac
+			;;
+		10.*/* | 127.*/* | 192.168.*/* | 172.1[6-9].*/* | 172.2[0-9].*/* | 172.3[01].*/* | [Ff][CcDd]*:*/*)
+			LUMIO_PRIVATE_PROXIES=private_ranges
+			;;
+	esac
+done
+export LUMIO_PRIVATE_PROXIES
+
 if [ "$#" -eq 0 ]; then
 	set -- caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
 fi
