@@ -227,10 +227,10 @@ sottodomini più avanti – vedi [MULTI_TENANT.md](MULTI_TENANT.it.md).
 - **Scelta del piano** → Stripe Checkout, poi il webhook
   `checkout.session.completed` imposta il piano
 - **Pagamento fallito** → Stripe imposta l'abbonamento su `past_due` e
-  riprova. Nel frattempo lo studio mantiene l'accesso completo; cosa succede
-  dopo (annullare, `unpaid` o lasciare `past_due`) si imposta nella dashboard
-  di Stripe. Lasciando `past_due` lo studio mantiene l'accesso per sempre,
-  quindi scegliere l'annullamento o `unpaid`.
+  riprova. Nel frattempo lo studio mantiene l'accesso completo per un massimo
+  di 30 giorni; cosa succede dopo (annullare, `unpaid` o lasciare `past_due`) si imposta nella dashboard
+  di Stripe; scegliere l'annullamento o `unpaid`. Se l'abbonamento resta
+  `past_due`, lo studio passa in sola lettura dopo 30 giorni.
 - **Abbonamento terminato** (annullato, `unpaid`, `paused` o scaduto) → lo
   studio passa in sola lettura alla fine del periodo. Se il periodo non è mai
   stato pagato, al più tardi 30 giorni dopo che Stripe ha rinunciato. Il
@@ -239,7 +239,8 @@ sottodomini più avanti – vedi [MULTI_TENANT.md](MULTI_TENANT.it.md).
 - **30 giorni in sola lettura** → le gallerie vanno offline e lo studio viene
   sospeso. Il proprietario può ancora accedere, ma solo alla pagina
   dell'abbonamento, per scegliere un piano e pagare o aprire il portale
-  Stripe. Per gli studi sospesi Lumio usa una propria configurazione del
+  Stripe. Per gli studi sospesi e per quelli in sola
+  lettura per mancato pagamento Lumio usa una propria configurazione del
   portale, senza cambio di piano e con disdetta alla fine del periodo,
   qualunque cosa sia impostata nella Dashboard. Le regole di fidelizzazione
   dell'account Stripe possono comunque fare un'offerta a chi disdice; non usare
@@ -247,6 +248,14 @@ sottodomini più avanti – vedi [MULTI_TENANT.md](MULTI_TENANT.it.md).
   lo studio senza un pagamento. Una chiave Stripe con restrizioni deve avere per questo
   accesso in scrittura al portale clienti. Tutto il resto rimane bloccato, anche per admin, membri e token
   API. Dopo una sospensione da parte di un super admin nessuno può accedere.
+- **90 giorni di sospensione da parte della fatturazione** → lo studio viene
+  eliminato definitivamente. Tutti i proprietari ricevono un'email 30 e 7
+  giorni prima, con la data e un link alla pagina di fatturazione. Se un'email
+  arriva in ritardo o non raggiunge tutti i proprietari, l'eliminazione viene
+  rinviata: non avviene mai meno di 30 giorni dopo la prima e 7 giorni dopo la
+  seconda email. La data è indicata nella pagina dello studio nel super admin.
+  Gli studi sospesi da un super admin e quelli archiviati non vengono mai
+  eliminati in questo modo.
 - **Nuovo pagamento** → vengono rimossi la sola lettura, una sospensione da
   parte della fatturazione e l'archivio; le gallerie messe offline dalla
   fatturazione tornano online e le anteprime eliminate vengono rigenerate.

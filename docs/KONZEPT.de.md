@@ -448,7 +448,7 @@ Vor jedem **Upload-Init** prüft die API, ob `storage_bytes_used + sum(neue File
 
 Bei **Bandwidth-Überschreitung** wird der Tenant nicht hart blockiert (das wäre kundenfeindlich, wenn gerade ein Shooting läuft), sondern die Owner werden per Mail informiert. Optional kann der Anbieter konfigurieren, dass bei dauerhafter Überschreitung ab Tag X gedrosselt wird.
 
-Bei **fehlgeschlagener Zahlung** (`status=past_due`) bleibt der Tenant für 7 Tage voll funktionsfähig, dann werden Galerien für Endkunden auf "expired" gesetzt (Studio-Login bleibt erhalten, damit niemand Daten verliert). Nach 30 Tagen `unpaid`: harte Suspendierung, nach 90 Tagen Hinweis auf bevorstehende Löschung.
+Bei **fehlgeschlagener Zahlung** (`status=past_due`) bleibt der Tenant bis zu 30 Tage voll funktionsfähig, dann wird das Studio read-only (Studio-Login bleibt erhalten). Nach 30 Tagen read-only: Sperre, Galerien offline. Nach 90 Tagen Sperre: endgültige Löschung, davor zwei Mails an die Owner.
 
 ### 8.4 Usage-based Add-ons (Phase 2)
 
