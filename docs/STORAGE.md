@@ -127,6 +127,22 @@ Inherent limit to be aware of: a presigned URL works for anyone who has it until
 
 Quick check that your bucket is private: an unsigned request to any object URL (even a non-existent key) should return HTTP `403 AccessDenied`. If you get `200` or an XML file listing, the bucket is public — fix that before going live.
 
+## The `incoming/` folder (uploads before they are checked)
+
+Browsers and the Lightroom plug-in upload files up to 100 MB to `incoming/…`, not to the place an original is kept. When such an upload is completed, the API checks the object, copies it inside the bucket to its final key under `t/…` and deletes the one in `incoming/`. An upload address works until it expires (~1 hour), so this is what makes sure that a file cannot be replaced after it was checked or approved. Larger files are uploaded in parts and go to their final key directly: completing a multipart upload ends its upload addresses.
+
+What this means for the bucket:
+
+- **Rights:** an access key limited to a prefix needs `incoming/*` as well as `t/*` (get, put, delete, list). On a versioned bucket it also needs `s3:ListBucketVersions` and `s3:DeleteObjectVersion`, otherwise older versions in `incoming/` stay.
+- **Space:** while a file is copied it is stored twice, for a moment. If the copy fails (storage down, missing rights), the API logs `moving an upload to its final key failed` and tries again every few minutes. The same happens if the file was copied but its processing could not be queued (`its processing could not be queued`).
+- **Clean-up:** leftovers in `incoming/` are removed by the API every 6 hours. Don't add a lifecycle rule that deletes objects there sooner than after 8 days.
+- **Costs:** the copy stays inside the bucket and causes no egress. Providers with a minimum storage duration (e.g. Wasabi, 90 days) bill the deleted object in `incoming/` for that time.
+- **Backups** can leave out `incoming/`.
+
+## Header images, logos and slideshow music
+
+They are stored under `t/<studio>/galleries/<gallery>/assets/` and `t/<studio>/pages/<page>/assets/`. When such a file is uploaded, the API deletes the files of the same gallery or page that are older than a day and no longer used, on a versioned bucket including their versions (rights: `s3:ListBucketVersions`, `s3:DeleteObjectVersion`). Unused files may take up at most 100 MB per gallery or page until then, and at most 100 MB can be uploaded to one within an hour.
+
 ## Hetzner Object Storage
 
 S3-compatible storage in Falkenstein, Nuremberg or Helsinki. GDPR, German provider.

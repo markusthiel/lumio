@@ -182,3 +182,56 @@ export function verifyPageVisitorToken(
 export function pageVisitorCookieName(pageId: string): string {
   return `${PAGE_VISITOR_COOKIE_PREFIX}${pageId.replace(/-/g, "")}`;
 }
+
+// ---------------------------------------------------------------------------
+// Upload links
+// ---------------------------------------------------------------------------
+// Unlocking a password-protected upload link. Like a page token, it opens
+// nothing else.
+
+const UPLOAD_LINK_TTL_MS = 24 * 60 * 60 * 1000;
+
+export interface UploadLinkClaims {
+  /** Marks the token as an upload-link token, see verifyVisitorToken(). */
+  k: "upload";
+  lid: string;
+  /** Fingerprint of the link password the guest unlocked with. */
+  pwfp: string;
+  exp: number;
+}
+
+/** Valid for 24 hours, but not longer than the link itself. */
+export function createUploadLinkToken(link: {
+  id: string;
+  passwordHash: string;
+  expiresAt: Date | null;
+}): { token: string; maxAgeSeconds: number } {
+  const now = Date.now();
+  const exp = Math.min(now + UPLOAD_LINK_TTL_MS, link.expiresAt?.getTime() ?? Infinity);
+  const claims: UploadLinkClaims = {
+    k: "upload",
+    lid: link.id,
+    pwfp: passwordFingerprint(link.passwordHash),
+    exp,
+  };
+  const payload = Buffer.from(JSON.stringify(claims)).toString("base64url");
+  return {
+    token: `${payload}.${sign(payload)}`,
+    maxAgeSeconds: Math.max(0, Math.round((exp - now) / 1000)),
+  };
+}
+
+/** Whether the token was issued for this link and its current password. */
+export function isUploadLinkTokenValid(
+  token: string,
+  link: { id: string; passwordHash: string }
+): boolean {
+  const claims = readSigned(token) as UploadLinkClaims | null;
+  return (
+    claims?.k === "upload" &&
+    claims.lid === link.id &&
+    claims.pwfp === passwordFingerprint(link.passwordHash) &&
+    typeof claims.exp === "number" &&
+    claims.exp >= Date.now()
+  );
+}

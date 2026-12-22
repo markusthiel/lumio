@@ -69,6 +69,7 @@ import {
 import { renderAdminMessageHtml } from "../services/broadcast.js";
 import { cancelSubscriptionImmediately, extendTrial, deleteStripeCustomer } from "../services/stripe-service.js";
 import { enqueue, Queues } from "../services/queue.js";
+import { startProcessing } from "../services/upload-finalize.js";
 import { enqueueTenantStorageCleanup } from "../services/storage-cleanup.js";
 import { createExport, createRecoveryExport } from "../services/export-service.js";
 import { presignGet } from "../services/storage.js";
@@ -2049,28 +2050,22 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       req.requireSuperAdmin();
       const file = await prisma.file.findUnique({
         where: { id: req.params.id },
-        select: { id: true, kind: true, gallery: { select: { id: true, tenantId: true } } },
+        select: {
+          id: true,
+          kind: true,
+          galleryId: true,
+          storageKey: true,
+          sizeBytes: true,
+          gallery: { select: { tenantId: true } },
+        },
       });
       if (!file) return reply.status(404).send({ error: "not_found" });
       await prisma.file.update({
         where: { id: file.id },
         data: { status: "processing", errorMessage: null },
       });
-      const isRaw = file.kind === "raw";
-      const isVideo = file.kind === "video";
-      const isPdf = file.kind === "pdf";
-      await enqueue(isVideo ? Queues.VIDEO_PROCESSING : Queues.FILE_PROCESSING, {
-        type: isVideo
-          ? "process_video"
-          : isRaw
-          ? "process_raw"
-          : isPdf
-          ? "process_pdf"
-          : "process_file",
-        fileId: file.id,
-        tenantId: file.gallery.tenantId,
-        galleryId: file.gallery.id,
-      });
+      // Also finishes the move to the final key if that is what is missing.
+      await startProcessing({ ...file, tenantId: file.gallery.tenantId });
       return { ok: true };
     }
   );

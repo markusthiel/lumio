@@ -88,8 +88,8 @@ vi.mock("../db.js", () => {
   };
   return { prisma };
 });
-vi.mock("../services/storage.js", () => ({
-  MULTIPART_THRESHOLD: 100 * 1024 * 1024,
+vi.mock("../services/storage.js", async (orig) => ({
+  ...(await orig<typeof import("../services/storage.js")>()),
   deleteObject: async (key: string) => {
     h.calls.push(`storage ${key}`);
     if (key === h.storageErrorFor) throw new Error("storage down");

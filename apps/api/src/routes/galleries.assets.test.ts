@@ -19,6 +19,12 @@ vi.mock("../db.js", () => ({
 }));
 vi.mock("../services/gallery-lookup.js", () => ({ resolveGalleryBySlug }));
 
+// The room for uploads has its own test (services/header-assets.unused.test.ts).
+vi.mock("../services/header-assets.js", () => ({
+  checkHeaderAssets: async () => null,
+  checkHeaderAssetUpload: async () => null,
+}));
+
 import { registerGalleryRoutes } from "./galleries.js";
 
 const GALLERY = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";

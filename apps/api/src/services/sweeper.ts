@@ -21,8 +21,8 @@
  *
  *   - stale uploads: every 6h. Removes uploads that were started but never
  *     completed and have had no activity for 7 days (row, open multipart
- *     upload and storage object),
- *     see services/stale-uploads.ts.
+ *     upload and storage object), and objects left under the incoming
+ *     prefix, see services/stale-uploads.ts.
  *
  *   - open print payments: every 6h. Asks Stripe about online print orders
  *     still waiting for their payment, records missed payments and expires
@@ -44,9 +44,13 @@ import { logEvent } from "./audit.js";
 import { writeMrrSnapshot } from "./mrr.js";
 import { processBroadcast } from "./broadcast.js";
 import { computeStorageBytes } from "./usage.js";
-import { cleanupStaleUploads } from "./stale-uploads.js";
 import { sweepOpenPrintPayments } from "./print/payment-reconcile.js";
 import { enqueueExpiredZipCleanup } from "./storage-cleanup.js";
+import {
+  cleanupIncomingLeftovers,
+  cleanupStaleUploads,
+  releaseRejectedUploads,
+} from "./stale-uploads.js";
 import { getPlan, effectiveStorageBytes } from "./plans.js";
 import { tmplStorageWarning, tmplGalleryExpiring, tmplTrialReminder, tmplTrialCancelled, tmplWinback } from "./mail.js";
 import { studioNotifyEnabled } from "./notifications.js";
@@ -97,6 +101,10 @@ async function runOnce() {
     cleanupStaleUploads(),
     // Online print orders whose payment event is missing or never came.
     sweepOpenPrintPayments(),
+    // Uploads refused at completion: the same, once their address is dead.
+    releaseRejectedUploads(),
+    // Objects written to an upload address after the upload was over.
+    cleanupIncomingLeftovers(),
     // Galerien, die bald ablaufen → Studio-Mail (einmalig, mit Reset).
     checkExpiringGalleries(),
     // Mail-Log auf 30 Tage begrenzen.

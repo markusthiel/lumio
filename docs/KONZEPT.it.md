@@ -225,7 +225,7 @@ I "crazy fast uploads" di Picdrop non sono un trucco magico, ma un caricamento d
 1. Il browser chiede all'API: "voglio caricare N file" + metadati (nome, dimensione, MIME).
 2. L'API crea le voci `files` con stato `uploading`, genera **URL PUT presigned** (con multipart per file >100 MB).
 3. Il browser esegue `Promise.allSettled` con ad es. 6 caricamenti paralleli direttamente verso S3/MinIO (il backend **non** diventa il collo di bottiglia).
-4. Per ogni caricamento completato: il browser lo comunica all'API → l'API imposta lo stato su `processing` e lancia un job in Redis.
+4. Per ogni caricamento completato: il browser lo comunica all'API → l'API controlla l'oggetto, lo copia dall'indirizzo di caricamento alla chiave definitiva (solo per i PUT singoli), imposta lo stato su `processing` e lancia un job in Redis.
 5. Il worker recupera il job, genera le renditions, scrive lo stato `ready` nel DB.
 6. Il frontend riceve un aggiornamento di stato via WebSocket → la thumbnail appare live nella vista dello studio.
 

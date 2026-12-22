@@ -39,9 +39,12 @@ vi.mock("../services/gallery-lookup.js", () => ({ resolveGalleryBySlug }));
 vi.mock("../services/storage.js", () => ({
   presignGet,
   presignPut: vi.fn(),
+  headObject: vi.fn(async () => ({ sizeBytes: BigInt(1000) })),
+  deleteObject: vi.fn(),
   getObjectStream: vi.fn(),
 }));
 vi.mock("../services/tenant.js", () => ({ isTenantPubliclyVisible: () => true }));
+vi.mock("../logger.js", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock("../services/queue.js", () => ({ enqueue: vi.fn(), Queues: {} }));
 vi.mock("../services/audit.js", () => ({ logEvent: vi.fn() }));
 vi.mock("../services/webhooks.js", () => ({ publishEvent: vi.fn() }));

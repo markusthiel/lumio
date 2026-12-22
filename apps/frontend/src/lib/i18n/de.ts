@@ -75,6 +75,9 @@ export const de: LocaleDict = {
     heroGalleryProtected: "Diese Galerie hat ein Passwort. Ihre Fotos können nicht als Headerbild der Seite verwendet werden.",
     heroFileInvalid: "Dieses Foto kann nicht als Headerbild dienen: Seine Galerie muss auf dieser Seite sein und dort angezeigt werden.",
     invalidAssetKey: "Der Upload konnte dieser Seite nicht zugeordnet werden. Bitte erneut hochladen.",
+    assetNotUploaded: "Die Datei ist nicht im Speicher angekommen. Bitte erneut hochladen.",
+    assetTooLarge: "Die Datei ist zu groß. Erlaubt sind bei Bildern 10 MB, bei Musik 30 MB.",
+    assetUploadLimit: "Hier wurde in kurzer Zeit zu viel hochgeladen. Nicht verwendete Dateien werden nach einem Tag entfernt. Bitte später erneut versuchen.",
     billingDisabled: "Self-Service-Sign-up nicht verfügbar.",
     cannotDelete:
       "Broadcasts im Versand oder bereits versendet können nicht gelöscht werden.",

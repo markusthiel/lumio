@@ -225,7 +225,7 @@ Picdrop's "crazy fast uploads" sind kein Magie-Trick, sondern direkter Browser�
 1. Browser fragt API: "Ich will N Files hochladen" + Metadaten (Name, Größe, MIME).
 2. API legt `files`-Einträge mit Status `uploading` an, erzeugt **Presigned PUT-URLs** (mit Multipart für >100 MB).
 3. Browser läuft `Promise.allSettled` mit z.B. 6 parallelen Uploads direkt zu S3/MinIO (Backend wird **nicht** zum Bottleneck).
-4. Pro abgeschlossenem Upload: Browser meldet API → API setzt Status auf `processing` und feuert Job in Redis.
+4. Pro abgeschlossenem Upload: Browser meldet API → API prüft das Objekt, kopiert es von der Upload-Adresse auf seinen endgültigen Key (nur bei Single-PUT), setzt Status auf `processing` und feuert Job in Redis.
 5. Worker zieht Job, generiert Renditions, schreibt Status `ready` in DB.
 6. Frontend bekommt Status-Update per WebSocket → Thumbnail erscheint live in der Studio-Ansicht.
 

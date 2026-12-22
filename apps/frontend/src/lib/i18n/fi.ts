@@ -76,6 +76,9 @@ export const fi = {
     heroGalleryProtected: "Tällä gallerialla on salasana. Sen kuvia ei voi käyttää sivun ylätunnisteen kuvana.",
     heroFileInvalid: "Tätä kuvaa ei voi käyttää ylätunnisteen kuvana: sen gallerian on oltava tällä sivulla ja näkyvissä siellä.",
     invalidAssetKey: "Latausta ei voitu liittää tähän sivuun. Lataa se uudelleen.",
+    assetNotUploaded: "Tiedosto ei saapunut tallennustilaan. Lataa se uudelleen.",
+    assetTooLarge: "Tiedosto on liian suuri. Kuvan enimmäiskoko on 10 Mt ja musiikin 30 Mt.",
+    assetUploadLimit: "Tänne on ladattu liikaa lyhyessä ajassa. Käyttämättömät tiedostot poistetaan vuorokauden kuluttua. Yritä myöhemmin uudelleen.",
     billingDisabled: "Itsepalvelurekisteröityminen ei ole käytössä.",
     cannotDelete:
       "Lähetyksessä olevia tai jo lähetettyjä tiedotteita ei voi poistaa.",

@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { fileUpdate, deleteObject, publish } = vi.hoisted(() => ({
-  fileUpdate: vi.fn(async () => ({})),
+  fileUpdate: vi.fn(async () => ({ count: 1 })),
   deleteObject: vi.fn(async () => {}),
   publish: vi.fn(),
 }));
 
-vi.mock("../db.js", () => ({ prisma: { file: { update: fileUpdate } } }));
+vi.mock("../db.js", () => ({ prisma: { file: { updateMany: fileUpdate } } }));
 vi.mock("./storage.js", () => ({ deleteObject, headObject: vi.fn() }));
 vi.mock("./events.js", () => ({ publish }));
 
@@ -75,7 +75,7 @@ describe("rejectUpload", () => {
       versionId: "v1",
     });
     expect(fileUpdate).toHaveBeenCalledWith({
-      where: { id: "f1" },
+      where: { id: "f1", status: "uploading" },
       data: { status: "failed", errorMessage: "size_mismatch" },
     });
     expect(deleteObject).toHaveBeenCalledWith(KEY, "v1");
@@ -89,11 +89,23 @@ describe("rejectUpload", () => {
   it("has nothing to delete when no object was stored", async () => {
     await rejectUpload(file, { ok: false, error: "upload_missing", actualBytes: null });
     expect(fileUpdate).toHaveBeenCalledWith({
-      where: { id: "f1" },
+      where: { id: "f1", status: "uploading" },
       data: { status: "failed", errorMessage: "upload_missing" },
     });
     expect(deleteObject).not.toHaveBeenCalled();
     expect(publish).toHaveBeenCalledOnce();
+  });
+
+  it("changes nothing when a parallel request has moved the file on", async () => {
+    fileUpdate.mockResolvedValueOnce({ count: 0 });
+    const rejected = await rejectUpload(file, {
+      ok: false,
+      error: "size_mismatch",
+      actualBytes: 1n,
+    });
+    expect(rejected).toBe(false);
+    expect(deleteObject).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
   });
 
   it("still notifies when deleting the object fails", async () => {

@@ -2,8 +2,10 @@ import { describe, it, expect } from "vitest";
 import { createHmac } from "node:crypto";
 import {
   createPageVisitorToken,
+  createUploadLinkToken,
   createVisitorToken,
   pageVisitorCookieName,
+  isUploadLinkTokenValid,
   passwordFingerprint,
   verifyPageVisitorToken,
   verifyVisitorToken,
@@ -147,5 +149,38 @@ describe("landing page visitor token", () => {
     expect(page).toMatch(/^lumio_p_/);
     expect(page).not.toMatch(/-/);
     expect(page).not.toBe(visitorCookieName(PID));
+  });
+});
+
+describe("upload link token", () => {
+  const link = { id: "11111111-1111-1111-1111-111111111111", passwordHash: "h1" };
+
+  it("is valid for the link and password it was issued for", () => {
+    const { token } = createUploadLinkToken({ ...link, expiresAt: null });
+    expect(isUploadLinkTokenValid(token, link)).toBe(true);
+    expect(isUploadLinkTokenValid(token, { ...link, passwordHash: "h2" })).toBe(false);
+    expect(isUploadLinkTokenValid(token, { ...link, id: "x" })).toBe(false);
+  });
+
+  it("does not outlive the link", () => {
+    const { maxAgeSeconds } = createUploadLinkToken({
+      ...link,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    expect(maxAgeSeconds).toBeLessThanOrEqual(60);
+  });
+
+  it("opens no gallery or page, and their tokens open no link", () => {
+    const { token } = createUploadLinkToken({ ...link, expiresAt: null });
+    expect(verifyVisitorToken(token)).toBeNull();
+    expect(verifyPageVisitorToken(token)).toBeNull();
+    const pwfp = passwordFingerprint("h1");
+    expect(isUploadLinkTokenValid(createPageVisitorToken({ pid: link.id, pwfp }), link)).toBe(false);
+    expect(
+      isUploadLinkTokenValid(
+        createVisitorToken({ gid: link.id, aid: null, pw: true, pwfp }),
+        link
+      )
+    ).toBe(false);
   });
 });

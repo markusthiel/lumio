@@ -63,6 +63,8 @@ export async function computeStorageBytes(
   // Originals: file.sizeBytes summiert über alle Files des Tenants.
   // Wir filtern NICHT auf status, weil failed Files trotzdem Speicher
   // belegen (Original ist schon hochgeladen, nur die Renditions fehlen).
+  // Abgelehnte Gast-Uploads (publicVisibility "rejected") zählen nicht:
+  // Original und Renditions sind gelöscht, nur die Zeile bleibt.
   // Wenn ein File aktiv per DELETE entfernt wird, ist es aus der Tabelle
   // weg.
   const originals = await prisma.$queryRaw<Array<{ sum: bigint | null }>>`
@@ -70,6 +72,7 @@ export async function computeStorageBytes(
     FROM files f
     JOIN galleries g ON g.id = f."galleryId"
     WHERE g."tenantId" = ${tenantId}::uuid
+      AND (f."publicVisibility" <> 'rejected' OR f.status = 'uploading')
   `;
   const renditions = await prisma.$queryRaw<Array<{ sum: bigint | null }>>`
     SELECT COALESCE(SUM(r."sizeBytes"), 0)::bigint AS sum
@@ -77,6 +80,7 @@ export async function computeStorageBytes(
     JOIN files f ON f.id = r."fileId"
     JOIN galleries g ON g.id = f."galleryId"
     WHERE g."tenantId" = ${tenantId}::uuid
+      AND (f."publicVisibility" <> 'rejected' OR f.status = 'uploading')
   `;
   return {
     originalsBytes: BigInt(originals[0]?.sum ?? 0n),

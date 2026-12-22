@@ -7,6 +7,7 @@
  *   t/<tenant-uuid>/g/<gallery-uuid>/orig/<file-uuid>/<original-filename>
  *   t/<tenant-uuid>/g/<gallery-uuid>/r/<file-uuid>/<kind>.<ext>
  *   t/<tenant-uuid>/downloads/<gallery-uuid>/<label>_<ts>_<zip-uuid>_<run>.zip
+ *   incoming/<key of the original>   uploads before they are checked
  *
  * Originalnamen werden im Key beibehalten (URL-encoded), damit Download-Header
  * sauber funktioniert und der S3-Browser intuitiv ist.
@@ -16,6 +17,7 @@ import {
   DeleteObjectCommand,
   HeadObjectCommand,
   ListObjectVersionsCommand,
+  ListObjectsV2Command,
   ListMultipartUploadsCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
@@ -27,6 +29,7 @@ import {
   UploadPartCommand,
   CompleteMultipartUploadCommand,
   AbortMultipartUploadCommand,
+  CopyObjectCommand,
   type CompletedPart,
 } from "@aws-sdk/client-s3";
 
@@ -192,6 +195,43 @@ export function originalKey(opts: {
   return `t/${opts.tenantId}/g/${opts.galleryId}/orig/${opts.fileId}/${safe}`;
 }
 
+// A presigned PUT works until it expires, also after the upload was completed
+// and checked, so it never names the key an original is served from. The
+// client writes to an incoming key, and completion copies the checked object
+// to the final one (services/upload-finalize.ts).
+// The prefix is at the top level so that leftovers of all studios can be
+// found with one listing.
+export const INCOMING_PREFIX = "incoming/";
+
+/** The key a client uploads to for an original stored under `finalKey`. */
+export function incomingKey(finalKey: string): string {
+  return `${INCOMING_PREFIX}${finalKey}`;
+}
+
+/** Where a client uploads an original that is stored under `finalKey`. A
+ *  multipart upload can go there directly: once it is completed, its upload
+ *  id is gone and the store refuses further parts (NoSuchUpload). */
+export function uploadKey(finalKey: string, sizeBytes: number): string {
+  return sizeBytes <= MULTIPART_THRESHOLD ? incomingKey(finalKey) : finalKey;
+}
+
+export function isIncomingKey(key: string): boolean {
+  return key.startsWith(INCOMING_PREFIX);
+}
+
+/** The key the original belonging to an incoming key is stored under. */
+export function finalKeyOf(key: string): string {
+  if (!isIncomingKey(key)) throw new Error("not an incoming key");
+  return key.slice(INCOMING_PREFIX.length);
+}
+
+/** Every key the original of a row that had `storageKey` can be under. When
+ *  a row goes that was read with an incoming key, the original may have been
+ *  moved to its final key since (services/upload-finalize.ts). */
+export function originalKeysOf(storageKey: string): string[] {
+  return isIncomingKey(storageKey) ? [storageKey, finalKeyOf(storageKey)] : [storageKey];
+}
+
 export function renditionKey(opts: {
   tenantId: string;
   galleryId: string;
@@ -218,7 +258,7 @@ export function downloadKey(opts: {
 // ---------------------------------------------------------------------------
 // Presigned URLs
 // ---------------------------------------------------------------------------
-const PRESIGN_PUT_TTL = 3600; // 1h für Uploads
+export const PRESIGN_PUT_TTL = 3600; // 1h für Uploads
 const PRESIGN_GET_TTL = 3600; // 1h für Downloads
 
 export async function presignPut(opts: {
@@ -325,10 +365,14 @@ export async function createMultipartUpload(opts: {
   return { uploadId: res.UploadId };
 }
 
+/** The length of the part is signed into its address, so the parts cannot
+ *  add up to more than `sizeBytes`. */
 export async function presignUploadPart(opts: {
   key: string;
   uploadId: string;
   partNumber: number; // 1-basiert
+  /** Size of the whole file. */
+  sizeBytes: number;
   ttlSeconds?: number;
 }): Promise<string> {
   const cmd = new UploadPartCommand({
@@ -336,6 +380,10 @@ export async function presignUploadPart(opts: {
     Key: opts.key,
     UploadId: opts.uploadId,
     PartNumber: opts.partNumber,
+    ContentLength: Math.min(
+      chunkSizeBytes(),
+      opts.sizeBytes - (opts.partNumber - 1) * chunkSizeBytes()
+    ),
   });
   return getSignedUrl(getPublicS3Client(), cmd, {
     expiresIn: opts.ttlSeconds ?? PRESIGN_PUT_TTL,
@@ -447,6 +495,9 @@ export interface StoredObjectInfo {
   sizeBytes: bigint;
   /** Set on versioned buckets; lets a delete remove exactly this version. */
   versionId?: string;
+  /** Lets a copy insist on exactly this content, see copyObject(). */
+  eTag?: string;
+  lastModified?: Date;
 }
 
 /** Size and version of a stored object, or null if there is none. Other
@@ -459,6 +510,8 @@ export async function headObject(key: string): Promise<StoredObjectInfo | null> 
     return {
       sizeBytes: BigInt(res.ContentLength ?? 0),
       versionId: res.VersionId,
+      eTag: res.ETag,
+      lastModified: res.LastModified,
     };
   } catch (err) {
     const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
@@ -467,6 +520,100 @@ export async function headObject(key: string): Promise<StoredObjectInfo | null> 
     }
     throw err;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Copy (incoming object -> final key)
+// ---------------------------------------------------------------------------
+/** Copies an object inside the bucket, server side. The request carries the
+ *  expected ETag, so what arrives is the content that was checked, or the
+ *  copy fails (412). Without an ETag there is nothing to compare, and the
+ *  copy is refused. Returns the version of the copy on versioned buckets.
+ *  One request, which S3 allows for up to 5 GiB; only single PUTs (up to
+ *  MULTIPART_THRESHOLD) are ever copied. */
+export async function copyObject(opts: {
+  from: string;
+  to: string;
+  eTag: string | undefined;
+}): Promise<{ versionId?: string }> {
+  if (!opts.eTag) throw new Error("storage returned no ETag for the checked object");
+  const Bucket = getBucket();
+  const res = await getS3Client().send(
+    new CopyObjectCommand({
+      Bucket,
+      Key: opts.to,
+      CopySource: `${Bucket}/${opts.from.split("/").map(encodeURIComponent).join("/")}`,
+      CopySourceIfMatch: opts.eTag,
+    })
+  );
+  return { versionId: res.VersionId };
+}
+
+export interface StoredVersion {
+  key: string;
+  versionId?: string;
+  lastModified?: Date;
+  /** 0 for a delete marker. */
+  sizeBytes: number;
+  deleteMarker: boolean;
+  /** An older version: something newer is stored under the same key. */
+  superseded: boolean;
+}
+
+/** Everything stored under a prefix, page by page. Includes older
+ *  versions and delete markers where the store lists them; a store that does
+ *  not (or a key without the right) gets a plain listing. */
+export async function* listStoredVersions(prefix: string): AsyncGenerator<StoredVersion[]> {
+  const client = getS3Client();
+  const base = { Bucket: getBucket(), Prefix: prefix };
+  try {
+    let KeyMarker: string | undefined;
+    let VersionIdMarker: string | undefined;
+    for (;;) {
+      const res = await client.send(
+        new ListObjectVersionsCommand({ ...base, KeyMarker, VersionIdMarker })
+      );
+      const versions = (res.Versions ?? []).map((v) => ({ ...v, deleteMarker: false }));
+      const markers = (res.DeleteMarkers ?? []).map((m) => ({ ...m, Size: 0, deleteMarker: true }));
+      yield [...versions, ...markers].map((v) => ({
+        key: v.Key!,
+        versionId: v.VersionId,
+        lastModified: v.LastModified,
+        sizeBytes: v.Size ?? 0,
+        deleteMarker: v.deleteMarker,
+        superseded: v.IsLatest === false,
+      }));
+      if (!res.IsTruncated || !res.NextKeyMarker) return;
+      KeyMarker = res.NextKeyMarker;
+      VersionIdMarker = res.NextVersionIdMarker;
+    }
+  } catch (err) {
+    if (!isUnsupported(err)) throw err;
+  }
+  let ContinuationToken: string | undefined;
+  do {
+    const res = await client.send(new ListObjectsV2Command({ ...base, ContinuationToken }));
+    yield (res.Contents ?? []).map((o) => ({
+      key: o.Key!,
+      versionId: undefined,
+      lastModified: o.LastModified,
+      sizeBytes: o.Size ?? 0,
+      deleteMarker: false,
+      superseded: false,
+    }));
+    ContinuationToken = res.IsTruncated ? res.NextContinuationToken : undefined;
+  } while (ContinuationToken);
+}
+
+/** Errors that say the store will never answer this kind of listing for us
+ *  (not supported, or not allowed for this key), as opposed to a store
+ *  that is down right now. */
+export function isUnsupported(err: unknown): boolean {
+  const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
+  return (
+    ["NotImplemented", "AccessDenied", "MethodNotAllowed"].includes(e.name ?? "") ||
+    [403, 405, 501].includes(e.$metadata?.httpStatusCode ?? 0)
+  );
 }
 
 // ---------------------------------------------------------------------------

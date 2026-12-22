@@ -150,6 +150,45 @@ verso qualsiasi URL di oggetto (anche una chiave inesistente) dovrebbe
 restituire HTTP `403 AccessDenied`. Se ottieni `200` o un elenco di file
 XML, il bucket è pubblico — correggilo prima di andare in produzione.
 
+## La cartella `incoming/` (caricamenti prima del controllo)
+
+I browser e il plug-in Lightroom caricano i file fino a 100 MB in `incoming/…`,
+non nel punto in cui viene conservato un originale. Al completamento di un
+caricamento di questo tipo l'API controlla l'oggetto, lo copia all'interno del
+bucket nella chiave definitiva sotto `t/…` ed elimina quello in `incoming/`. Un indirizzo di caricamento funziona finché non
+scade (~1 ora): in questo modo un file non può essere sostituito dopo il
+controllo o l'approvazione. I file più grandi vengono caricati in parti e vanno
+direttamente nella chiave definitiva: il completamento di un caricamento
+multipart ne disattiva gli indirizzi.
+
+Cosa significa per il bucket:
+
+- **Permessi:** una chiave di accesso limitata a un prefisso ha bisogno di
+  `incoming/*` oltre a `t/*` (lettura, scrittura, eliminazione, elenco).
+  Con un bucket versionato servono anche `s3:ListBucketVersions` e
+  `s3:DeleteObjectVersion`, altrimenti le versioni precedenti in `incoming/` restano.
+- **Spazio:** durante la copia un file è salvato due volte per un momento. Se la
+  copia non riesce (storage non raggiungibile, permessi mancanti),
+  l'API scrive nel log `moving an upload to its final key failed` e riprova ogni pochi minuti.
+  Lo stesso vale se il file è stato copiato ma non è stato possibile metterne
+  in coda l'elaborazione (`its processing could not be queued`).
+- **Pulizia:** l'API rimuove i residui in `incoming/` ogni 6 ore. Non aggiungere
+  regole di lifecycle che eliminino lì gli oggetti prima di 8 giorni.
+- **Costi:** la copia resta nel bucket e non genera traffico in uscita. I
+  provider con una durata minima di archiviazione (ad es. Wasabi, 90 giorni)
+  fatturano l'oggetto eliminato in `incoming/` per quel periodo.
+- **I backup** possono escludere `incoming/`.
+
+## Immagini di intestazione, loghi e musica della presentazione
+
+Si trovano in `t/<studio>/galleries/<galleria>/assets/` e
+`t/<studio>/pages/<pagina>/assets/`. Quando si carica un file di questo tipo,
+l'API elimina i file della stessa galleria o pagina che hanno più di un giorno e
+non sono più utilizzati, in un bucket versionato comprese le loro versioni
+(permessi: `s3:ListBucketVersions`, `s3:DeleteObjectVersion`). Fino ad allora i
+file non utilizzati possono occupare al massimo 100 MB per galleria o pagina, e
+in un'ora se ne possono caricare al massimo 100 MB.
+
 ## Hetzner Object Storage
 
 Archiviazione compatibile S3 a Falkenstein, Norimberga o Helsinki. GDPR,

@@ -23,7 +23,7 @@ import { Prisma } from "@prisma/client";
 
 import { prisma } from "../db.js";
 import { logger } from "../logger.js";
-import { deleteObject } from "./storage.js";
+import { deleteObject, originalKeysOf } from "./storage.js";
 
 export interface OrderedFile {
   id: string;
@@ -104,7 +104,12 @@ export async function deleteFileObjects(files: StoredFile[]): Promise<void> {
   for (const file of files) {
     const failed: string[] = [];
     const errors: string[] = [];
-    for (const key of [file.storageKey, ...file.renditions.map((r) => r.storageKey)]) {
+    const keys = [
+      // Also the final key, if the original was moved there meanwhile.
+      ...originalKeysOf(file.storageKey),
+      ...file.renditions.map((r) => r.storageKey),
+    ];
+    for (const key of keys) {
       // Empty when the upload stopped before its key was set.
       if (!key) continue;
       try {
