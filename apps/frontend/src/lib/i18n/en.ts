@@ -60,6 +60,8 @@ export const en = {
 
 
   apiError: {
+    stripeCancelFailed:
+      "The Stripe subscription could not be cancelled. Nothing was deleted. Please try again.",
     disposableEmail:
       "We can't accept disposable email addresses for a studio. Please use your regular email address.",
     checkoutRequired:
@@ -2931,6 +2933,10 @@ export const en = {
     dayAgo: "{d} day ago",
     daysAgo: "{d} days ago",
     paymentIssues: "Payment issues",
+    cancelFailedTitle: "Subscriptions that could not be cancelled",
+    cancelFailedDesc:
+      "These studios are being deleted or were archived, but Stripe may still charge them. Lumio tries again every 6 hours and deletes nothing until it works.",
+    cancelFailedSince: "since {date}",
     paymentIssuesDesc:
       "Subscriptions with status past_due, unpaid or incomplete. Oldest first — they need attention most urgently.",
     readOnly: "Read-only",
@@ -3450,6 +3456,8 @@ export const en = {
     tdDeleteFinalHint:
       "You can now delete this tenant permanently. All data, galleries, files and S3 objects will be removed — this is irreversible.",
     tdTriggerExport: "Trigger data export",
+    tdCancelFailed:
+      "The Stripe subscription could not be cancelled (since {date}). It may still be charged. Lumio tries again and deletes nothing until it works.",
     tdCancelGraceHint:
       "The owner can reverse this themselves until then. If they don't, you can cancel manually in the dashboard.",
     tdSlug: "Slug",

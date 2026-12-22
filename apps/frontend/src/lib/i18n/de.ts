@@ -59,6 +59,8 @@ export const de: LocaleDict = {
 
 
   apiError: {
+    stripeCancelFailed:
+      "Das Stripe-Abo konnte nicht gekündigt werden. Es wurde nichts gelöscht. Bitte versuche es erneut.",
     disposableEmail:
       "Wegwerf-Adressen können wir für ein Studio leider nicht annehmen. Bitte nutze deine normale E-Mail-Adresse.",
     checkoutRequired:
@@ -2945,6 +2947,10 @@ export const de: LocaleDict = {
     dayAgo: "vor {d} Tag",
     daysAgo: "vor {d} Tagen",
     paymentIssues: "Zahlungsprobleme",
+    cancelFailedTitle: "Abos, die nicht gekündigt werden konnten",
+    cancelFailedDesc:
+      "Diese Studios werden gelöscht oder wurden archiviert, Stripe rechnet sie aber möglicherweise weiter ab. Lumio versucht es alle 6 Stunden erneut und löscht bis dahin nichts.",
+    cancelFailedSince: "seit {date}",
     paymentIssuesDesc:
       "Subscriptions mit Status past_due, unpaid oder incomplete. Älteste zuerst — die brauchen am dringensten Aufmerksamkeit.",
     readOnly: "Read-Only",
@@ -3464,6 +3470,8 @@ export const de: LocaleDict = {
     tdDeleteFinalHint:
       "Du kannst den Tenant jetzt endgültig löschen. Alle Daten, Galerien, Files und S3-Objekte werden entfernt — das ist irreversibel.",
     tdTriggerExport: "Datenexport anstoßen",
+    tdCancelFailed:
+      "Das Stripe-Abo konnte nicht gekündigt werden (seit {date}). Es wird möglicherweise weiter abgerechnet. Lumio versucht es erneut und löscht bis dahin nichts.",
     tdCancelGraceHint:
       "Owner kann sich bis dahin selbst zurücknehmen. Falls nicht, kannst du im Dashboard manuell canceln.",
     tdSlug: "Slug",

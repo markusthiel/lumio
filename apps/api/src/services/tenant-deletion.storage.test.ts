@@ -36,7 +36,7 @@ vi.mock("../db.js", () => ({
     // The deletions use a conditional deleteMany (see
     // tenant-deletion.race.test.ts); the billing purge wraps it in a
     // transaction after a row lock.
-    tenant: { findUnique: m.tenantFindUnique, deleteMany: m.tenantDelete },
+    tenant: { findUnique: m.tenantFindUnique, findFirst: async () => ({ id: TENANT }), deleteMany: m.tenantDelete },
     file: { findMany: m.fileFindMany },
     user: { findMany: async () => [] },
     $queryRaw: async () => [],

@@ -31,6 +31,7 @@ const m = vi.hoisted(() => ({
   enqueueTenant: vi.fn(),
   sendMail: vi.fn(),
   logEvent: vi.fn(),
+  cancelStripe: vi.fn(),
 }));
 
 /** Minimal where evaluator: equality, { not: null }, { lte }, relation { is }.
@@ -155,7 +156,7 @@ vi.mock("./queue.js", () => ({
 }));
 vi.mock("./storage.js", () => ({ deleteObject: vi.fn() }));
 vi.mock("./audit.js", () => ({ logEvent: m.logEvent }));
-vi.mock("./stripe-service.js", () => ({ cancelSubscriptionImmediately: vi.fn() }));
+vi.mock("./stripe-service.js", () => ({ cancelSubscriptionImmediately: m.cancelStripe }));
 vi.mock("./mail.js", () => ({
   sendMail: m.sendMail,
   tmplDeletionRequested: () => ({ subject: "s", html: "h", text: "t" }),
@@ -186,6 +187,7 @@ beforeEach(() => {
   m.enqueueTenant.mockReset().mockResolvedValue(undefined);
   m.sendMail.mockReset().mockResolvedValue(undefined);
   m.logEvent.mockReset().mockResolvedValue(undefined);
+  m.cancelStripe.mockReset().mockResolvedValue({ canceled: true, reason: "ok" });
 });
 
 describe("executeHardDeletion vs. cancelDeletion", () => {
@@ -214,6 +216,8 @@ describe("executeHardDeletion vs. cancelDeletion", () => {
     expect(db.calls).not.toContain("delete");
     expect(auditActions()).not.toContain("tenant.self_deletion_executed");
     expect(m.sendMail).not.toHaveBeenCalled();
+    // The studio is kept, so a subscription still running is not touched.
+    expect(m.cancelStripe).not.toHaveBeenCalled();
     // No second (post-cascade) cleanup job for a studio that still exists.
     expect(m.enqueueTenant).toHaveBeenCalledTimes(1);
   });
@@ -238,6 +242,16 @@ describe("executeHardDeletion vs. cancelDeletion", () => {
     expect(db.tenant).toBeNull();
     expect(auditActions()).toContain("tenant.self_deletion_executed");
     expect(m.sendMail).toHaveBeenCalledTimes(1);
+  });
+
+  it("deletes nothing while the subscription cannot be cancelled, and succeeds later", async () => {
+    m.cancelStripe.mockRejectedValueOnce(new Error("Stripe is down"));
+    await expect(executeHardDeletion(TENANT)).rejects.toThrow("Stripe is down");
+    expect(db.tenant).not.toBeNull();
+    expect(m.sendMail).not.toHaveBeenCalled();
+    expect(auditActions()).toEqual([]);
+
+    expect((await executeHardDeletion(TENANT)).status).toBe("deleted");
   });
 
   it("deletes once when two sweeper runs execute the same deletion concurrently", async () => {
@@ -392,6 +406,14 @@ describe("purgeArchivedTenant vs. reactivation", () => {
     expect(r.status).toBe("skipped");
     expect(m.enqueueTenant).not.toHaveBeenCalled();
     expect(db.tenant).not.toBeNull();
+  });
+
+  it("keeps the studio when Stripe still has a paying subscription for it", async () => {
+    m.cancelStripe.mockRejectedValueOnce(new Error("sub_1 is active"));
+    await expect(purgeArchivedTenant(TENANT)).rejects.toThrow("sub_1 is active");
+    expect(m.cancelStripe).toHaveBeenCalledWith(TENANT, { refuseIfPaying: true });
+    expect(db.tenant).not.toBeNull();
+    expect(m.sendMail).not.toHaveBeenCalled();
   });
 
   it("still deletes, audits and mails when nothing changed, locking the subscription row first", async () => {

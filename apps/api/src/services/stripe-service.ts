@@ -17,6 +17,7 @@
  *     manuell updaten (Subscription bleibt aber am alten Tenant).
  */
 import { prisma } from "../db.js";
+import { config } from "../config.js";
 import { logger } from "../logger.js";
 import { getStripe } from "./stripe-client.js";
 import type Stripe from "stripe";
@@ -223,56 +224,161 @@ export async function syncSubscriptionFromStripe(
   }
 }
 
-/** Kündigt die Stripe-Subscription eines Tenants sofort (nicht period-
- * end). Wird beim Archive-Endpoint aufgerufen — Tenant soll nicht
- * weiter abgerechnet werden sobald er stillgelegt ist.
+/** Subscriptions in these states can never charge again. */
+const ENDED_SUBSCRIPTION_STATUSES = ["canceled", "incomplete_expired"];
+
+/**
+ * Whether Lumio sold this subscription to this studio. The same Stripe
+ * customer can have others, which are none of Lumio's business. Same rule as
+ * _is_foreign in the worker's tasks/billing.py.
+ */
+function isLumioSubscription(
+  sub: Stripe.Subscription,
+  tenantId: string,
+  storedId: string | null
+): boolean {
+  if (sub.id === storedId) return true;
+  const owner = sub.metadata?.lumio_tenant_id;
+  if (owner) return owner === tenantId;
+  return (sub.items?.data ?? []).some((item) =>
+    item.price.lookup_key?.startsWith("plan_")
+  );
+}
+
+/**
+ * Makes sure Lumio charges a studio nothing any more: closes its open
+ * checkouts and cancels every subscription Lumio sold to it right away (no
+ * proration, no refund). Used when a studio is archived or deleted.
  *
- * Defensiv:
- *  - Wenn der Tenant keine Subscription hat (BillingSubscription-Row
- *    fehlt oder stripeSubscriptionId ist null): no-op, kein Fehler.
- *  - Wenn die Stripe-API antwortet 404 (Subscription gibt's nicht
- *    mehr, z.B. schon manuell im Dashboard gekündigt): no-op, wir
- *    loggen die Info aber werfen nicht.
- *  - Bei anderen Stripe-Fehlern: weiter werfen, Aufrufer entscheidet
- *    wie damit umgegangen wird (Archive selbst sollte nicht failen,
- *    Subscription-Cancel ist Best-Effort).
+ * All of them, not only the stored one: a checkout completed after the
+ * deletion request, or one whose webhook got lost, is unknown to Lumio, and
+ * after the deletion nobody would notice that it keeps charging.
  *
- * Cancel-Strategie: prorate=false. Tenant hat schon bezahlt, also
- * keine Refunds — wir wollen einfach den Vertrag sofort beenden.
- * Falls ein anteiliger Refund gewünscht ist, macht der Super-Admin
- * das manuell im Stripe-Dashboard.
+ * Returns only when nothing is left to cancel (also when Stripe does not
+ * know the subscription any more). Every other error is stored on the
+ * tenant, where the super admin sees it, and thrown: the caller must not
+ * delete the studio then. A later successful call clears the stored error.
+ *
+ * refuseIfPaying is for studios that are deleted because they stopped
+ * paying: an active subscription in Stripe contradicts that, so nothing is
+ * cancelled and the call fails.
  */
 export async function cancelSubscriptionImmediately(
-  tenantId: string
+  tenantId: string,
+  opts: { refuseIfPaying?: boolean } = {}
 ): Promise<{ canceled: boolean; reason: string }> {
-  const sub = await prisma.billingSubscription.findUnique({
-    where: { tenantId },
-    select: { stripeSubscriptionId: true },
+  const tenant = await prisma.tenant.findUnique({
+    where: { id: tenantId },
+    select: {
+      status: true,
+      stripeCustomerId: true,
+      stripeCancelFailedAt: true,
+      subscription: { select: { stripeSubscriptionId: true, status: true } },
+    },
   });
-  if (!sub?.stripeSubscriptionId) {
-    return { canceled: false, reason: "no_subscription" };
-  }
-  const stripe = getStripe();
   try {
-    await stripe.subscriptions.cancel(sub.stripeSubscriptionId, {
-      prorate: false,
-    });
-    // DB-Update lassen wir bewusst aus — der Stripe-Webhook
-    // (customer.subscription.deleted) wird gleich danach unsere
-    // BillingSubscription.status auf 'canceled' setzen. Doppelte
-    // Updates wären überflüssig. Sollte der Webhook ausfallen, wird
-    // beim Hard-Delete eh die ganze BillingSubscription via Cascade
-    // entfernt.
-    return { canceled: true, reason: "ok" };
-  } catch (err) {
-    const stripeErr = err as { statusCode?: number; code?: string };
-    if (stripeErr.statusCode === 404) {
-      // Subscription existiert in Stripe nicht mehr — z.B. manuell
-      // im Dashboard storniert. Kein Fehler, einfach loggen.
-      return { canceled: false, reason: "not_found_in_stripe" };
+    const result = await cancelAllSubscriptions(
+      tenantId,
+      tenant?.stripeCustomerId ?? null,
+      tenant?.subscription ?? null,
+      opts.refuseIfPaying ?? false
+    );
+    if (tenant?.stripeCancelFailedAt) {
+      await prisma.tenant.updateMany({
+        where: { id: tenantId },
+        data: { stripeCancelFailedAt: null, stripeCancelError: null },
+      });
     }
+    return result;
+  } catch (err) {
+    await prisma.tenant.updateMany({
+      // Not for a studio its owner took back while this was running.
+      where: { id: tenantId, status: tenant?.status },
+      data: {
+        stripeCancelFailedAt: tenant?.stripeCancelFailedAt ?? new Date(),
+        stripeCancelError: (err instanceof Error ? err.message : String(err)).slice(0, 500),
+      },
+    });
     throw err;
   }
+}
+
+async function cancelAllSubscriptions(
+  tenantId: string,
+  customerId: string | null,
+  stored: { stripeSubscriptionId: string | null; status: string } | null,
+  refuseIfPaying: boolean
+): Promise<{ canceled: boolean; reason: string }> {
+  const storedId = stored?.stripeSubscriptionId ?? null;
+  if (!storedId && !customerId) return { canceled: false, reason: "no_subscription" };
+  if (
+    !config.STRIPE_SECRET_KEY &&
+    (!storedId || ENDED_SUBSCRIPTION_STATUSES.includes(stored!.status))
+  ) {
+    return { canceled: false, reason: "stripe_not_configured" };
+  }
+
+  const stripe = getStripe();
+  const status = new Map<string, string | null>();
+  if (storedId) status.set(storedId, null);
+  if (customerId) {
+    try {
+      for await (const s of stripe.checkout.sessions.list({
+        customer: customerId,
+        status: "open",
+        limit: 100,
+      })) {
+        if (s.metadata?.lumio_tenant_id !== tenantId) continue;
+        await stripe.checkout.sessions.expire(s.id).catch((err) => {
+          // Completed or expired in the meantime: the list below has the result.
+          if ((err as { statusCode?: number }).statusCode !== 400) throw err;
+        });
+      }
+      for await (const s of stripe.subscriptions.list({
+        customer: customerId,
+        status: "all",
+        limit: 100,
+      })) {
+        if (isLumioSubscription(s, tenantId, storedId)) status.set(s.id, s.status);
+      }
+    } catch (err) {
+      // The customer was deleted in Stripe, and its subscriptions with it.
+      if (!isMissingInStripe(err)) throw err;
+    }
+  }
+
+  const running = [...status].filter(
+    ([, s]) => s === null || !ENDED_SUBSCRIPTION_STATUSES.includes(s)
+  );
+  const paying = running.find(([, s]) => s === "active" || s === "trialing");
+  if (refuseIfPaying && paying) {
+    throw new Error(
+      `Stripe still has a paying subscription (${paying[0]}, ${paying[1]}) for this studio`
+    );
+  }
+
+  let canceled = false;
+  for (const [id] of running) {
+    try {
+      const result = await stripe.subscriptions.cancel(id, { prorate: false });
+      if (result.status !== "canceled") {
+        throw new Error(`Stripe did not cancel ${id} (status ${result.status})`);
+      }
+      canceled = true;
+    } catch (err) {
+      // Already gone, for example cancelled in the dashboard.
+      if (!isMissingInStripe(err)) throw err;
+    }
+  }
+  // The status in our database follows with customer.subscription.deleted.
+  return canceled
+    ? { canceled: true, reason: "ok" }
+    : { canceled: false, reason: "nothing_to_cancel" };
+}
+
+function isMissingInStripe(err: unknown): boolean {
+  const e = err as { statusCode?: number; code?: string };
+  return e.statusCode === 404 || e.code === "resource_missing";
 }
 
 /**

@@ -3114,6 +3114,14 @@ export const api = {
         currentPeriodEnd: string | null;
         stripeCustomerId: string | null;
       }>;
+      /** Studios being deleted or archived whose Stripe subscription could
+       *  not be cancelled. */
+      failedCancellations: Array<{
+        tenantId: string;
+        tenantName: string;
+        since: string;
+        error: string | null;
+      }>;
     }>("/super/stats"),
 
   /** Manueller Cancel der Self-Service-Loeschung durch den Super-Admin
@@ -5104,6 +5112,9 @@ export interface SuperTenantDetail {
    *  endgueltigen Loeschung angemeldet hat (status = pending_deletion). */
   selfDeletionRequestedAt: string | null;
   selfDeletionScheduledFor: string | null;
+  /** Set while cancelling the Stripe subscription fails. */
+  stripeCancelFailedAt: string | null;
+  stripeCancelError: string | null;
   /** Karenz-Info bei archivierten Tenants. Null sonst.
    *  - active: true wenn die Karenzfrist (30 Tage) noch läuft
    *  - deletableAt: ISO-Zeitstring ab wann Hard-Delete erlaubt ist

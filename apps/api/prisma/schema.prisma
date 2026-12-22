@@ -213,6 +213,11 @@ model Tenant {
   // archiveReminderMailedAt damit nicht mehrfach gemailed wird.
   selfDeletionReminderMailedAt DateTime?
 
+  // Cancelling the Stripe subscription for a deletion or archive failed.
+  // Retried by the sweeper; the studio's data stays until it worked.
+  stripeCancelFailedAt DateTime?
+  stripeCancelError    String?
+
   // Kundenkonten (#100): pro Studio ein-/ausschaltbar, Standard aus.
   customerAccountsEnabled Boolean @default(false)
   customerOrgs    CustomerOrg[]

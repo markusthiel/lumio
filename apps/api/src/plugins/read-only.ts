@@ -38,6 +38,9 @@ const READ_ONLY_ALLOWLIST = [
 const DELETION_REQUEST_PATH = "/account/delete-request";
 const DELETION_CANCEL_PATH = "/account/delete-request/cancel";
 
+/** Everything that starts or continues a paid subscription. */
+const SUBSCRIPTION_PREFIX = "/billing/subscription";
+
 function isWritableMethod(method: string): boolean {
   return !["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase());
 }
@@ -83,7 +86,8 @@ export function registerReadOnlyEnforcement(app: FastifyInstance) {
     if (!isWritableMethod(req.method)) return;
     // Allowlist: Billing + Auth dürfen immer schreiben
     const path = routePath(req);
-    if (READ_ONLY_ALLOWLIST.some((prefix) => path.startsWith(prefix))) return;
+    const allowlisted = READ_ONLY_ALLOWLIST.some((prefix) => path.startsWith(prefix));
+    if (allowlisted && !path.startsWith(SUBSCRIPTION_PREFIX)) return;
     const tenantId = await studioOf(req);
     if (!tenantId) return;
 
@@ -101,6 +105,8 @@ export function registerReadOnlyEnforcement(app: FastifyInstance) {
       },
     });
     if (tenant?.status === "pending_deletion") {
+      // This includes paying: the money would be charged for a studio that is
+      // deleted anyway. The owner has to cancel the deletion first.
       // Cancel-Endpoint allow-listen (sonst kann der User nicht
       // reaktivieren) — aber alles andere blockieren.
       if (path !== DELETION_CANCEL_PATH) {
@@ -112,6 +118,8 @@ export function registerReadOnlyEnforcement(app: FastifyInstance) {
         });
       }
     }
+
+    if (allowlisted) return;
 
     // Both work without a paid plan: the subscription is cancelled with the
     // deletion request, so the studio often becomes read-only during the

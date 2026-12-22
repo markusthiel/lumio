@@ -92,6 +92,28 @@ describe("studio with a pending deletion", () => {
     }
   );
 
+  // The router decodes the path, so the rules must not look at the raw URL.
+  it.each([
+    "/billing/subscription",
+    "/billing/subscription/end-trial",
+    "/billing/subscription/reactivate",
+    "/billing/%73ubscription",
+    "/billing/%73ubscription/end-trial",
+    "/%62illing/subscription?x=1",
+  ])(
+    "may not start paying again through %s",
+    async (url) => {
+      studio("pending_deletion", null);
+      expect(await post(url)).toBe("pending_deletion");
+    }
+  );
+
+  it("may open the Stripe portal for invoices, and sign out", async () => {
+    studio("pending_deletion", null);
+    expect(await post("/billing/portal")).toBe("ok");
+    expect(await post("/auth/logout")).toBe("ok");
+  });
+
   it("may cancel the deletion however the path is written", async () => {
     studio("pending_deletion", null);
     expect(await post("/account/delete-request/%63ancel?x=1")).toBe("ok");

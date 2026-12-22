@@ -60,6 +60,8 @@ export const fi = {
 
 
   apiError: {
+    stripeCancelFailed:
+      "Stripe-tilausta ei voitu peruuttaa. Mitään ei poistettu. Yritä uudelleen.",
     disposableEmail:
       "Kertakäyttöisiä sähköpostiosoitteita ei voi käyttää studion rekisteröintiin. Käytä tavallista sähköpostiosoitettasi.",
     checkoutRequired:
@@ -2933,6 +2935,10 @@ export const fi = {
     dayAgo: "{d} päivä sitten",
     daysAgo: "{d} päivää sitten",
     paymentIssues: "Maksuongelmat",
+    cancelFailedTitle: "Tilaukset, joita ei voitu peruuttaa",
+    cancelFailedDesc:
+      "Näitä studioita poistetaan tai ne on arkistoitu, mutta Stripe saattaa yhä veloittaa niitä. Lumio yrittää uudelleen 6 tunnin välein eikä poista mitään ennen kuin se onnistuu.",
+    cancelFailedSince: "{date} alkaen",
     paymentIssuesDesc:
       "Tilaukset, joiden tila on past_due, unpaid tai incomplete. Vanhimmat ensin — ne vaativat huomiota kiireellisimmin.",
     readOnly: "Vain luku",
@@ -3452,6 +3458,8 @@ export const fi = {
     tdDeleteFinalHint:
       "Voit nyt poistaa tämän studion lopullisesti. Kaikki tiedot, galleriat, tiedostot ja S3-objektit poistetaan — tätä ei voi perua.",
     tdTriggerExport: "Käynnistä tietojen vienti",
+    tdCancelFailed:
+      "Stripe-tilausta ei voitu peruuttaa ({date} alkaen). Sitä saatetaan yhä veloittaa. Lumio yrittää uudelleen eikä poista mitään ennen kuin se onnistuu.",
     tdCancelGraceHint:
       "Omistaja voi perua tämän itse siihen asti. Jos hän ei tee sitä, voit peruuttaa sen käsin yleiskatsauksessa.",
     tdSlug: "Osoitetunnus",
