@@ -230,7 +230,9 @@ sottodomini più avanti – vedi [MULTI_TENANT.md](MULTI_TENANT.it.md).
   riprova. Nel frattempo lo studio mantiene l'accesso completo per un massimo
   di 30 giorni; cosa succede dopo (annullare, `unpaid` o lasciare `past_due`) si imposta nella dashboard
   di Stripe; scegliere l'annullamento o `unpaid`. Se l'abbonamento resta
-  `past_due`, lo studio passa in sola lettura dopo 30 giorni.
+  `past_due`, lo studio passa in sola lettura dopo 30 giorni. Il piano si può
+  cambiare solo dopo aver pagato la fattura aperta: fino ad allora, la scelta
+  di un piano apre la fattura.
 - **Abbonamento terminato** (annullato, `unpaid`, `paused` o scaduto) → lo
   studio passa in sola lettura alla fine del periodo. Se il periodo non è mai
   stato pagato, al più tardi 30 giorni dopo che Stripe ha rinunciato. Il
@@ -239,8 +241,8 @@ sottodomini più avanti – vedi [MULTI_TENANT.md](MULTI_TENANT.it.md).
 - **30 giorni in sola lettura** → le gallerie vanno offline e lo studio viene
   sospeso. Il proprietario può ancora accedere, ma solo alla pagina
   dell'abbonamento, per scegliere un piano e pagare o aprire il portale
-  Stripe. Per gli studi sospesi e per quelli in sola
-  lettura per mancato pagamento Lumio usa una propria configurazione del
+  Stripe. Per gli studi sospesi, per quelli in sola lettura e per quelli con un
+  pagamento mancante (`past_due`, `unpaid`) Lumio usa una propria configurazione del
   portale, senza cambio di piano e con disdetta alla fine del periodo,
   qualunque cosa sia impostata nella Dashboard. Le regole di fidelizzazione
   dell'account Stripe possono comunque fare un'offerta a chi disdice; non usare

@@ -136,11 +136,35 @@ export async function findRunningSubscription(
   return openInvoice ? "open_invoice" : null;
 }
 
+/** Whether a subscription in this state has an invoice that was not paid. */
+export function isPaymentMissing(status: string | null | undefined): boolean {
+  return status === "past_due" || status === "unpaid";
+}
+
+/**
+ * Whether Stripe has a subscription Lumio sold to this studio with a missing
+ * payment, stored or not. Throws if Stripe cannot be asked.
+ */
+export async function hasMissingPayment(
+  tenantId: string,
+  customerId: string,
+  storedId: string | null
+): Promise<boolean> {
+  for await (const s of getStripe().subscriptions.list({
+    customer: customerId,
+    status: "all",
+    limit: 100,
+  })) {
+    if (isPaymentMissing(s.status) && isLumioSubscription(s, tenantId, storedId)) return true;
+  }
+  return false;
+}
+
 /** Marks our portal configuration in Stripe, see below. */
 const SUSPENDED_PORTAL = { lumio_portal: "suspended" };
 
 /**
- * The Stripe portal for a suspended studio: pay invoices, change the payment
+ * The Stripe portal for a studio that has to pay first: pay invoices, change the payment
  * method and the billing details. No plan change, whatever the Dashboard
  * allows for the default portal: the credit from a cheaper plan could settle
  * the open invoice, and the studio would be released without a payment. For

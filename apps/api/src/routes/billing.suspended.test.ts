@@ -36,6 +36,7 @@ vi.mock("../services/stripe-client.js", () => ({
   getStripe: () => ({
     subscriptions: {
       update: m.update,
+      retrieve: async () => ({ status: "active", latest_invoice: null }),
       list: async function* (params: object) {
         expect(params).toMatchObject({ customer: "cus_1", status: "all" });
         yield* m.inStripe;
@@ -98,7 +99,7 @@ beforeEach(() => {
 
 describe("POST /billing/subscription", () => {
   it("does not change a running subscription of a suspended studio", async () => {
-    m.sub = stored("past_due");
+    m.sub = stored("active");
     const res = await choosePlan(true);
     expect(res.statusCode).toBe(409);
     expect(res.json().error).toBe("open_invoice");
@@ -193,5 +194,18 @@ describe("POST /billing/portal", () => {
     await openPortal(false);
     expect(m.portal.mock.calls[0][0]).not.toHaveProperty("configuration");
     expect(m.configCreate).not.toHaveBeenCalled();
+  });
+
+  // The portal covers all subscriptions of the customer, not only the stored one.
+  it.each([
+    ["past_due", "t1", true],
+    ["unpaid", "t1", true],
+    ["canceled", "t1", false],
+    ["unpaid", null, false],
+  ])("another subscription that is %s (owner %s) restricts it: %s", async (status, owner, restricted) => {
+    m.sub = stored("active");
+    m.inStripe = [inStripe("active", "t1", "sub_1"), inStripe(status, owner)];
+    expect((await openPortal(false)).statusCode).toBe(200);
+    expect("configuration" in m.portal.mock.calls[0][0]).toBe(restricted);
   });
 });

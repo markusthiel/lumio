@@ -1717,6 +1717,8 @@ export const en = {
     customDomainCardMany: "{n} custom domains",
     unlimitedCustomDomains: "Unlimited custom domains",
     upToTeamMembers: "up to {n} team members",
+    payFirstInfo:
+      "An invoice is still open. You can change the plan once it is paid; until then, choosing a plan opens the invoice.",
     prorationInfo:
       "Plan changes take effect immediately. Upgrades are prorated; downgrades give you credit toward the next interval.",
     preparing: "Preparing …",

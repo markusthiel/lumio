@@ -2,9 +2,10 @@ import Fastify from "fastify";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Choosing a plan while the subscription is past due. A studio that is
- * locked for it needs its open invoice paid: changing the plan in place pays
- * nothing, and a second subscription would be charged beside the first.
+ * Choosing a plan while the subscription is past due, from the first day on.
+ * The open invoice has to be paid first: changing the plan in place pays
+ * nothing, its credit could even settle the invoice, and a second
+ * subscription would be charged beside the first.
  */
 const m = vi.hoisted(() => ({
   sub: {} as Record<string, unknown>,
@@ -14,6 +15,8 @@ const m = vi.hoisted(() => ({
   portal: vi.fn(),
   configuration: vi.fn(),
   running: vi.fn(),
+  missing: vi.fn(),
+  liveStatus: "active",
   billingOnly: false,
 }));
 
@@ -29,11 +32,13 @@ vi.mock("../services/stripe-service.js", () => ({
   endTrialNow: vi.fn(),
   suspendedPortalConfiguration: m.configuration,
   findRunningSubscription: m.running,
+  hasMissingPayment: m.missing,
+  isPaymentMissing: (s: string) => s === "past_due" || s === "unpaid",
 }));
 vi.mock("../services/stripe-client.js", () => ({
   isStripeEnabled: () => true,
   getStripe: () => ({
-    subscriptions: { update: m.update, retrieve: async () => ({ latest_invoice: m.invoice }) },
+    subscriptions: { update: m.update, retrieve: async () => ({ status: m.liveStatus, latest_invoice: m.invoice }) },
     checkout: { sessions: { create: m.checkout } },
     billingPortal: { sessions: { create: m.portal } },
   }),
@@ -58,6 +63,8 @@ async function choosePlan() {
 
 beforeEach(() => {
   m.billingOnly = false;
+  m.liveStatus = "active";
+  m.missing.mockReset().mockResolvedValue(false);
   m.configuration.mockReset().mockResolvedValue("bpc_1");
   m.running.mockReset().mockResolvedValue("open_invoice");
   m.sub = {
@@ -103,8 +110,26 @@ describe("choosing a plan while past due", () => {
     }
   );
 
-  it("changes the plan in place while the studio is not locked, as before", async () => {
+  it("sends a studio that is not locked yet to its open invoice, too", async () => {
     m.sub.readOnlySince = null;
+    expect(await choosePlan()).toEqual({ checkoutUrl: "https://invoice.stripe.test/1" });
+    m.invoice = null;
+    expect(await choosePlan()).toEqual({ checkoutUrl: "https://portal.stripe.test/1" });
+    expect(m.portal.mock.calls[0][0].configuration).toBe("bpc_1");
+    expect(m.update).not.toHaveBeenCalled();
+    expect(m.checkout).not.toHaveBeenCalled();
+  });
+
+  // The webhook can be late, so the stored status is not enough.
+  it.each([["past_due"], ["unpaid"]])("believes Stripe if it says %s already", async (status) => {
+    Object.assign(m.sub, { status: "active", readOnlySince: null });
+    m.liveStatus = status;
+    expect(await choosePlan()).toEqual({ checkoutUrl: "https://invoice.stripe.test/1" });
+    expect(m.update).not.toHaveBeenCalled();
+  });
+
+  it.each([["active"], ["trialing"]])("changes the plan in place while %s", async (status) => {
+    Object.assign(m.sub, { status, readOnlySince: null });
     expect((await choosePlan()).upgraded).toBe(true);
     expect(m.update).toHaveBeenCalledTimes(1);
   });
@@ -115,10 +140,31 @@ describe("choosing a plan while past due", () => {
   });
 });
 
-describe("the portal of a studio that is read-only for a missing payment", () => {
-  it("offers no plan change", async () => {
+describe("the portal of a studio with a missing payment", () => {
+  it.each([
+    ["past_due", null],
+    ["unpaid", null],
+    ["past_due", new Date()],
+    ["canceled", new Date()],
+  ])("offers no plan change (%s, read-only since %s)", async (status, readOnlySince) => {
+    Object.assign(m.sub, { status, readOnlySince });
     expect((await post("/billing/portal")).statusCode).toBe(200);
     expect(m.portal.mock.calls[0][0].configuration).toBe("bpc_1");
+  });
+
+  it("offers none either if only Stripe knows about it", async () => {
+    Object.assign(m.sub, { status: "active", readOnlySince: null });
+    m.missing.mockResolvedValue(true);
+    await post("/billing/portal");
+    expect(m.missing).toHaveBeenCalledWith("t1", "cus_1", "sub_1");
+    expect(m.portal.mock.calls[0][0].configuration).toBe("bpc_1");
+  });
+
+  it("stays closed if Stripe cannot be asked", async () => {
+    Object.assign(m.sub, { status: "active", readOnlySince: null });
+    m.missing.mockRejectedValue(new Error("down"));
+    expect((await post("/billing/portal")).statusCode).toBe(500);
+    expect(m.portal).not.toHaveBeenCalled();
   });
 
   it("stays closed if that cannot be ensured", async () => {
@@ -133,8 +179,8 @@ describe("the portal of a studio that is read-only for a missing payment", () =>
     expect(m.portal).not.toHaveBeenCalled();
   });
 
-  it("is the default one while the studio is not locked", async () => {
-    m.sub.readOnlySince = null;
+  it.each([["active"], ["trialing"]])("is the default one while %s", async (status) => {
+    Object.assign(m.sub, { status, readOnlySince: null });
     await post("/billing/portal");
     expect(m.portal.mock.calls[0][0]).not.toHaveProperty("configuration");
   });

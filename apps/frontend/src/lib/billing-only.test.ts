@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
-import { billingOnlyRedirect, checkoutWait, isPlanBooked, studioEntry } from "./billing-only";
+import { billingOnlyRedirect, checkoutWait, isPlanBooked, mustPayFirst, studioEntry } from "./billing-only";
 
 describe("studioEntry", () => {
   it("leads the owner of a suspended studio to the billing page", () => {
@@ -33,6 +33,17 @@ describe("isPlanBooked", () => {
   it("a plan without a Stripe subscription can be booked", () => {
     expect(isPlanBooked({ hasStripeId: false, status: "active" })).toBe(false);
     expect(isPlanBooked(null)).toBe(false);
+  });
+});
+
+describe("mustPayFirst", () => {
+  it("only while a payment of the running subscription is missing", () => {
+    expect(mustPayFirst({ hasStripeId: true, status: "past_due" })).toBe(true);
+    for (const status of ["active", "trialing", "unpaid", "canceled"]) {
+      expect(mustPayFirst({ hasStripeId: true, status })).toBe(false);
+    }
+    expect(mustPayFirst({ hasStripeId: false, status: "past_due" })).toBe(false);
+    expect(mustPayFirst(null)).toBe(false);
   });
 });
 

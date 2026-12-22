@@ -33,6 +33,16 @@ export function isPlanBooked(
 }
 
 /**
+ * Whether the open invoice of this subscription has to be paid before the
+ * plan can be changed. The API then answers a chosen plan with the invoice.
+ */
+export function mustPayFirst(
+  sub: { hasStripeId: boolean; status: string } | null
+): boolean {
+  return !!sub?.hasStripeId && sub.status === "past_due";
+}
+
+/**
  * Whether a completed checkout still waits for Stripe to report the payment,
  * and whether that already takes longer than usual. Until then no plan can be
  * booked: it would be a second subscription.

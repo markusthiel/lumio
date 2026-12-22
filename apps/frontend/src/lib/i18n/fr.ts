@@ -1717,6 +1717,8 @@ export const fr = {
     customDomainCardMany: "Domaines personnalisés {n}",
     unlimitedCustomDomains: "Domaines personnalisés illimités",
     upToTeamMembers: "jusqu'à des membres de l'équipe {n}",
+    payFirstInfo:
+      "Une facture est encore impayée. Vous pourrez changer de plan une fois qu’elle sera réglée ; d’ici là, choisir un plan ouvre la facture.",
     prorationInfo:
       "Les modifications du plan prennent effet immédiatement. Les mises à niveau sont calculées au prorata ; les déclassements vous donnent du crédit pour l’intervalle suivant.",
     preparing: "Préparation…",

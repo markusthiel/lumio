@@ -29,6 +29,9 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Changed
+- Billing: while a subscription is `past_due`, the plan cannot be changed until the open invoice is paid. Choosing a plan leads to that invoice. The Stripe portal opened from Lumio offers no plan change while a subscription of the studio is `past_due` or `unpaid`. Before, this only applied once the studio was read-only, so the credit of a plan change could settle the invoice without a payment. Paying and cancelling at the end of the period stay possible. (#211)
+
 ## [1.1.0] - 2026-12-22
 
 Billing release for installations with Stripe; without Stripe a pull is enough. Database migrations run automatically at start. Update the main server **and** the worker nodes together.

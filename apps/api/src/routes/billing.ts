@@ -30,6 +30,8 @@ import {
   endTrialNow,
   ensureStripeCustomer,
   findRunningSubscription,
+  hasMissingPayment,
+  isPaymentMissing,
   suspendedPortalConfiguration,
 } from "../services/stripe-service.js";
 import { enqueue, Queues } from "../services/queue.js";
@@ -282,7 +284,6 @@ export async function registerBillingRoutes(app: FastifyInstance) {
         stripeSubscriptionId: true,
         stripePlanItemId: true,
         status: true,
-        readOnlySince: true,
       },
     });
 
@@ -308,18 +309,23 @@ export async function registerBillingRoutes(app: FastifyInstance) {
       });
     }
 
-    // Locked for being past due: only a payment helps, so this leads to the
-    // open invoice.
-    if (
+    // Past due, locked for it or not: the open invoice comes first, for the
+    // same reason. Otherwise a plan change could settle it without a payment
+    // before the studio is ever locked. Stripe is asked as well, because the
+    // webhook that reports the missing payment can be late.
+    const stored =
       existing?.stripeSubscriptionId &&
-      existing.status === "past_due" &&
-      existing.readOnlySince
+      ["active", "trialing", "past_due"].includes(existing.status)
+        ? await getStripe().subscriptions.retrieve(existing.stripeSubscriptionId, {
+            expand: ["latest_invoice"],
+          })
+        : null;
+    if (
+      stored &&
+      (existing?.status === "past_due" || isPaymentMissing(stored.status))
     ) {
       const stripe = getStripe();
-      const { latest_invoice: invoice } = await stripe.subscriptions.retrieve(
-        existing.stripeSubscriptionId,
-        { expand: ["latest_invoice"] }
-      );
+      const invoice = stored.latest_invoice;
       if (
         typeof invoice === "object" &&
         invoice?.status === "open" &&
@@ -527,14 +533,25 @@ export async function registerBillingRoutes(app: FastifyInstance) {
 
     const stripe = getStripe();
     const returnBase = tenantReturnOrigin(req, tenant.customDomain);
-    // Suspended or read-only for a missing payment: a portal without plan
+    // Suspended, read-only or with a missing payment: a portal without plan
     // changes, or none at all.
     const subscription = await prisma.billingSubscription.findUnique({
       where: { tenantId: req.tenantId },
-      select: { readOnlySince: true },
+      select: { readOnlySince: true, status: true, stripeSubscriptionId: true },
     });
     let configuration: string | null = null;
-    if (s.billingOnly || subscription?.readOnlySince) {
+    if (
+      s.billingOnly ||
+      subscription?.readOnlySince ||
+      isPaymentMissing(subscription?.status) ||
+      // The portal covers all subscriptions of the customer, and the webhook
+      // can be late.
+      (await hasMissingPayment(
+        req.tenantId,
+        tenant.stripeCustomerId,
+        subscription?.stripeSubscriptionId ?? null
+      ))
+    ) {
       configuration = await portalWithoutPlanChange(req, reply);
       if (!configuration) return reply;
     }

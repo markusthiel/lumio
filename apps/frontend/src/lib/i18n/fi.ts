@@ -1718,6 +1718,8 @@ export const fi = {
     customDomainCardMany: "{n} omaa verkkotunnusta",
     unlimitedCustomDomains: "Rajoittamattomasti omia verkkotunnuksia",
     upToTeamMembers: "enintään {n} tiimin jäsentä",
+    payFirstInfo:
+      "Lasku on vielä maksamatta. Voit vaihtaa pakettia, kun se on maksettu; siihen asti paketin valinta avaa laskun.",
     prorationInfo:
       "Paketin muutokset tulevat voimaan heti. Korotukset laskutetaan suhteutettuna, ja alennuksista saat hyvityksen seuraavalle laskutusjaksolle.",
     preparing: "Valmistellaan …",
