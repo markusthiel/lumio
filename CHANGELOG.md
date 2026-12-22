@@ -30,8 +30,8 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 ## [Unreleased]
 
 ### ⚠️ Upgrade notes
-The points about Stripe are only for installations with Stripe. Two database migrations run automatically at start. Update the main server **and** the worker nodes.
-- **Print shop: check the countries of your shipping methods.** They now decide where a method delivers. The form suggests `DE, AT, CH`, so a studio that never changed it refuses orders to other countries from now on. An empty field means all countries. The form now accepts valid two-letter codes only; replace entries such as `EU` or `UK`, which match no address, with the single countries or `GB`.
+One small database migration runs automatically at start.
+- **Print shop: check the countries of your shipping methods.** They now decide where a method delivers; an empty field means all countries. The form used to fill in `DE, AT, CH`. The update empties exactly this list, so studios that never changed it keep delivering everywhere. If you do want to deliver to these three countries only, enter them again. Every other list stays and applies from now on. The form now accepts valid two-letter codes only; replace entries such as `EU` or `UK`, which match no address, with the single countries or `GB`.
 - SaaS mode: a studio in the trial without a verified card no longer sends print shop mails to buyers. They see the confirmation page only; orders and the mails to the studio work as before.
 - SaaS mode: the limits for active galleries, team members and watermarks now apply on every path. Whatever a studio already has above its limit stays, but it cannot add more. A gallery template with a watermark needs a plan that includes watermarks.
 
@@ -42,7 +42,7 @@ The points about Stripe are only for installations with Stripe. Two database mig
 - Comments: when one visitor comments several times in a row, the studio gets the first mail at once and the rest bundled after ten minutes. The same goes for selections submitted repeatedly. (#197)
 
 ### Fixed
-- Print shop: shipping methods only deliver to the countries entered in them. The checkout, the price preview and the order check it, and the form reports unknown country codes instead of dropping them. (#197)
+- Print shop: shipping methods only deliver to the countries entered in them. The checkout, the price preview and the order check it, and the form reports unknown country codes instead of dropping them. The field is empty for new methods, which means all countries. (#197)
 - Print shop: the confirmation page no longer calls an online order paid before the payment has arrived, and says when it failed. The buyer also gets the mail about the payment when the studio has already moved the order on. (#197)
 - SaaS mode: plan limits also apply to galleries created or reactivated with the Lightroom plug-in, galleries brought back from the archive, team members and watermarks, and requests at the same time can no longer exceed them. (#197)
 

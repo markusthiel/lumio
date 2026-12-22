@@ -131,10 +131,10 @@ docker compose exec api npm run print-payments-reconcile
   solo la pagina di conferma. Le installazioni senza fatturazione non sono
   interessate.
 - **Paesi.** Un metodo di spedizione consegna solo nei paesi indicati; un
-  elenco vuoto significa tutti i paesi. Il modulo accetta solo codici ISO di due
-  lettere, quindi `GB` e non `UK`, e i paesi UE uno per uno. Il ritiro non è
-  interessato. Il checkout segnala quando un metodo non è adatto all'indirizzo
-  di consegna.
+  elenco vuoto significa tutti i paesi ed è l'impostazione predefinita. Il
+  modulo accetta solo codici ISO di due lettere, quindi `GB` e non `UK`, e i
+  paesi UE uno per uno. Il ritiro non è interessato. Il checkout segnala
+  quando un metodo non è adatto all'indirizzo di consegna.
 - **Limiti.** Il checkout accetta 60 tentativi per indirizzo IP in 10 minuti.
   Un ordine con fattura invia inoltre un'email a un indirizzo digitato dal
   visitatore, perciò queste email sono limitate: 100 per galleria all'ora, 300

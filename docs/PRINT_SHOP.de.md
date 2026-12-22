@@ -164,10 +164,10 @@ docker compose exec api npm run print-payments-reconcile
   sieht aber nur die Bestätigungsseite. Installationen ohne Abrechnung sind
   nicht betroffen.
 - **Länder.** Eine Versandart liefert nur in die Länder, die bei ihr
-  eingetragen sind; eine leere Liste heißt alle Länder. Das Formular nimmt nur
-  ISO-Codes aus zwei Buchstaben an, also `GB` statt `UK` und die EU-Länder
-  einzeln. Abholung ist nicht betroffen. Der Checkout zeigt, wenn eine
-  Versandart nicht zur Lieferadresse passt.
+  eingetragen sind; eine leere Liste heißt alle Länder und ist die Vorgabe.
+  Das Formular nimmt nur ISO-Codes aus zwei Buchstaben an, also `GB` statt
+  `UK` und die EU-Länder einzeln. Abholung ist nicht betroffen. Der Checkout
+  zeigt, wenn eine Versandart nicht zur Lieferadresse passt.
 - **Grenzen.** Der Checkout nimmt 60 Versuche pro IP-Adresse in 10 Minuten an.
   Eine Bestellung auf Rechnung schickt außerdem eine Mail an eine Adresse, die
   der Besucher eingetippt hat. Diese Mails sind begrenzt: 100 pro Galerie und

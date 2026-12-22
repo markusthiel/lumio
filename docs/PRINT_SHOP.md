@@ -127,9 +127,10 @@ docker compose exec api npm run print-payments-reconcile
   to the studio work as usual, but the buyer only sees the confirmation page.
   Installations without billing are not affected.
 - **Countries.** A shipping method delivers only to the countries entered in
-  it; an empty list means all countries. The form accepts two-letter ISO codes
-  only, so `GB` and not `UK`, and the EU countries one by one. Pickup is not
-  affected. The checkout shows when a method does not fit the delivery address.
+  it; an empty list means all countries and is the default. The form accepts
+  two-letter ISO codes only, so `GB` and not `UK`, and the EU countries one by
+  one. Pickup is not affected. The checkout shows when a method does not fit
+  the delivery address.
 - **Limits.** The checkout accepts 60 attempts per IP address in 10 minutes.
   An order by invoice also sends a mail to an address the visitor typed in, so
   these mails are limited: 100 per gallery and hour, 300 per gallery and day,

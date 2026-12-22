@@ -221,9 +221,8 @@ function ShippingDialog({
   const [daysMax, setDaysMax] = useState(
     existing?.estimatedDaysMax?.toString() ?? "5"
   );
-  const [countries, setCountries] = useState(
-    existing ? existing.countries.join(", ") : "DE, AT, CH"
-  );
+  // Empty = all countries. A method only refuses orders if the studio limits it.
+  const [countries, setCountries] = useState(existing?.countries.join(", ") ?? "");
   const [isPickup, setIsPickup] = useState(existing?.isPickup ?? false);
   const [enabled, setEnabled] = useState(existing?.enabled ?? true);
   const [saving, setSaving] = useState(false);
@@ -367,7 +366,6 @@ function ShippingDialog({
               type="text"
               value={countries}
               onChange={(e) => setCountries(e.target.value)}
-              placeholder="DE, AT, CH"
             />
             <span className="block text-xs text-ink-tertiary mt-0.5">{t("shipping.countriesHint")}</span>
           </label>
