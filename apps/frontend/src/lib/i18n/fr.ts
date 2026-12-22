@@ -982,6 +982,7 @@ export const fr = {
     zipParts: "Divisé en parties {total} — veuillez toutes les télécharger :",
     zipPart: "Pièce {index}/{total}",
     previewMissing: "Aperçu pas encore disponible.",
+    previewPreparing: "L'image est en cours de préparation. Veuillez réessayer plus tard.",
     // Proofing buttons
     markRed: "Marque rouge",
     markRedTitle: "Rouge (touche 1)",

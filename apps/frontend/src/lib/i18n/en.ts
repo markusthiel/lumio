@@ -982,6 +982,7 @@ export const en = {
     zipParts: "Split into {total} parts — please download all:",
     zipPart: "Part {index}/{total}",
     previewMissing: "Preview not available yet.",
+    previewPreparing: "This image is being prepared. Please check back later.",
     // Proofing buttons
     markRed: "Mark red",
     markRedTitle: "Red (key 1)",

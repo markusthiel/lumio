@@ -2593,9 +2593,11 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
         }
       }
 
-      // Signed URLs für thumb + preview + web. Wenn Watermark aktiv ist
-      // und eine watermarked-Rendition existiert, ersetzen wir die
-      // preview-/web-URLs durch deren signierten Pfad.
+      // Signed URLs für thumb + preview + web. Wenn Watermark aktiv ist,
+      // ersetzen wir die preview-/web-URLs durch die watermarked-Rendition.
+      // Fehlt sie (noch), gibt es KEIN großes Bild, nie das saubere: die
+      // URLs sind null und watermarkPending ist true. Der Worker zieht
+      // fehlende Renditions nach. Videos werden nicht markiert.
       const items = await Promise.all(
         files.map(async (f, idx) => {
           const thumb = f.renditions.find(
@@ -2604,10 +2606,16 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
           const preview = f.renditions.find(
             (r) => r.kind === "preview" && r.page === 0
           );
-          const web = f.renditions.find(
-            (r) => r.kind === "web" && r.page === 0
-          );
-          const watermarked = f.renditions.find((r) => r.kind === "watermarked");
+          const marked = useWatermark && f.kind !== "video";
+          // Lightbox-Quelle einer Seite: watermarked, sonst web > preview
+          const largeImage = (page: number) => {
+            const find = (kind: string) =>
+              f.renditions.find((r) => r.kind === kind && r.page === page);
+            const clean = find("web") ?? find("preview");
+            if (!marked) return { rendition: clean, pending: false };
+            const watermarked = find("watermarked");
+            return { rendition: watermarked, pending: !watermarked && !!clean };
+          };
           const hls = f.renditions.find((r) => r.kind === "hls");
           const sprite = f.renditions.find((r) => r.kind === "sprite");
 
@@ -2615,11 +2623,8 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
             ? `/api/v1/g/${req.params.slug}/files/${f.id}/hls/master.m3u8`
             : null;
 
-          // Lightbox-Quelle: watermarked > web > preview
-          const lightboxRendition =
-            useWatermark && watermarked ? watermarked : web ?? preview;
-          const previewRendition =
-            useWatermark && watermarked ? watermarked : preview;
+          const lightbox = largeImage(0);
+          const previewRendition = marked ? lightbox.rendition : preview;
 
           // Sprite-Sheet zum Scrubbing — nur bei Videos, nur wenn der
           // Worker das tatsächlich erstellt hat (kurze Videos haben keins).
@@ -2645,21 +2650,16 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
                     const pt = f.renditions.find(
                       (r) => r.kind === "thumb" && r.page === p
                     );
-                    const pw =
-                      f.renditions.find(
-                        (r) => r.kind === "web" && r.page === p
-                      ) ??
-                      f.renditions.find(
-                        (r) => r.kind === "preview" && r.page === p
-                      );
+                    const pw = largeImage(p);
                     return {
                       page: p,
                       thumbUrl: pt
                         ? await presignGet({ key: pt.storageKey })
                         : null,
-                      webUrl: pw
-                        ? await presignGet({ key: pw.storageKey })
+                      webUrl: pw.rendition
+                        ? await presignGet({ key: pw.rendition.storageKey })
                         : null,
+                      watermarkPending: pw.pending,
                     };
                   })
                 )
@@ -2689,9 +2689,12 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
             previewUrl: previewRendition
               ? await presignGet({ key: previewRendition.storageKey })
               : null,
-            webUrl: lightboxRendition
-              ? await presignGet({ key: lightboxRendition.storageKey })
+            webUrl: lightbox.rendition
+              ? await presignGet({ key: lightbox.rendition.storageKey })
               : null,
+            // true: the marked version is still missing, so there is no
+            // large image to show yet.
+            watermarkPending: lightbox.pending,
             hlsUrl,
             sprite: spritePayload,
             pageCount: f.pageCount,

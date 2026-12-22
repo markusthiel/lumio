@@ -983,6 +983,7 @@ export const de: LocaleDict = {
     zipParts: "In {total} Teile aufgeteilt — bitte alle laden:",
     zipPart: "Teil {index}/{total}",
     previewMissing: "Vorschau noch nicht verfügbar.",
+    previewPreparing: "Das Bild wird gerade vorbereitet. Bitte später noch einmal versuchen.",
     // Proofing-Buttons
     markRed: "Rot markieren",
     markRedTitle: "Rot (Taste 1)",

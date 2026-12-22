@@ -573,6 +573,9 @@ export interface PublicFile {
   thumbUrl: string | null;
   previewUrl: string | null;
   webUrl: string | null;
+  /** The watermarked version is still being prepared: previewUrl and webUrl
+   *  are null until it exists. */
+  watermarkPending?: boolean;
   hlsUrl: string | null;
   /** Mehrseitiges Dokument (PDF): Seitenzahl + Pro-Seiten-URLs. Null/
    *  undefined bei normalen Bildern/Videos. */
@@ -581,6 +584,7 @@ export interface PublicFile {
     page: number;
     thumbUrl: string | null;
     webUrl: string | null;
+    watermarkPending?: boolean;
   }> | null;
   sprite: SpriteSheet | null;
   previewWidth: number | null;

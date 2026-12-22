@@ -982,6 +982,7 @@ export const fi = {
     zipParts: "Jaettu {total} osaan – lataa kaikki osat:",
     zipPart: "Osa {index}/{total}",
     previewMissing: "Esikatselu ei ole vielä käytettävissä.",
+    previewPreparing: "Kuvaa valmistellaan. Yritä myöhemmin uudelleen.",
     // Proofing buttons
     markRed: "Merkitse punaisella",
     markRedTitle: "Punainen (näppäin 1)",

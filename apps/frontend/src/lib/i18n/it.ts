@@ -982,6 +982,7 @@ export const it: LocaleDict = {
     zipParts: "Diviso in {total} parti — scaricale tutte:",
     zipPart: "Parte {index}/{total}",
     previewMissing: "Anteprima non ancora disponibile.",
+    previewPreparing: "L'immagine è in preparazione. Riprova più tardi.",
     // Pulsanti di verifica
     markRed: "Contrassegna rosso",
     markRedTitle: "Rosso (tasto 1)",
