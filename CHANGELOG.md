@@ -30,10 +30,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 ## [Unreleased]
 
 ### Fixed
-- **Deleting an ordered photo destroyed its original while the print order stayed.** This affected single and bulk delete in the studio, "remove duplicates" and a re-publish from Lightroom; one ordered photo in a bulk delete cost the originals of the whole selection. A photo in a print order can no longer be deleted: the request is refused before anything is removed and names the photos (larger selections are sent in batches of 500). Originals lost before this update are not restored.
-- **Rejecting accepted any photo, not only uploads waiting for approval**, and deleted its original. It now works only for pending uploads that are not part of a print order. A rejected upload can no longer be approved, because its original is gone.
-- **Print shop: hidden, pending or rejected photos could be ordered** by anyone who knew their id. Only photos that are ready and visible can be ordered now; the cart says so when a photo is no longer available.
-- Files that could not be removed from storage after a delete are logged with their keys (`files.storage_orphaned`), see `docs/OPERATIONS.md`.
+- **Deleting an ordered photo destroyed its original while the print order stayed.** This affected single and bulk delete in the studio, "remove duplicates" and a re-publish from Lightroom; one ordered photo in a bulk delete cost the originals of the whole selection. A photo in a print order can no longer be deleted: the request is refused before anything is removed and names the photos (larger selections are sent in batches of 500). Originals lost before this update are not restored. (#183)
+- **Rejecting accepted any photo, not only uploads waiting for approval**, and deleted its original. It now works only for pending uploads that are not part of a print order. A rejected upload can no longer be approved, because its original is gone. (#183)
+- **Print shop: hidden, pending or rejected photos could be ordered** by anyone who knew their id. Only photos that are ready and visible can be ordered now; the cart says so when a photo is no longer available. (#183)
+- Files that could not be removed from storage after a delete are logged with their keys (`files.storage_orphaned`), see `docs/OPERATIONS.md`. (#183)
 
 ### ⚠️ Upgrade notes
 - Lightroom plug-in 0.5.1 explains when an ordered photo is kept: the new version is uploaded next to the old one. Older plug-in versions do the same without a message.
