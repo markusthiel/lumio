@@ -495,6 +495,17 @@ export async function registerZipRoutes(app: FastifyInstance) {
       if (!zip.gallery.downloadEnabled) {
         return reply.status(403).send({ error: "downloads_disabled" });
       }
+      // The right of the share link, live as well (same check as when the
+      // ZIP is requested).
+      if (visitor.accessId) {
+        const acc = await prisma.galleryAccess.findUnique({
+          where: { id: visitor.accessId },
+          select: { canDownload: true },
+        });
+        if (!acc?.canDownload) {
+          return reply.status(403).send({ error: "downloads_disabled" });
+        }
+      }
       if (zip.variant === "original" || zip.variant === "web") {
         const refusal = downloadVariantRefusal(zip.gallery, zip.variant);
         if (refusal) return reply.status(403).send({ error: refusal });

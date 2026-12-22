@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({
   loadVisitor: vi.fn(),
   zipFindFirst: vi.fn(),
+  accessFindUnique: vi.fn(),
 }));
 
 vi.mock("./galleries.js", () => ({ loadVisitor: m.loadVisitor }));
@@ -11,6 +12,7 @@ vi.mock("../db.js", () => ({
   prisma: {
     gallery: { findFirst: async () => ({ id: "g1", tenantId: "t1" }) },
     zipDownload: { findFirst: m.zipFindFirst },
+    galleryAccess: { findUnique: m.accessFindUnique },
     downloadLog: { create: async () => ({}) },
   },
 }));
@@ -51,6 +53,7 @@ async function get(url: string) {
 beforeEach(() => {
   m.loadVisitor.mockReset().mockResolvedValue({ galleryId: "g1", accessId: null });
   m.zipFindFirst.mockReset().mockResolvedValue(ZIP);
+  m.accessFindUnique.mockReset().mockResolvedValue({ canDownload: true });
 });
 
 /**
@@ -67,5 +70,35 @@ describe("status of an invalidated ZIP", () => {
     const res = await get(url);
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ status: "failed", errorMessage: "zip_outdated" });
+  });
+});
+
+/**
+ * The right to download can be taken away from a share link at any time. A
+ * ZIP that already exists must then no longer be handed out, whether the
+ * link created it or (ZIP of the whole gallery, no accessId) someone else.
+ */
+describe("GET /g/:slug/download/zip/:zipId checks the link's download right", () => {
+  const url = `/g/slug/download/zip/${ZIP.id}`;
+
+  it.each([
+    ["status", url],
+    ["download", `${url}?download=1`],
+  ])("refuses the %s once canDownload is off", async (_name, u) => {
+    m.loadVisitor.mockResolvedValue({ galleryId: "g1", accessId: "a1" });
+    m.accessFindUnique.mockResolvedValue({ canDownload: false });
+    for (const accessId of [null, "a1"]) {
+      m.zipFindFirst.mockResolvedValue({ ...ZIP, accessId });
+      const res = await get(u);
+      expect(res.statusCode).toBe(403);
+      expect(res.json()).toEqual({ error: "downloads_disabled" });
+    }
+  });
+
+  it("still delivers to a link with the right and to visitors without a link", async () => {
+    m.loadVisitor.mockResolvedValue({ galleryId: "g1", accessId: "a1" });
+    expect((await get(`${url}?download=1`)).statusCode).toBe(302);
+    m.loadVisitor.mockResolvedValue({ galleryId: "g1", accessId: null });
+    expect((await get(`${url}?download=1`)).statusCode).toBe(302);
   });
 });
