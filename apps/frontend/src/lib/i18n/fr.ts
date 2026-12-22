@@ -173,6 +173,16 @@ export const fr = {
       "Ce studio dispose d'un abonnement actif ou ouvert. La suppression immédiate concerne uniquement les studios non payants.",
     userNotFound: "Utilisateur introuvable ou inactif.",
     wrongCurrentPassword: "Votre mot de passe actuel n'est pas correct.",
+    webhookUrlNotAllowed:
+      "Cette adresse de webhook n'est pas autorisée. Elle doit commencer par https://, et l'hôte doit exister et n'avoir que des adresses accessibles publiquement.",
+    webhookUnreachable:
+      "Le point de terminaison est injoignable. Vérifiez l'adresse, le certificat et que le serveur fonctionne.",
+    webhookRedirect:
+      "Le point de terminaison a répondu par une redirection, qui n'est pas suivie. Saisissez l'adresse définitive.",
+    webhookHttpError:
+      "Le point de terminaison a répondu par une erreur.",
+    webhookInactive:
+      "Le webhook a été désactivé avant cet envoi.",
     impersonationNotAllowed:
       "Impossible dans une session d'assistance (impersonation). Seul le titulaire du compte peut effectuer cette action.",
       zipNoFiles:
@@ -1095,9 +1105,8 @@ export const fr = {
     checkNow: "Vérifiez maintenant",
     dnsResolution: "Résolution DNS",
     dnsCorrect: "{domain} pointe correctement vers {ip}.",
-    dnsNotResolvableErr:
-      "Le domaine n'est pas (encore) résoluble ({error}). La propagation peut prendre jusqu'à 1 heure.",
-    dnsNotResolvable: "Le domaine n'est pas (encore) résoluble.",
+    dnsNotResolvable:
+      "Le domaine ne pointe pas (encore) vers une adresse accessible publiquement. Les changements DNS peuvent prendre jusqu'à 1 heure. Si ce serveur n'est accessible que sur un réseau local, l'exploitant indique son adresse dans LUMIO_PUBLIC_IP.",
     dnsWrong:
       "Le domaine pointe actuellement vers {actual} – attendu {expected}. Veuillez corriger l'enregistrement DNS.",
     tlsCert: "Certificat TLS",

@@ -432,6 +432,14 @@ def hook():
     return "", 204
 ```
 
+**Erlaubte Ziele:** Die URL muss mit `https://` beginnen, und der Host
+darf nur auf öffentlich geroutete Adressen auflösen. Private Netze,
+Loopback, Link-Local, CGNAT/Tailscale (`100.64.0.0/10`), Multicast,
+reservierte Bereiche und Cloud-Metadaten-Adressen werden abgelehnt, bei
+IPv6 auch NAT64 und 6to4. Geprüft wird beim Speichern des Webhooks und
+erneut bei jeder Auslieferung; die Verbindung geht dann genau an die
+geprüfte Adresse. Weiterleitungen wird nicht gefolgt.
+
 **Retry-Verhalten:** Bei 2xx ist die Auslieferung abgeschlossen. Bei
 4xx (außer 408/429) gibt der Worker direkt auf — der Empfänger hat
 signalisiert, dass die Anfrage so nicht passt. Bei 5xx, Timeout
@@ -443,7 +451,9 @@ erste Versuch ein 5xx war und der Retry trotzdem durchkam.
 
 **Audit:** im Studio unter `/studio/webhooks` → Webhook auswählen →
 "Letzte Auslieferungen" listet die letzten 50 Versuche mit
-HTTP-Status und Fehlertext. Erfolgreich = grün, dead = rot,
+HTTP-Status und einem allgemeinen Fehlertext; der genaue
+Verbindungsfehler steht nur im Log des Workers (Auslieferungen) oder der
+API (Test). Erfolgreich = grün, dead = rot,
 pending = gelb. Per `POST /webhooks/:id/test` (im UI als
 "Testen"-Button) lässt sich ein `test.ping`-Event sofort senden,
 um die Empfänger-Verifikation zu prüfen, ohne auf einen echten

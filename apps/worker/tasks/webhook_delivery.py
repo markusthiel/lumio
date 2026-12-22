@@ -50,20 +50,22 @@ import json
 import os
 import time
 from datetime import UTC, datetime, timedelta
+from http.client import HTTPException
 from typing import Any
-from urllib.error import HTTPError, URLError
-from urllib.request import Request
 
 import redis
 import structlog
 
 from app import app
 from db import get_conn
-from net_guard import (
-    BlockedTargetError,
-    assert_public_https_url,
-    build_no_redirect_opener,
+from error_codes import (
+    WEBHOOK_HTTP_ERROR,
+    WEBHOOK_INACTIVE,
+    WEBHOOK_REDIRECT,
+    WEBHOOK_UNREACHABLE,
+    WEBHOOK_URL_NOT_ALLOWED,
 )
+from net_guard import BlockedTargetError, post_public_https
 
 log = structlog.get_logger("lumio.webhook_delivery")
 
@@ -217,20 +219,17 @@ def _schedule_retry(
 def _deliver_http(
     url: str, secret: str, payload: dict[str, Any]
 ) -> tuple[bool, int | None, str | None]:
-    """Macht den eigentlichen POST. Returnt (ok, http_status, error_message).
+    """Makes the POST. Returns (ok, http_status, error_code).
 
-    Anders als bei build_zip/export_zip bleibt error_message hier bewusst
-    Klartext statt eines uebersetzten Codes: die Meldung beschreibt den
-    FREMDEN Endpunkt ("HTTP 500: Internal Server Error", "URLError: timed
-    out") und ist genau die Diagnose, die der Studio-Betreiber zum Debuggen
-    seines eigenen Webhooks braucht. Sie leakt nichts ueber unsere
-    Infrastruktur und wird auch nur ihm angezeigt, nie einem Galerie-Gast.
+    The code is generic on purpose (error_codes.py): the studio can read it,
+    and whether a connection was refused, timed out or failed in TLS would let
+    it probe other hosts. The details go to the log.
 
-    Klassifikation:
-      ok=True:    2xx erhalten
-      ok=False mit http_status 4xx (ohne 408/429): final dead
-      ok=False mit http_status 408/429/5xx: retry
-      ok=False mit http_status=None: Netzwerk-/Timeout-Fehler, retry"""
+    Classification:
+      ok=True:    2xx
+      ok=False with http_status 3xx/4xx (except 408/429): final
+      ok=False with http_status 408/429/5xx: retry
+      ok=False with http_status=None: retry, unless the target is not allowed"""
     body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode(
         "utf-8"
     )
@@ -238,48 +237,33 @@ def _deliver_http(
     signature = _sign(secret, ts, body)
     event_type = payload.get("event", "unknown") if isinstance(payload, dict) else "unknown"
 
-    # SSRF-Schutz: Ziel auflösen und gegen interne/private IPs prüfen,
-    # bevor wir connecten.
     try:
-        assert_public_https_url(url)
+        status = post_public_https(
+            url,
+            body,
+            {
+                "Content-Type": "application/json",
+                "X-Lumio-Timestamp": str(ts),
+                "X-Lumio-Signature": signature,
+                "X-Lumio-Event": str(event_type),
+                "User-Agent": USER_AGENT,
+            },
+            timeout=DELIVERY_TIMEOUT_S,
+        )
     except BlockedTargetError as err:
-        # Wie ein finaler 4xx behandeln (nicht retrybar) — die URL ist
-        # grundsätzlich unzulässig, ein Retry ändert daran nichts.
-        return False, 400, f"blocked: {err}"
+        log.warning("webhook_delivery.target_not_allowed", error=str(err))
+        return False, None, WEBHOOK_URL_NOT_ALLOWED
+    # ValueError: a URL that cannot be sent, such as non-ASCII in the path.
+    except (OSError, HTTPException, ValueError) as err:
+        log.warning("webhook_delivery.request_failed", error=str(err))
+        return False, None, WEBHOOK_UNREACHABLE
 
-    req = Request(
-        url,
-        data=body,
-        method="POST",
-        headers={
-            "Content-Type": "application/json",
-            "X-Lumio-Timestamp": str(ts),
-            "X-Lumio-Signature": signature,
-            "X-Lumio-Event": str(event_type),
-            "User-Agent": USER_AGENT,
-        },
-    )
-    # Opener ohne Redirect-Folgen: ein öffentlicher Endpoint darf nicht
-    # per 30x auf ein internes Ziel umleiten und so den Check oben umgehen.
-    opener = build_no_redirect_opener()
-    try:
-        with opener.open(req, timeout=DELIVERY_TIMEOUT_S) as resp:
-            status = resp.status
-            # Body lesen, damit der Server seine Response korrekt abschließen
-            # kann, aber Content interessiert uns nicht.
-            resp.read(1024)
-            # 3xx, dem wir nicht gefolgt sind → als Fehlschlag werten.
-            if 300 <= status < 400:
-                return False, status, f"redirect not allowed (HTTP {status})"
-            return True, status, None
-    except HTTPError as err:
-        # HTTP-Antwort mit Fehlercode (4xx/5xx)
-        return False, err.code, f"HTTP {err.code}: {err.reason}"
-    except URLError as err:
-        # DNS-Fehler, Connection refused, Timeout etc.
-        return False, None, f"URLError: {err.reason}"
-    except (TimeoutError, OSError) as err:
-        return False, None, f"Network: {err}"
+    if 200 <= status < 300:
+        return True, status, None
+    # A redirect is not followed: it could lead to an internal target.
+    if 300 <= status < 400:
+        return False, status, WEBHOOK_REDIRECT
+    return False, status, WEBHOOK_HTTP_ERROR
 
 
 def _is_retryable(http_status: int | None) -> bool:
@@ -314,7 +298,7 @@ def deliver(self, delivery_id: str) -> dict[str, Any]:
             delivery_id,
             row["webhook_id"],
             http_status=None,
-            error_message="webhook deactivated",
+            error_message=WEBHOOK_INACTIVE,
         )
         return {"ok": False, "reason": "webhook_inactive"}
 
@@ -337,8 +321,8 @@ def deliver(self, delivery_id: str) -> dict[str, Any]:
         return {"ok": True, "httpStatus": status}
 
     # Fehler-Pfad
-    if not _is_retryable(status):
-        # 4xx → final
+    if err_msg == WEBHOOK_URL_NOT_ALLOWED or not _is_retryable(status):
+        # 4xx or a target that is not allowed → final
         _mark_dead(
             delivery_id, row["webhook_id"],
             http_status=status, error_message=err_msg,

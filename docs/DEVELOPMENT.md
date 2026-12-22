@@ -406,9 +406,11 @@ def hook():
     return "", 204
 ```
 
+**Allowed targets:** the URL must be `https://` and the host may only resolve to publicly routable addresses. Private networks, loopback, link-local, CGNAT/Tailscale (`100.64.0.0/10`), multicast, reserved ranges and cloud metadata addresses are refused, in IPv6 also NAT64 and 6to4. This is checked when the webhook is saved and again on every delivery; the connection then goes to exactly the checked address. Redirects are not followed.
+
 **Retry behavior:** on 2xx the delivery is complete. On 4xx (except 408/429) the worker gives up directly — the receiver signaled that the request isn't right as is. On 5xx, a timeout or a network error, the worker retries with exponential backoff (5s, 25s, 2min, 10min, 1h, then finally dead). Receivers therefore don't have to deliver 100% uptime, but the handling should be idempotent — the same event can arrive multiple times if the first attempt was a 5xx and the retry still got through.
 
-**Audit:** in the studio under `/studio/webhooks` → select a webhook → "Last deliveries" lists the last 50 attempts with HTTP status and error text. Successful = green, dead = red, pending = yellow. Via `POST /webhooks/:id/test` (the "Test" button in the UI) you can send a `test.ping` event immediately to check the receiver verification, without having to wait for a real trigger.
+**Audit:** in the studio under `/studio/webhooks` → select a webhook → "Last deliveries" lists the last 50 attempts with HTTP status and a general error text; the exact connection error is only in the log of the worker (deliveries) or the API (test). Successful = green, dead = red, pending = yellow. Via `POST /webhooks/:id/test` (the "Test" button in the UI) you can send a `test.ping` event immediately to check the receiver verification, without having to wait for a real trigger.
 
 **Secret lifecycle:** on creation it's generated once and returned in the create response. Later GETs no longer return the secret. If lost: delete the webhook, create a new one.
 

@@ -42,16 +42,13 @@ systemd-resolved keeps running normally, acme-dns listens on the external IP. No
 
 ### 2. Create a Postgres DB for acme-dns
 
-On a fresh setup the init script `02-acme-dns.sql` does this automatically. On an existing Postgres (volume already exists) do it manually:
+From the Lumio directory, with Postgres running:
 
 ```bash
-docker compose exec postgres psql -U lumio -d postgres -c \
-  "CREATE USER acme_dns WITH PASSWORD 'acme_dns_local_pw';"
-docker compose exec postgres psql -U lumio -d postgres -c \
-  "CREATE DATABASE acme_dns OWNER acme_dns;"
-docker compose exec postgres psql -U lumio -d postgres -c \
-  "GRANT ALL PRIVILEGES ON DATABASE acme_dns TO acme_dns;"
+sh infra/acme-dns/setup-db.sh
 ```
+
+The script creates the Postgres role and database `acme_dns` with a random password. It also creates the live config `infra/acme-dns/config.local.cfg` from the template and writes the password into it. The role cannot connect to the Lumio database.
 
 ### 3. Cloud firewall: open port 53
 
@@ -63,11 +60,10 @@ On AWS / DigitalOcean / others: accordingly in the security group.
 
 ### 4. Create the live config + start the container
 
-acme-dns reads its config from `infra/acme-dns/config.local.cfg` (gitignored, untouched by `git pull`). Create it once from the template and enter your real domain + IP:
+acme-dns reads its config from `infra/acme-dns/config.local.cfg` (gitignored, untouched by `git pull`). Step 2 created it with the database password; now enter your real domain + IP:
 
 ```bash
-cp infra/acme-dns/config.cfg infra/acme-dns/config.local.cfg
-# Open config.local.cfg and replace:
+# Open infra/acme-dns/config.local.cfg and replace:
 #   auth.example.com  → your auth subdomain (e.g. auth.lumio-cloud.de)
 #   203.0.113.10      → your public server IP
 ```
@@ -205,6 +201,40 @@ certificate obtained successfully ... *.lumio-cloud.de
 ```
 
 Takes 30-90 sec the first time. Renewal afterwards runs fully automatically every ~60 days.
+
+## Installations set up before this script existed
+
+Every installation used to get the role `acme_dns` with a fixed password that is part of the public source code, even without wildcard certificates. Anyone who reaches the Postgres port (other containers, with [several servers](SCALING.md) the whole private network) could log in with it. Updating Lumio does not change an existing database, so do this once.
+
+**With wildcard certificates**, set a new password. acme-dns accounts, DNS records and certificates are kept; acme-dns is only gone for the few seconds of the restart:
+
+```bash
+sh infra/acme-dns/setup-db.sh
+docker compose --profile wildcard restart acme_dns
+docker logs lumio_acme_dns --tail=10
+```
+
+**Without wildcard certificates**, remove the role and its database (replace `lumio` if you changed `POSTGRES_USER` or `POSTGRES_DB`):
+
+```bash
+docker compose exec postgres psql -v ON_ERROR_STOP=1 -U lumio -d lumio \
+  -c "DROP DATABASE IF EXISTS acme_dns" \
+  -c "DROP ROLE IF EXISTS acme_dns" \
+  -c "REVOKE CONNECT, TEMPORARY ON DATABASE lumio FROM PUBLIC"
+```
+
+`DROP DATABASE` refuses while acme-dns is connected. In that case you do use wildcard certificates: take the first way.
+
+Both ways also stop other Postgres roles from connecting to the Lumio database. If you created one yourself, for example for reports, allow it again: `GRANT CONNECT ON DATABASE lumio TO <role>;`
+
+The API checks at every start whether the published password still works and writes a warning to its log if it does. With a changed password this login attempt leaves one line in the Postgres log (`password authentication failed for user "acme_dns"`); it is harmless.
+
+### After moving to a new Postgres volume
+
+A dump of the Lumio database contains neither roles nor access rights, and not the acme-dns database. After restoring it into a new volume or a newly created database:
+
+- **With wildcard certificates**, run `setup-db.sh` again and restart `acme_dns` as above. If you did not back up the database `acme_dns` separately, also repeat steps 6 and 7, because the acme-dns account is gone.
+- **Without them**, only if you dropped and created the database yourself: `REVOKE CONNECT, TEMPORARY ON DATABASE lumio FROM PUBLIC;`
 
 ## Verification
 

@@ -212,7 +212,7 @@ Tabellen vorhanden und Row-Counts plausibel → Postgres-Backup ist OK.
 1. Auf neuer VM Lumio frisch installieren (siehe `SELFHOSTING.md`).
 2. Container stoppen: `docker compose stop`.
 3. `.env` aus dem restic-Snapshot wiederherstellen (`env.backup`) — enthält Passwörter + S3-Credentials!
-4. Postgres-Dump einspielen (wie oben, aber in die echte DB statt `lumio_test`).
+4. Postgres-Dump einspielen (wie oben, aber in die echte DB statt `lumio_test`). Er enthält keine Datenbank-Rollen oder Zugriffsrechte; mit Wildcard-Zertifikaten siehe [WILDCARD.md](WILDCARD.de.md#nach-dem-umzug-auf-ein-neues-postgres-volume).
 5. Bilder aus dem B2-Bucket zurücksyncen: `rclone sync b2:lumio-media-backup hetzner:lumio-prod`.
 6. Container starten, Login + eine Galerie testen.
 

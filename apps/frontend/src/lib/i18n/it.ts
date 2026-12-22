@@ -173,6 +173,16 @@ export const it: LocaleDict = {
       "Questo tenant ha un abbonamento attivo o aperto. L'eliminazione immediata è riservata ai tenant non paganti.",
     userNotFound: "Utente non trovato o non attivo.",
     wrongCurrentPassword: "La password attuale non è corretta.",
+    webhookUrlNotAllowed:
+      "Questo indirizzo webhook non è consentito. Deve iniziare con https:// e l'host deve esistere e avere solo indirizzi raggiungibili pubblicamente.",
+    webhookUnreachable:
+      "Impossibile raggiungere l'endpoint. Controlla l'indirizzo, il certificato e che il server sia in funzione.",
+    webhookRedirect:
+      "L'endpoint ha risposto con un reindirizzamento, che non viene seguito. Inserisci l'indirizzo definitivo.",
+    webhookHttpError:
+      "L'endpoint ha risposto con un errore.",
+    webhookInactive:
+      "Il webhook è stato disattivato prima di questa consegna.",
     impersonationNotAllowed:
       "Non disponibile in una sessione di assistenza (impersonificazione). Solo il titolare dell'account può farlo.",
       zipNoFiles:
@@ -1095,9 +1105,8 @@ export const it: LocaleDict = {
     checkNow: "Verifica ora",
     dnsResolution: "Risoluzione DNS",
     dnsCorrect: "{domain} punta correttamente a {ip}.",
-    dnsNotResolvableErr:
-      "Il dominio non è (ancora) risolvibile ({error}). La propagazione può richiedere fino a 1 ora.",
-    dnsNotResolvable: "Il dominio non è (ancora) risolvibile.",
+    dnsNotResolvable:
+      "Il dominio non punta (ancora) a un indirizzo raggiungibile pubblicamente. Le modifiche DNS possono richiedere fino a 1 ora. Se questo server è raggiungibile solo nella rete locale, il gestore ne imposta l'indirizzo come LUMIO_PUBLIC_IP.",
     dnsWrong:
       "Il dominio punta attualmente a {actual} — atteso {expected}. Correggi il record DNS.",
     tlsCert: "Certificato TLS",

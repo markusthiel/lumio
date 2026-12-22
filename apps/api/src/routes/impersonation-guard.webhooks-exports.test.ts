@@ -59,6 +59,10 @@ vi.mock("../services/apiToken.js", () => ({
 vi.mock("../services/audit.js", () => ({ logEvent }));
 vi.mock("../services/export-service.js", () => ({ createExport }));
 vi.mock("../services/storage.js", () => ({ presignGet: vi.fn() }));
+// The webhook routes check the target's addresses; no real lookup here.
+vi.mock("node:dns/promises", () => ({
+  lookup: vi.fn(async () => [{ address: "8.8.8.8", family: 4 }]),
+}));
 vi.mock("../services/webhooks.js", async (importOriginal) => {
   const orig = await importOriginal<typeof import("../services/webhooks.js")>();
   return { ...orig, sendTestDelivery };

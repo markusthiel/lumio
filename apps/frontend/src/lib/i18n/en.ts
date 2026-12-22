@@ -173,6 +173,16 @@ export const en = {
       "This tenant has an active or open subscription. Immediate deletion is only for non-paying tenants.",
     userNotFound: "User not found, or not active.",
     wrongCurrentPassword: "Your current password is not correct.",
+    webhookUrlNotAllowed:
+      "This webhook address is not allowed. It must start with https://, and the host must exist and have only publicly reachable addresses.",
+    webhookUnreachable:
+      "The endpoint could not be reached. Please check the address, the certificate and whether the server is running.",
+    webhookRedirect:
+      "The endpoint answered with a redirect, which is not followed. Please enter the final address.",
+    webhookHttpError:
+      "The endpoint answered with an error.",
+    webhookInactive:
+      "The webhook was deactivated before this delivery.",
     impersonationNotAllowed:
       "Not available in a support session (impersonation). Only the account holder can do this.",
       zipNoFiles:
@@ -1095,9 +1105,8 @@ export const en = {
     checkNow: "Check now",
     dnsResolution: "DNS resolution",
     dnsCorrect: "{domain} points correctly to {ip}.",
-    dnsNotResolvableErr:
-      "Domain is not (yet) resolvable ({error}). Propagation can take up to 1h.",
-    dnsNotResolvable: "Domain is not (yet) resolvable.",
+    dnsNotResolvable:
+      "The domain does not point to a publicly reachable address (yet). Changes in DNS can take up to 1h. If this server is only reachable in a local network, the operator sets its address as LUMIO_PUBLIC_IP.",
     dnsWrong:
       "Domain currently points to {actual} — expected {expected}. Please correct the DNS record.",
     tlsCert: "TLS certificate",

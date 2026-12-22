@@ -2768,7 +2768,6 @@ export const api = {
             resolved: string[];
             cname: string | null;
             correct: boolean;
-            error: string | null;
           };
           tls: {
             status: "valid" | "pending" | "invalid" | "no_dns";

@@ -19,6 +19,7 @@ import { useT } from "@/lib/i18n";
 import { PageHeader } from "@/components/studio/PageHeader";
 import { Button } from "@/components/ui";
 import { useErrorText } from "@/lib/error-i18n";
+import { webhookErrorText } from "@/lib/webhook-error-text";
 import { useConfirm } from "@/components/ui/dialogs";
 
 export default function WebhooksPage() {
@@ -280,11 +281,12 @@ function WebhookDetail({
           {testResult.ok
             ? t("studio.webhookTestOk", { status: testResult.httpStatus ?? "?" })
             : t("studio.webhookTestFailed", {
-                detail:
-                  testResult.errorMessage ??
-                  (testResult.httpStatus
-                    ? `HTTP ${testResult.httpStatus}`
-                    : "unknown"),
+                detail: [
+                  testResult.errorMessage && webhookErrorText(t, testResult.errorMessage),
+                  testResult.httpStatus && `(HTTP ${testResult.httpStatus})`,
+                ]
+                  .filter(Boolean)
+                  .join(" "),
               })}
         </div>
       )}
@@ -350,6 +352,11 @@ function WebhookDetail({
                 <span className="text-ink-tertiary">
                   {new Date(d.createdAt).toLocaleString()}
                 </span>
+                {d.errorMessage && (
+                  <span className="col-start-2 col-span-3 text-ink-tertiary">
+                    {webhookErrorText(t, d.errorMessage)}
+                  </span>
+                )}
               </li>
             ))}
           </ul>
