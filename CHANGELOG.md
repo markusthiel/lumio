@@ -29,6 +29,9 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Security
+- **Next.js updated to 16.5.3 and its image optimizer switched off.** Lumio does not use `next/image`, but the public `/_next/image` address was active and allowed any HTTPS host as a source, so anyone could make the frontend fetch and decode images. Several published Next.js advisories match this version and setup, among them memory and disk exhaustion and server-side requests. The address now answers 404. Pages are unchanged. (#177)
+
 ### Changed
 - Development: the smoke test publishes the HTTPS port on 8443, because some CI runners already use port 443. No effect on installations. (#175, thanks to NilsR0711)
 

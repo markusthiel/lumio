@@ -4,12 +4,9 @@ const nextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   images: {
-    // Renditions kommen aus S3 oder CDN — exakte Hosts kommen via Env später dazu
-    remotePatterns: [
-      { protocol: "http", hostname: "minio" },
-      { protocol: "http", hostname: "localhost" },
-      { protocol: "https", hostname: "**" },
-    ],
+    // next/image is not used. Without this, the public /_next/image endpoint
+    // fetches, decodes and caches images for anyone who calls it.
+    unoptimized: true,
   },
   experimental: {
     // serverActions: { bodySizeLimit: "10mb" },
