@@ -12,8 +12,8 @@ kombu==5.5.2
 # Image processing
 pyvips==2.2.3       # libvips bindings — sehr schnelle Image-Pipeline (auch
                     # für HEIC via libheif, das libvips zur Build-Zeit linkt)
-Pillow==11.0.0      # Fallback und einfache Operationen
-rawpy==0.24.0       # LibRaw bindings — RAW-Decoding (CR2/CR3/NEF/ARW/...)
+Pillow==13.0.0      # Fallback und einfache Operationen
+rawpy==0.28.0       # LibRaw bindings — RAW-Decoding (CR2/CR3/NEF/ARW/...)
 imageio==2.36.0     # Bridge zwischen rawpy und Pillow/pyvips
 
 # Video processing — via subprocess zu ffmpeg, das im Container installiert ist
