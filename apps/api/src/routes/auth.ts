@@ -30,6 +30,7 @@ import {
   consumeSetupToken,
   lookupSetupToken,
   createSetupToken,
+  revokeOpenTokens,
   buildResetUrl,
   claimCheckoutLogin,
 } from "../services/setupToken.js";
@@ -1014,6 +1015,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           where: { id: found.tokenId },
           data: { usedAt: new Date() },
         });
+        await revokeOpenTokens(tx, user.id);
       });
 
       // Audit
@@ -1316,6 +1318,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         const { count } = await tx.apiToken.deleteMany({
           where: { userId: user.id },
         });
+        await revokeOpenTokens(tx, user.id);
         return count;
       });
 
@@ -1371,9 +1374,8 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           .status(400)
           .send(htmlPage("Ungültiger Link", "Es fehlt ein Token im Link."));
       }
-      const found = await lookupSetupToken(token, "email_change");
-      if (!found) {
-        return reply
+      const linkInvalid = () =>
+        reply
           .type("text/html; charset=utf-8")
           .status(404)
           .send(
@@ -1382,9 +1384,12 @@ export async function registerAuthRoutes(app: FastifyInstance) {
               "Der Bestätigungslink ist nicht mehr gültig. Fordere den E-Mail-Wechsel im Studio erneut an."
             )
           );
-      }
-      const newEmail = (found.payload as { newEmail?: string } | null)
-        ?.newEmail;
+      const found = await lookupSetupToken(token, "email_change");
+      if (!found) return linkInvalid();
+      const { newEmail, oldEmail } = (found.payload ?? {}) as {
+        newEmail?: string;
+        oldEmail?: string;
+      };
       if (!newEmail) {
         return reply
           .type("text/html; charset=utf-8")
@@ -1433,16 +1438,24 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           );
       }
 
-      await prisma.$transaction(async (tx) => {
-        await tx.user.update({
-          where: { id: user.id },
+      // The change was requested for the address the account had back then.
+      // If it has another one by now, the request is void. Checked in the
+      // write itself, so nothing can slip in between.
+      if (!oldEmail) return linkInvalid();
+      const changed = await prisma.$transaction(async (tx) => {
+        const { count } = await tx.user.updateMany({
+          where: { id: user.id, status: "active", email: oldEmail },
           data: { email: newEmail },
         });
+        if (count !== 1) return false;
         await tx.passwordResetToken.update({
           where: { id: found.tokenId },
           data: { usedAt: new Date() },
         });
+        await revokeOpenTokens(tx, user.id);
+        return true;
       });
+      if (!changed) return linkInvalid();
 
       await logEvent({
         tenantId: user.tenantId,

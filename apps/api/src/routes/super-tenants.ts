@@ -49,7 +49,14 @@ import {
   validateNewCustomDomain,
 } from "../lib/custom-domain.js";
 import { hashPassword, createSession } from "../services/auth.js";
-import { createSetupToken, buildSetupUrl, buildResetUrl } from "../services/setupToken.js";
+import {
+  createSetupToken,
+  createSetupTokenIf,
+  lockUser,
+  buildSetupUrl,
+  buildResetUrl,
+  revokeOpenTokens,
+} from "../services/setupToken.js";
 import { logEvent } from "../services/audit.js";
 import {
   sendMail,
@@ -1461,11 +1468,17 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       if (body.role) data.role = body.role;
       if (body.status) data.status = body.status;
 
-      // Disabling ends every session and deletes every API token of the
-      // user, in the same transaction as the status change. Otherwise a
-      // token would work again as soon as the user is re-enabled.
+      // Disabling ends every session, deletes every API token and closes
+      // every open mailed link of the user, in the same transaction as the
+      // status change. Otherwise a token would work again as soon as the user
+      // is re-enabled.
       const disabling = body.status !== undefined && body.status !== "active";
       const { updated, revokedTokens } = await prisma.$transaction(async (tx) => {
+        if (disabling) {
+          // User row before tokens, see lockUser().
+          await lockUser(tx, target.id);
+          await revokeOpenTokens(tx, target.id);
+        }
         const updated = await tx.user.update({
           where: { id: target.id },
           data,
@@ -1629,10 +1642,16 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         });
       }
 
-      const setupResult = await createSetupToken({
-        userId: user.id,
-        kind: "reset",
-      });
+      // Not if the user was disabled or got another address meanwhile.
+      const setupResult = await createSetupTokenIf(
+        { userId: user.id, kind: "reset" },
+        (now) => now.status === "active" && now.email === user.email
+      );
+      if (!setupResult) {
+        return reply
+          .status(404)
+          .send({ error: "user_not_found", message: "User nicht gefunden" });
+      }
       const resetUrl = buildResetUrl(setupResult.token);
 
       const tpl = tmplPasswordReset({
@@ -3584,10 +3603,16 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
           .send({ error: "user_not_found", message: "User nicht gefunden" });
       }
 
-      const setupResult = await createSetupToken({
-        userId: user.id,
-        kind: "reset",
-      });
+      // Not if the user was disabled or got another address meanwhile.
+      const setupResult = await createSetupTokenIf(
+        { userId: user.id, kind: "reset" },
+        (now) => now.status === "active" && now.email === user.email
+      );
+      if (!setupResult) {
+        return reply
+          .status(404)
+          .send({ error: "user_not_found", message: "User nicht gefunden" });
+      }
       const resetUrl = buildResetUrl(setupResult.token);
 
       const tpl = tmplPasswordReset({

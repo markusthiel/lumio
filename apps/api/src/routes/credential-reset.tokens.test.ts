@@ -12,16 +12,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  *  - POST /account/password (voluntary change while logged in): all OTHER
  *    sessions go, so all API tokens go too, except the token the request is
  *    authenticated with (it is the "current session" in that case).
+ *
+ * Both, and a confirmed email change, also close every open mailed link of
+ * the user (reset, setup, pending email change) in the same transaction.
  */
 
 const tx = vi.hoisted(() => ({
-  user: { update: vi.fn() },
+  user: { update: vi.fn(), updateMany: vi.fn() },
   passwordResetToken: { update: vi.fn() },
   session: { deleteMany: vi.fn() },
   apiToken: { deleteMany: vi.fn() },
 }));
 const userFindUnique = vi.hoisted(() => vi.fn());
 const logEvent = vi.hoisted(() => vi.fn());
+const revokeOpenTokens = vi.hoisted(() => vi.fn());
+const lockUser = vi.hoisted(() => vi.fn());
 const lookupSetupToken = vi.hoisted(() => vi.fn());
 const verifyPassword = vi.hoisted(() => vi.fn());
 
@@ -39,7 +44,9 @@ vi.mock("../services/auth.js", () => ({
 }));
 vi.mock("../services/setupToken.js", () => ({
   lookupSetupToken,
+  revokeOpenTokens,
   consumeSetupToken: vi.fn(),
+  lockUser,
   createSetupToken: vi.fn(),
   buildResetUrl: vi.fn(),
   buildEmailChangeUrl: vi.fn(),
@@ -81,7 +88,10 @@ async function buildApp(session: Session | null = null) {
 beforeEach(() => {
   for (const m of [
     tx.user.update,
+    tx.user.updateMany,
+    revokeOpenTokens,
     tx.passwordResetToken.update,
+    lockUser,
     tx.session.deleteMany,
     tx.apiToken.deleteMany,
     userFindUnique,
@@ -94,6 +104,7 @@ beforeEach(() => {
   tx.session.deleteMany.mockResolvedValue({ count: 1 });
   tx.apiToken.deleteMany.mockResolvedValue({ count: 2 });
   logEvent.mockResolvedValue(undefined);
+  lockUser.mockResolvedValue({ status: "active", passwordHash: "old-hash" });
 });
 
 describe("POST /auth/reset-password", () => {
@@ -117,6 +128,17 @@ describe("POST /auth/reset-password", () => {
     expect(res.statusCode).toBe(200);
     expect(tx.session.deleteMany).toHaveBeenCalledWith({ where: { userId: "u1" } });
     expect(tx.apiToken.deleteMany).toHaveBeenCalledWith({ where: { userId: "u1" } });
+    await app.close();
+  });
+
+  it("closes all open mailed links in the reset transaction", async () => {
+    const app = await buildApp();
+    await app.inject({
+      method: "POST",
+      url: "/auth/reset-password",
+      payload: { token: "reset-token", password: "a-new-long-password" },
+    });
+    expect(revokeOpenTokens).toHaveBeenCalledWith(tx, "u1");
     await app.close();
   });
 
@@ -191,6 +213,58 @@ describe("POST /account/password", () => {
     await app.close();
   });
 
+  it("closes all open mailed links, including a pending email change", async () => {
+    const app = await buildApp({
+      user: { id: "u1", tenantId: "t1", role: "owner" },
+      session: { id: "sess1", tokenHash: "cookie-hash" },
+      isImpersonated: false,
+    });
+    await app.inject({
+      method: "POST",
+      url: "/account/password",
+      payload: { currentPassword: "old", newPassword: "a-new-long-password" },
+    });
+    expect(revokeOpenTokens).toHaveBeenCalledWith(tx, "u1");
+    await app.close();
+  });
+
+  it("locks the user row before it closes the links", async () => {
+    const app = await buildApp({
+      user: { id: "u1", tenantId: "t1", role: "owner" },
+      session: { id: "sess1", tokenHash: "cookie-hash" },
+      isImpersonated: false,
+    });
+    await app.inject({
+      method: "POST",
+      url: "/account/password",
+      payload: { currentPassword: "old", newPassword: "a-new-long-password" },
+    });
+    expect(lockUser).toHaveBeenCalledWith(tx, "u1");
+    expect(lockUser.mock.invocationCallOrder[0]).toBeLessThan(
+      revokeOpenTokens.mock.invocationCallOrder[0]
+    );
+    await app.close();
+  });
+
+  it("refuses when the password was changed or reset since it was verified", async () => {
+    lockUser.mockResolvedValue({ status: "active", passwordHash: "reset-hash" });
+    const app = await buildApp({
+      user: { id: "u1", tenantId: "t1", role: "owner" },
+      session: { id: "sess1", tokenHash: "cookie-hash" },
+      isImpersonated: false,
+    });
+    const res = await app.inject({
+      method: "POST",
+      url: "/account/password",
+      payload: { currentPassword: "old", newPassword: "a-new-long-password" },
+    });
+    expect(res.statusCode).toBe(401);
+    expect(res.json().error).toBe("wrong_current_password");
+    expect(tx.user.update).not.toHaveBeenCalled();
+    expect(revokeOpenTokens).not.toHaveBeenCalled();
+    await app.close();
+  });
+
   it("keeps the API token the change was made with, like the current session", async () => {
     // Bearer requests carry a pseudo session whose id is the token id.
     const app = await buildApp({
@@ -223,6 +297,64 @@ describe("POST /account/password", () => {
     });
     expect(res.statusCode).toBe(401);
     expect(tx.apiToken.deleteMany).not.toHaveBeenCalled();
+    expect(revokeOpenTokens).not.toHaveBeenCalled();
     await app.close();
+  });
+});
+
+describe("GET /auth/confirm-email", () => {
+  const user = {
+    id: "u1",
+    tenantId: "t1",
+    email: "Old@example.com",
+    status: "active",
+    tenant: { name: "Studio", status: "active" },
+  };
+  beforeEach(() => {
+    lookupSetupToken.mockResolvedValue({
+      tokenId: "ec1",
+      userId: "u1",
+      payload: { newEmail: "new@example.com", oldEmail: "old@example.com" },
+    });
+    userFindUnique.mockImplementation(async ({ where }) => (where.id ? user : null));
+    tx.user.updateMany.mockResolvedValue({ count: 1 });
+  });
+
+  async function confirm() {
+    const app = await buildApp();
+    const res = await app.inject({ method: "GET", url: "/auth/confirm-email?token=x" });
+    await app.close();
+    return res;
+  }
+
+  it("changes the address only while it is still the one at request time", async () => {
+    const res = await confirm();
+    expect(res.statusCode).toBe(200);
+    // The condition is part of the write, not only of the check before it.
+    expect(tx.user.updateMany).toHaveBeenCalledWith({
+      where: { id: "u1", status: "active", email: "old@example.com" },
+      data: { email: "new@example.com" },
+    });
+    expect(revokeOpenTokens).toHaveBeenCalledWith(tx, "u1");
+  });
+
+  it("refuses when the address changed since the request", async () => {
+    tx.user.updateMany.mockResolvedValue({ count: 0 });
+    const res = await confirm();
+    expect(res.statusCode).toBe(404);
+    expect(logEvent).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: "account.email_changed" })
+    );
+  });
+
+  it("refuses a token that does not record the old address", async () => {
+    lookupSetupToken.mockResolvedValue({
+      tokenId: "ec1",
+      userId: "u1",
+      payload: { newEmail: "new@example.com" },
+    });
+    const res = await confirm();
+    expect(res.statusCode).toBe(404);
+    expect(tx.user.updateMany).not.toHaveBeenCalled();
   });
 });

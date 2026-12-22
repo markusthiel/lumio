@@ -41,8 +41,9 @@ import { z } from "zod";
 import { prisma } from "../db.js";
 import { hashPassword, verifyPassword } from "../services/auth.js";
 import {
-  createSetupToken,
-  lookupSetupToken,
+  createSetupTokenIf,
+  lockUser,
+  revokeOpenTokens,
   buildEmailChangeUrl,
 } from "../services/setupToken.js";
 import {
@@ -208,6 +209,13 @@ export async function registerAccountRoutes(app: FastifyInstance) {
 
       const newHash = await hashPassword(body.newPassword);
       const revokedTokens = await prisma.$transaction(async (tx) => {
+        // The password may have been reset or changed since it was verified
+        // above; then the one the user entered is no longer the current one.
+        const current = await lockUser(tx, u.id);
+        if (current?.passwordHash !== u.passwordHash) return null;
+        // A pending email change or a reset link must not outlive the
+        // password change.
+        await revokeOpenTokens(tx, u.id);
         await tx.user.update({
           where: { id: u.id },
           data: { passwordHash: newHash },
@@ -225,6 +233,12 @@ export async function registerAccountRoutes(app: FastifyInstance) {
         });
         return count;
       });
+      if (revokedTokens === null) {
+        return reply.status(401).send({
+          error: "wrong_current_password",
+          message: "Aktuelles Passwort ist nicht korrekt.",
+        });
+      }
 
       await logEvent({
         tenantId: s.user.tenantId,
@@ -310,12 +324,24 @@ export async function registerAccountRoutes(app: FastifyInstance) {
         });
       }
 
-      const { token } = await createSetupToken({
-        userId: u.id,
-        kind: "email_change",
-        payload: { newEmail: body.newEmail, oldEmail: u.email },
-      });
-      const confirmUrl = buildEmailChangeUrl(token);
+      // Only while the password verified above is still the current one: a
+      // password change at the same moment closes the open links and must not
+      // miss this one.
+      const link = await createSetupTokenIf(
+        {
+          userId: u.id,
+          kind: "email_change",
+          payload: { newEmail: body.newEmail, oldEmail: u.email },
+        },
+        (now) => now.status === "active" && now.passwordHash === u.passwordHash
+      );
+      if (!link) {
+        return reply.status(401).send({
+          error: "wrong_current_password",
+          message: "Aktuelles Passwort ist nicht korrekt.",
+        });
+      }
+      const confirmUrl = buildEmailChangeUrl(link.token);
       const publicTenantName = tenantDisplayName(u.tenant);
 
       // Bestaetigungsmail an die NEUE Adresse. Mail-Fehler hier ist

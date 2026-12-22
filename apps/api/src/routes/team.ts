@@ -40,7 +40,12 @@ import crypto from "node:crypto";
 
 import { prisma } from "../db.js";
 import { hashPassword } from "../services/auth.js";
-import { createSetupToken, buildSetupUrl } from "../services/setupToken.js";
+import {
+  createSetupToken,
+  buildSetupUrl,
+  lockUser,
+  revokeOpenTokens,
+} from "../services/setupToken.js";
 import {
   canSendExternalMail,
   CHECKOUT_REQUIRED_ERROR,
@@ -374,12 +379,17 @@ export async function registerTeamRoutes(app: FastifyInstance) {
         });
       }
 
-      // Disabling ends every session and deletes every API token of the
-      // user, in the same transaction as the status change. validateSession
-      // checks the status anyway, but a token kept here would work again as
-      // soon as the user is re-enabled.
+      // Disabling ends every session, deletes every API token and closes
+      // every open mailed link of the user, in the same transaction as the
+      // status change. validateSession checks the status anyway, but a token
+      // kept here would work again as soon as the user is re-enabled.
       const disabling = body.status !== undefined && body.status !== "active";
       const { updated, revokedTokens } = await prisma.$transaction(async (tx) => {
+        if (disabling) {
+          // User row before tokens, see lockUser().
+          await lockUser(tx, target.id);
+          await revokeOpenTokens(tx, target.id);
+        }
         const updated = await tx.user.update({
           where: { id: target.id },
           data: {
