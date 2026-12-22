@@ -1227,8 +1227,14 @@ function GalleryCard({
         ? []
         : await api
             .getGallery(g.id)
-            .then((r) => r.gallery.usedInCollections ?? [])
-            .catch(() => []);
+            .then((r) => {
+              const titles = (r.gallery.usedInCollections ?? []).map((c) => c.title);
+              const hidden = r.gallery.usedInCollectionsHidden ?? 0;
+              return hidden > 0
+                ? [...titles, t("collection.usedInHidden", { n: hidden })]
+                : titles;
+            })
+            .catch((): string[] => []);
     const typed = await ask({
       title: t("studio.deleteConfirmTitle"),
       message:
@@ -1242,7 +1248,7 @@ function GalleryCard({
         (usedIn.length > 0
           ? "\n\n" +
             t("collection.galleryDeleteNote", {
-              titles: usedIn.map((c) => c.title).join(", "),
+              titles: usedIn.join(", "),
             })
           : ""),
       placeholder: g.title,

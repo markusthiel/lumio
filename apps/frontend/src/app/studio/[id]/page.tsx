@@ -1141,6 +1141,8 @@ export default function GalleryDetailPage() {
   // Sammelgalerie (#104): verweist auf Dateien anderer Galerien.
   const isCollection = gallery.kind === "collection";
   const usedInCollections = gallery.usedInCollections ?? [];
+  const usedInHidden = gallery.usedInCollectionsHidden ?? 0;
+  const usedInTotal = usedInCollections.length + usedInHidden;
 
   // Derived: Pending-Files (Upload-Link-Uploads, noch nicht freigegeben).
   // Wir zählen pro-Render aus gallery.files — günstig genug bei den
@@ -1300,22 +1302,23 @@ export default function GalleryDetailPage() {
             </span>
           </>
         )}
-        {usedInCollections.length > 0 && (
+        {usedInTotal > 0 && (
           <>
             <span className="text-ink-tertiary/40">·</span>
             <span className="inline-flex flex-wrap items-center gap-1">
               <CollectionGlyph />
-              {t(usedInCollections.length === 1 ? "collection.usedInSg" : "collection.usedInPl", {
-                n: usedInCollections.length,
+              {t(usedInTotal === 1 ? "collection.usedInSg" : "collection.usedInPl", {
+                n: usedInTotal,
               })}
               {usedInCollections.map((c, i) => (
                 <span key={c.id}>
                   <Link href={`/studio/${c.id}`} className="text-ink-secondary hover:text-accent underline-offset-2 hover:underline">
                     {c.title}
                   </Link>
-                  {i < usedInCollections.length - 1 ? "," : ""}
+                  {i < usedInCollections.length - 1 || usedInHidden > 0 ? "," : ""}
                 </span>
               ))}
+              {usedInHidden > 0 && <span>{t("collection.usedInHidden", { n: usedInHidden })}</span>}
             </span>
           </>
         )}

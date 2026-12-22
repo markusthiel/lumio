@@ -3815,6 +3815,7 @@ export const fi = {
     badgeTitle: "Viittaa muiden gallerioiden tiedostoihin – ei kopioita",
     usedInSg: "{n} koostegalleriassa:",
     usedInPl: "{n} koostegalleriassa:",
+    usedInHidden: "{n} ilman käyttöoikeuttasi",
     infoTitle: "Koostegalleria",
     infoText: "Tämä galleria viittaa muiden gallerioiden tiedostoihin. Lisää niitä näkymässä ”Kaikki tiedostot”; poistaminen poistaa vain viittauksen.",
     infoAction: "Kaikki tiedostot",

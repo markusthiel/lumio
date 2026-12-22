@@ -3813,6 +3813,7 @@ export const en = {
     badgeTitle: "References files from other galleries – no copies",
     usedInSg: "In {n} collection gallery:",
     usedInPl: "In {n} collection galleries:",
+    usedInHidden: "{n} without access for you",
     infoTitle: "Collection gallery",
     infoText: "This gallery references files from other galleries. Add them in “All files”; removing only drops the reference.",
     infoAction: "All files",

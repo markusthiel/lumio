@@ -39,7 +39,7 @@ A **collection gallery** is a gallery that references files from other galleries
 - It works like any gallery: link, password, expiry, share links and their rights, branding, downloads, watermark, customer portal, pages, folders.
 - Customer selections and comments belong to the collection gallery and stay separate from the source gallery.
 - You cannot upload into a collection gallery, and it has no chapters. **Remove from collection gallery** only drops the reference.
-- Deleting a file or gallery at the source removes it from every collection gallery; the studio warns first. The source shows a hint where its files are used. Archiving or expiring the source does not affect the collection gallery.
+- Deleting a file or gallery at the source removes it from every collection gallery; the studio warns first. The source shows a hint where its files are used; collection galleries you have no access to are only counted, not named. Archiving or expiring the source does not affect the collection gallery.
 
 API: `POST /galleries {"kind":"collection", …}`, `POST /galleries/:id/links {fileIds}`, `POST /galleries/:id/links/remove {fileIds}`; `POST /files/reorder` and `PUT /files/sort` also order collection galleries.
 

@@ -3825,6 +3825,7 @@ export const it: LocaleDict = {
     badgeTitle: "Rimanda a file di altre gallerie – senza copie",
     usedInSg: "In {n} galleria raccolta:",
     usedInPl: "In {n} gallerie raccolta:",
+    usedInHidden: "{n} senza accesso per te",
     infoTitle: "Galleria raccolta",
     infoText: "Questa galleria rimanda a file di altre gallerie. Aggiungili in “Tutti i file”; rimuovere elimina solo il rimando.",
     infoAction: "Tutti i file",

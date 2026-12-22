@@ -39,7 +39,7 @@ Eine **Sammelgalerie** ist eine Galerie, die auf Dateien anderer Galerien verwei
 - Sie funktioniert wie jede Galerie: Link, Passwort, Ablauf, Freigabe-Links mit ihren Rechten, Branding, Downloads, Wasserzeichen, Kundenportal, Seiten, Ordner.
 - Auswahl und Kommentare der Kunden gehören zur Sammelgalerie und bleiben von der Quellgalerie getrennt.
 - In eine Sammelgalerie lässt sich nicht hochladen, Kapitel gibt es dort nicht. **Aus Sammelgalerie entfernen** löst nur den Verweis.
-- Wird eine Datei oder Galerie an der Quelle gelöscht, verschwindet sie aus allen Sammelgalerien; das Studio warnt vorher. Die Quelle zeigt an, wo ihre Dateien verwendet werden. Archivieren oder Ablaufen der Quelle wirkt sich nicht auf die Sammelgalerie aus.
+- Wird eine Datei oder Galerie an der Quelle gelöscht, verschwindet sie aus allen Sammelgalerien; das Studio warnt vorher. Die Quelle zeigt an, wo ihre Dateien verwendet werden; Sammelgalerien ohne eigenen Zugriff werden nur gezählt, nicht benannt. Archivieren oder Ablaufen der Quelle wirkt sich nicht auf die Sammelgalerie aus.
 
 API: `POST /galleries {"kind":"collection", …}`, `POST /galleries/:id/links {fileIds}`, `POST /galleries/:id/links/remove {fileIds}`; `POST /files/reorder` und `PUT /files/sort` sortieren auch Sammelgalerien.
 

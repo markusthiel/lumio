@@ -3827,6 +3827,7 @@ export const de: LocaleDict = {
     badgeTitle: "Verweist auf Dateien anderer Galerien – ohne Kopien",
     usedInSg: "In {n} Sammelgalerie:",
     usedInPl: "In {n} Sammelgalerien:",
+    usedInHidden: "{n} ohne Zugriff für dich",
     infoTitle: "Sammelgalerie",
     infoText: "Diese Galerie verweist auf Dateien aus anderen Galerien. Hinzufügen kannst du sie in „Alle Dateien“; Entfernen löst nur den Verweis.",
     infoAction: "Alle Dateien",

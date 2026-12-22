@@ -39,7 +39,7 @@ Una **galleria raccolta** è una galleria che rimanda a file di altre gallerie i
 - Funziona come ogni galleria: link, password, scadenza, link di condivisione con i loro permessi, branding, download, filigrana, portale clienti, pagine, cartelle.
 - Selezioni e commenti dei clienti appartengono alla galleria raccolta e restano separati dalla galleria di origine.
 - In una galleria raccolta non si possono caricare file e non ci sono capitoli. **Rimuovi dalla galleria raccolta** elimina solo il rimando.
-- Se un file o una galleria viene eliminato all’origine, sparisce da tutte le gallerie raccolta; lo studio avvisa prima. L’origine mostra dove vengono usati i suoi file. Archiviare o far scadere l’origine non tocca la galleria raccolta.
+- Se un file o una galleria viene eliminato all’origine, sparisce da tutte le gallerie raccolta; lo studio avvisa prima. L’origine mostra dove vengono usati i suoi file; le gallerie raccolta a cui non hai accesso vengono solo contate, senza titolo. Archiviare o far scadere l’origine non tocca la galleria raccolta.
 
 API: `POST /galleries {"kind":"collection", …}`, `POST /galleries/:id/links {fileIds}`, `POST /galleries/:id/links/remove {fileIds}`; anche `POST /files/reorder` e `PUT /files/sort` ordinano le gallerie raccolta.
 

@@ -3813,6 +3813,7 @@ export const fr = {
     badgeTitle: "Renvoie à des fichiers d’autres galeries – sans copies",
     usedInSg: "Dans {n} galerie de collection :",
     usedInPl: "Dans {n} galeries de collection :",
+    usedInHidden: "{n} sans accès pour vous",
     infoTitle: "Galerie de collection",
     infoText: "Cette galerie renvoie à des fichiers d’autres galeries. Ajoutez-les dans « Tous les fichiers » ; retirer supprime seulement le renvoi.",
     infoAction: "Tous les fichiers",
