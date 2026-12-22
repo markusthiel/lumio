@@ -277,7 +277,7 @@ Privates Netz nicht durchgängig. `ip addr | grep 10.0.0` auf beiden Servern; gg
 Prüfen ob `mingle: sync` geklappt hat. Wenn `mingle: all alone`, sieht der Node die Queue nicht — meist falsche/fehlende Redis-Verbindung. Auch prüfen: läuft auf dem Haupt-Server überhaupt Last? Bei leerer Queue ist Stille normal.
 
 **`SecurityWarning: running with superuser privileges`**
-Nur ein Hinweis, kein Fehler. Worker laufen als root im Container (wie auf dem Haupt-Server). Unkritisch.
+Auf dem Node läuft noch ein altes Worker-Image. Seit v0.110.0 laufen Worker als unprivilegierter Benutzer `lumio` (UID 10001), das Image für KI-Auto-Tagging seit der Version nach v0.120.0. Node aktualisieren, siehe [Updates auf dem Worker-Node](#updates-auf-dem-worker-node).
 
 **Bilder werden verarbeitet, aber Renditions fehlen**
 S3-Credentials auf dem Worker-Node stimmen nicht mit dem Haupt-Server überein, oder falscher Bucket/Endpoint. Der Worker schreibt dann ins Leere. `.env.worker` gegen die Haupt-`.env` abgleichen.

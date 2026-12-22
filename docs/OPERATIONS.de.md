@@ -566,7 +566,7 @@ RAW-Dateien werden in einem eigenen, kurzlebigen Prozess dekodiert, ohne die Umg
 - das Netzwerk des Workers, auch Redis, das im Standard-Setup **kein Passwort** hat,
 - die temporären Dateien gleichzeitig laufender Tasks.
 
-Im ML-Image haben auch der Healthcheck und mit `docker compose exec` gestartete Befehle kurzzeitig die Umgebung des Containers; im Standard-Image nur letztere.
+Im Standard-Image haben auch mit `docker compose exec` gestartete Befehle kurzzeitig die Umgebung des Containers. Im ML-Image laufen diese wie der Healthcheck als root, und der Decoder kann sie nicht lesen.
 
 ---
 

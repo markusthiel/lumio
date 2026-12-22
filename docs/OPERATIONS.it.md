@@ -508,7 +508,7 @@ I file RAW vengono decodificati in un processo separato di breve durata, senza l
 - la rete del worker, compreso Redis, che nella configurazione predefinita **non ha password**,
 - i file temporanei dei task in esecuzione nello stesso momento.
 
-Nell'immagine ML anche l'healthcheck e i comandi avviati con `docker compose exec` hanno per breve tempo l'ambiente del container; nell'immagine standard solo questi ultimi.
+Nell'immagine standard anche i comandi avviati con `docker compose exec` hanno per breve tempo l'ambiente del container. Nell'immagine ML questi girano come root, come l'healthcheck, e il decoder non può leggerli.
 
 ---
 

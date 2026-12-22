@@ -88,26 +88,41 @@ def test_worker_and_pool_processes_are_made_undumpable():
     assert len(calls) == 2
 
 
-@pytest.mark.parametrize(("name", "chmod"), [
-    ("Dockerfile", "RUN chmod 0711 /usr/bin/tini /bin/bash"),
-    ("Dockerfile.ml", "RUN chmod 0111 /usr/bin/tini /bin/bash"),
-])
-def test_worker_images_hide_the_environment_of_init_and_entrypoint(name, chmod):
+@pytest.mark.parametrize("name", ["Dockerfile", "Dockerfile.ml"])
+def test_worker_images_hide_the_environment_of_init_and_entrypoint(name):
     """tini and bash hold the container's environment and cannot call
     prctl(). A program file its user cannot read runs undumpable, but only
     when a process without CAP_DAC_OVERRIDE starts it, hence env."""
     text = (WORKER_DIR / name).read_text()
-    assert chmod in text
-    entrypoint = text[text.index("\nENTRYPOINT"):]
-    assert '"/usr/bin/env", "/usr/bin/tini", "--"]' in entrypoint
-    if name == "Dockerfile.ml":  # runs as root
-        assert "--bounding-set=-dac_override,-dac_read_search" in entrypoint
+    assert "RUN chmod 0711 /usr/bin/tini /bin/bash" in text
+    if name == "Dockerfile":
+        assert 'ENTRYPOINT ["/usr/bin/env", "/usr/bin/tini", "--"]' in text
+    else:
+        assert 'ENTRYPOINT ["/app/entrypoint-ml.sh"]' in text
+        script = (WORKER_DIR / "entrypoint-ml.sh").read_text()
+        starts = [line for line in script.splitlines() if "/usr/bin/tini" in line]
+        assert starts and all("/usr/bin/env" in line for line in starts)
 
 
-def test_worker_image_has_no_code_directory_the_worker_can_write():
+def test_both_worker_images_use_the_same_unprivileged_user():
+    def useradd(name):
+        text = (WORKER_DIR / name).read_text().replace("\\\n", " ")
+        [line] = [" ".join(x.split()) for x in text.splitlines() if "useradd" in x]
+        return line.split("&&")[0].strip()
+
+    assert useradd("Dockerfile") == useradd("Dockerfile.ml")
+    assert "--uid 10001" in useradd("Dockerfile")
+    # The ML image starts as root to hand over an existing model cache, then
+    # gives up root for good.
+    script = (WORKER_DIR / "entrypoint-ml.sh").read_text()
+    assert "setpriv --reuid=lumio --regid=lumio" in script
+
+
+@pytest.mark.parametrize("name", ["Dockerfile", "Dockerfile.ml"])
+def test_worker_images_have_no_code_directory_the_worker_can_write(name):
     """A decoder taken over by a file runs as the same user. Whatever it can
     write must not be loaded when the worker starts again."""
-    text = (WORKER_DIR / "Dockerfile").read_text()
+    text = (WORKER_DIR / name).read_text()
     assert "PYTHONNOUSERSITE=1" in text
     assert "--no-create-home" in text  # it would belong to the worker's user
     assert "install -d -m 0755 /home/lumio" in text

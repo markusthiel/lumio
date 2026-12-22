@@ -32,12 +32,14 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 ### ⚠️ Upgrade notes
 - No `.env` change, but the worker image must be rebuilt or pulled on the main server **and** on every worker node.
 - Images over 250 megapixels that worked before (very large panoramas) now fail with a clear message; the original is kept. Files already processed are not affected.
-- The entrypoint of both worker images has changed. Only relevant if you override `entrypoint` yourself, or run the ML image with `cap_drop: ALL` (it now needs `SETPCAP`, which Docker grants by default).
+- The entrypoint of both worker images has changed. Only relevant if you override `entrypoint` yourself.
+- **AI tagging (`docker-compose.ml.yml`): the worker now runs as `lumio` (UID 10001) instead of root**, like the standard worker since 0.110.0. The model cache volume is handed over at the first start, nothing to do and no new download. Manual steps only if you give the ML worker a render device (Intel/AMD video encoding: add the host's `render` group with `group_add`, see `docs/DEVELOPMENT.md`), mount a host folder as its `TMPDIR` (make it writable for UID 10001), or run it with `cap_drop: ALL` (it needs `CHOWN`, `SETUID`, `SETGID` and `SETPCAP` to start, which Docker grants by default). To go back to an older version, nothing has to be changed.
 
 ### Security
 - **Worker: RAW files were decoded inside the process that holds the database URL and the S3 keys.** They are now decoded in a separate, short-lived process without the worker's environment and with limits on memory, CPU time, file size and run time. rawpy is updated to 0.28.0 (LibRaw 0.22.2) and Pillow to 13.0.0. What a decoder can still reach is described in `docs/OPERATIONS.md`.
 - **Worker: small files could use up the server's memory.** Only PSDs had a size limit. All images are now checked before decoding: at most 250 megapixels, video frames at most 8192 × 8192 pixels.
 - **Worker: a file that kills its worker process was processed again without end.** After three such attempts the file is marked as failed. Deploys and restarts do not count.
+- **Worker with AI tagging ran as root in its container.** It now gives up root before the worker starts and cannot get it back.
 
 ## [0.121.0] - 2026-12-22
 
