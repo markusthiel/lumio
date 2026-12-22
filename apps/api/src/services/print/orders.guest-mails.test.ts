@@ -22,6 +22,8 @@ const templates = vi.hoisted(() => ({
 }));
 const canSendExternalMail = vi.hoisted(() => vi.fn());
 vi.mock("../outbound-mail-gate.js", () => ({ canSendExternalMail }));
+const mayMailNow = vi.hoisted(() => vi.fn());
+vi.mock("../mail-cooldown.js", () => ({ mayMailNow }));
 const sendMail = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 
 vi.mock("../../db.js", async () => {
@@ -115,6 +117,7 @@ beforeEach(() => {
   resetPaymentFakes();
   vi.clearAllMocks();
   canSendExternalMail.mockResolvedValue(true);
+  mayMailNow.mockResolvedValue(true);
 });
 
 describe("mails to the buyer", () => {
@@ -214,5 +217,18 @@ describe("mails to the buyer", () => {
     canSendExternalMail.mockResolvedValue(true);
     await sendOrderMails("o1", "paid");
     expect(subjects()).toEqual(["order"]);
+  });
+
+  it("over a limit: further orders reach the studio in one mail", async () => {
+    mayMailNow.mockResolvedValue(false);
+    await place("offline_invoice", { withholdBuyerMail: true });
+    await settle();
+    expect(mayMailNow).toHaveBeenCalledWith("order", "g1", "o1");
+    expect(mails()).toEqual([]);
+    mayMailNow.mockClear();
+    await place("offline_invoice");
+    await settle();
+    expect(mayMailNow).not.toHaveBeenCalled();
+    expect(studioMails()).toHaveLength(1);
   });
 });

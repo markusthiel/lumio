@@ -365,6 +365,30 @@ const printStudioPhrases = {
     it: "Apri l'ordine",
     fi: "Avoin tilaus",
   fr: "Ouvrir la commande" },
+  digestSubject: {
+    de: "{n} neue Print-Bestellungen",
+    en: "{n} new print orders",
+    it: "{n} nuovi ordini di stampa",
+    fi: "{n} uutta print-tilausta",
+    fr: "{n} nouvelles commandes d'impression" },
+  digestIntro: {
+    de: "In kurzer Zeit sind viele Bestellungen eingegangen, deshalb stehen sie hier zusammen:",
+    en: "Many orders came in within a short time, so here they are together:",
+    it: "In poco tempo sono arrivati molti ordini, quindi li trovi qui insieme:",
+    fi: "Lyhyessä ajassa tuli monta tilausta, joten ne ovat tässä yhdessä:",
+    fr: "De nombreuses commandes sont arrivées en peu de temps, les voici donc réunies :" },
+  digestMore: {
+    de: "… und {n} weitere im Studio.",
+    en: "… and {n} more in the studio.",
+    it: "… e altri {n} nello studio.",
+    fi: "… ja {n} muuta studiossa.",
+    fr: "… et {n} de plus dans le studio." },
+  openOrders: {
+    de: "Bestellungen öffnen",
+    en: "Open orders",
+    it: "Apri gli ordini",
+    fi: "Avaa tilaukset",
+    fr: "Ouvrir les commandes" },
 } satisfies Record<string, Phrase>;
 
 export function tmplPrintOrderConfirmGuest(opts: {
@@ -539,6 +563,49 @@ ${orderUrl}`;
   });
 
   return { subject, text, html };
+}
+
+/** Several new orders in one mail, when too many came in for one mail each. */
+export function tmplPrintOrderDigestStudio(opts: {
+  orders: Array<
+    Pick<OrderLike, "orderNumber" | "guestName" | "totalCents" | "currency">
+  >;
+  /** All of them; `orders` may be fewer. */
+  total: number;
+  baseUrl: string;
+  branding?: MailBranding;
+  locale?: MailLocale;
+}): { subject: string; text: string; html: string } {
+  const l = opts.locale ?? instanceMailLocale();
+  const S = printStudioPhrases;
+  const url = `${opts.baseUrl.replace(/\/+$/, "")}/studio/print-shop/orders`;
+  const subject = phrase(S.digestSubject, l, { n: opts.total });
+  const intro = phrase(S.digestIntro, l);
+  const lines = opts.orders.map(
+    (o) =>
+      `${o.orderNumber} — ${o.guestName} — ${formatPrice(o.totalCents, o.currency, l)}`
+  );
+  const hidden = opts.total - opts.orders.length;
+  const more = hidden > 0 ? phrase(S.digestMore, l, { n: hidden }) : null;
+  return {
+    subject,
+    text:
+      `${intro}\n\n${lines.join("\n")}\n\n` +
+      (more ? `${more}\n\n` : "") +
+      `${phrase(S.openOrders, l)}: ${url}`,
+    html: renderMailLayout({
+      locale: l,
+      branding: opts.branding,
+      bodyHtml: `
+  <p>${escapeHtml(intro)}</p>
+  <p>${lines.map(escapeHtml).join("<br>")}</p>
+  ${more ? `<p>${escapeHtml(more)}</p>` : ""}
+  <p style="margin-top:24px;">
+    ${mailButton(url, phrase(S.openOrders, l), opts.branding?.accentColor)}
+  </p>
+`,
+    }),
+  };
 }
 
 // =============================================================================

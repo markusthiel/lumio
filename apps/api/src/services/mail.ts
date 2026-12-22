@@ -313,7 +313,41 @@ const newCommentPhrases = {
     it: "Video: {file}, a {time}",
     fi: "Video: {file}, kohdassa {time}",
     fr: "Vidéo : {file}, à {time}" },
+  digestSubject: {
+    de: '{n} neue Kommentare in "{title}"',
+    en: '{n} new comments in "{title}"',
+    it: '{n} nuovi commenti in "{title}"',
+    fi: "{n} uutta kommenttia galleriassa ”{title}”",
+    fr: "{n} nouveaux commentaires dans \"{title}\"" },
+  digestIntro: {
+    de: "{author} hat {n} Kommentare hinterlassen:",
+    en: "{author} left {n} comments:",
+    it: "{author} ha lasciato {n} commenti:",
+    fi: "{author} jätti {n} kommenttia:",
+    fr: "{author} a laissé {n} commentaires :" },
+  digestMore: {
+    de: "… und {n} weitere in der Galerie.",
+    en: "… and {n} more in the gallery.",
+    it: "… e altri {n} nella galleria.",
+    fi: "… ja {n} muuta galleriassa.",
+    fr: "… et {n} de plus dans la galerie." },
 } satisfies Record<string, Phrase>;
+
+type CommentMark = { kind: "image" } | { kind: "video"; t: number } | null;
+
+/** Which file a comment is on; for a video also the time. */
+function commentPlace(
+  fileName: string,
+  mark: CommentMark | undefined,
+  l: MailLocale
+): string {
+  return mark?.kind === "video"
+    ? phrase(newCommentPhrases.videoLine, l, {
+        file: fileName,
+        time: fmtMarkTime(mark.t),
+      })
+    : phrase(newCommentPhrases.fileLine, l, { file: fileName });
+}
 
 function fmtMarkTime(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
@@ -329,7 +363,7 @@ export function tmplNewComment(opts: {
   fileName?: string | null;
   /** Gesetzt, wenn der Kommentar eine Markierung trägt. `t` = Sekunde
    *  bei Video-Markierungen. */
-  mark?: { kind: "image" } | { kind: "video"; t: number } | null;
+  mark?: CommentMark;
   /** Content-ID eines inline angehängten Vorschaubilds der Markierung. */
   snapshotCid?: string | null;
   branding?: MailBranding;
@@ -345,14 +379,7 @@ export function tmplNewComment(opts: {
     ? phrase(newCommentPhrases.introMarkWithText, l, vars)
     : phrase(newCommentPhrases.introMark, l, vars);
   // Wo? — Dateiname, bei Video zusätzlich der Zeitpunkt.
-  const where = opts.fileName
-    ? opts.mark?.kind === "video"
-      ? phrase(newCommentPhrases.videoLine, l, {
-          file: opts.fileName,
-          time: fmtMarkTime(opts.mark.t),
-        })
-      : phrase(newCommentPhrases.fileLine, l, { file: opts.fileName })
-    : null;
+  const where = opts.fileName ? commentPlace(opts.fileName, opts.mark, l) : null;
   return {
     subject: phrase(newCommentPhrases.subject, l, vars),
     text:
@@ -373,6 +400,61 @@ export function tmplNewComment(opts: {
         (opts.snapshotCid
           ? mailImage(`cid:${opts.snapshotCid}`, where ?? intro)
           : "") +
+        mailButton(
+          opts.galleryUrl,
+          phrase(common.openGallery, l),
+          opts.branding?.accentColor
+        ),
+    }),
+  };
+}
+
+/** Several comments of one visitor in one mail, see mail-cooldown.ts. */
+export function tmplCommentDigest(opts: {
+  galleryTitle: string;
+  galleryUrl: string;
+  authorLabel: string;
+  /** All of them; `comments` may be fewer. */
+  total: number;
+  comments: { body: string; fileName: string; mark: CommentMark }[];
+  branding?: MailBranding;
+  locale?: MailLocale;
+}): { subject: string; text: string; html: string } {
+  const l = opts.locale ?? instanceMailLocale();
+  const P = newCommentPhrases;
+  const vars = { title: opts.galleryTitle, author: opts.authorLabel, n: opts.total };
+  const subject = phrase(P.digestSubject, l, vars);
+  const intro = phrase(P.digestIntro, l, vars);
+  const entries = opts.comments.map((c) => ({
+    place: commentPlace(c.fileName, c.mark, l),
+    // A drawing without a text.
+    body: c.body.trim() ? c.body : phrase(P.introMark, l, vars),
+  }));
+  const hidden = opts.total - opts.comments.length;
+  const more = hidden > 0 ? phrase(P.digestMore, l, { n: hidden }) : null;
+  return {
+    subject,
+    text:
+      `${intro}\n\n` +
+      entries.map((e) => `${e.place}\n"${e.body}"\n\n`).join("") +
+      (more ? `${more}\n\n` : "") +
+      `${phrase(common.viewGallery, l)}: ${opts.galleryUrl}\n\n` +
+      `${phrase(common.signature, l)}`,
+    html: renderMailLayout({
+      locale: l,
+      branding: opts.branding,
+      preheader: intro,
+      bodyHtml:
+        mailHeading(subject) +
+        mailParagraph(intro) +
+        entries
+          .map(
+            (e) =>
+              mailParagraph(e.place) +
+              mailQuoteBlock(e.body, opts.branding?.accentColor)
+          )
+          .join("") +
+        (more ? mailParagraph(more) : "") +
         mailButton(
           opts.galleryUrl,
           phrase(common.openGallery, l),

@@ -84,6 +84,11 @@ import {
   startPrintOrderMailSweeper,
   stopPrintOrderMailSweeper,
 } from "./services/print-mail-sweeper.js";
+import {
+  startStudioMailSweeper,
+  stopStudioMailSweeper,
+  studioMailSweepDone,
+} from "./services/studio-mail-sweeper.js";
 import { refreshInstanceSettings } from "./services/instance-settings.js";
 import { closeQueue } from "./services/queue.js";
 
@@ -357,6 +362,7 @@ async function start() {
     // In the background: only writes a warning to the log.
     void warnIfPublishedAcmeDnsPassword();
     startUploadFinalizer();
+    startStudioMailSweeper();
   } catch (err) {
     app.log.error(err);
     process.exit(1);
@@ -374,8 +380,9 @@ for (const sig of ["SIGTERM", "SIGINT"] as const) {
         stopPeriodicSweeper();
         stopPrintOrderMailSweeper();
         stopUploadFinalizer();
+        stopStudioMailSweeper();
       },
-      closeConnections: [closeQueue, () => prisma.$disconnect()],
+      closeConnections: [studioMailSweepDone, closeQueue, () => prisma.$disconnect()],
       timeoutMs: SHUTDOWN_TIMEOUT_MS,
       log: logger,
       exit: (code) => process.exit(code),

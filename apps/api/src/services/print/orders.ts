@@ -13,6 +13,7 @@ import { prisma } from "../../db.js";
 import { logger } from "../../logger.js";
 import { sendMail, type MailMessage } from "../mail.js";
 import { canSendExternalMail } from "../outbound-mail-gate.js";
+import { mayMailNow } from "../mail-cooldown.js";
 import { resolveUnitPriceForQuantity, type PriceTierInput } from "./pricing-tiers.js";
 import {
   CheckoutValidationError,
@@ -589,8 +590,17 @@ export async function createOrder(input: CheckoutInput): Promise<{
   // invoice — see studioNewOrderMailTrigger). The order is still
   // 'pending_payment' here; the payment mail follows once it is paid.
   if (input.paymentMode !== "stripe_connect") {
-    void sendOrderMails(orderId, mailBuyerNow ? "created" : "created_studio").catch(
-      (err) => logger.warn({ err, orderId }, "print.order.mail_failed")
+    void (async () => {
+      // Over a mail limit the studio gets one mail for several orders.
+      if (
+        input.withholdBuyerMail &&
+        !(await mayMailNow("order", input.galleryId, orderId))
+      ) {
+        return;
+      }
+      await sendOrderMails(orderId, mailBuyerNow ? "created" : "created_studio");
+    })().catch((err) =>
+      logger.warn({ err, orderId }, "print.order.mail_failed")
     );
   }
 
