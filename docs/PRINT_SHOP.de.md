@@ -124,10 +124,19 @@ ein zweiter Endpoint mit derselben URL und eigenem Secret.
 - Wird eine unbezahlte Online-Bestellung storniert oder von Hand als bezahlt
   markiert, storniert Lumio zuerst die offene Zahlung. Hat der Kunde
   inzwischen bezahlt, lehnt Lumio ab.
+  Meldet Stripe, dass diese Installation die Zahlung nicht mehr erreichen kann
+  (nach einem Wechsel zwischen Test- und Live-Schlüsseln oder wenn das Konto
+  des Studios geschlossen oder getrennt wurde), oder ist kein Stripe-Schlüssel
+  gesetzt, lässt sich die Bestellung trotzdem schließen. Der Verlauf nennt den
+  Grund; eine solche Zahlung muss im Stripe Dashboard geprüft werden.
 - Eine Bestellung mit Online-Zahlung wird erstattet, nicht storniert. Sie gilt
   erst als erstattet, wenn Stripe die Erstattung bestätigt hat. Auf anderem
   Weg zurückgegebenes Geld wird in der Bestellung ausdrücklich als Erstattung
   außerhalb von Lumio erfasst.
+- Stripe kann eine Erstattung noch Tage nach der Bestätigung scheitern lassen,
+  zum Beispiel wenn die Bank des Kunden sie ablehnt. Lumio bekommt das nicht
+  mit, die Bestellung bleibt "erstattet". Stripe informiert den Kontoinhaber;
+  das Geld muss dann auf anderem Weg zurückgezahlt werden.
 - Kommt doch noch eine Zahlung für eine Bestellung an, die nicht mehr darauf
   wartet, bekommt das Studio eine Mail und kann sie in der Bestellung
   erstatten.

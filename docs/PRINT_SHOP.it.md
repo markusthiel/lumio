@@ -93,9 +93,18 @@ endpoint con lo stesso URL e un proprio secret.
 - Se annulli un ordine online non pagato o lo segni a mano come pagato, Lumio
   annulla prima il pagamento aperto. Se nel frattempo il cliente ha pagato,
   Lumio rifiuta.
+  Se Stripe comunica che questa installazione non può più raggiungere il
+  pagamento (dopo un cambio tra chiavi test e live, o quando l'account dello
+  studio è stato chiuso o scollegato), oppure se non è impostata alcuna chiave
+  Stripe, l'ordine si può comunque chiudere. La cronologia indica il motivo;
+  un pagamento del genere va controllato nella Stripe Dashboard.
 - Un ordine con pagamento online viene rimborsato, non annullato. Risulta
   rimborsato solo quando Stripe ha confermato. Il denaro restituito in altro
   modo si registra con "Registra rimborso fatto fuori da Lumio".
+- Stripe può far fallire un rimborso anche giorni dopo averlo confermato, per
+  esempio se la banca del cliente lo rifiuta. Lumio non lo rileva e l'ordine
+  resta "rimborsato". Stripe informa il titolare dell'account; restituisci il
+  denaro in altro modo.
 - Se arriva comunque un pagamento per un ordine che non lo attende più, lo
   studio riceve un'email e può rimborsarlo nell'ordine.
 

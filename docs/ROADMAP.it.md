@@ -224,7 +224,7 @@ Implementata in `routes/billing.ts` + `services/stripe-service.ts`/`stripe-clien
 - [x] `POST /billing/portal` — customer portal (carta/piano/cancellazione)
 - [x] `POST /billing/webhook` — verificato tramite firma; elabora
       `checkout.session.completed`, `customer.subscription.updated/deleted`,
-      `invoice.payment_succeeded/failed`
+      `invoice.paid`, `invoice.payment_failed`
 - [x] `/billing/plans`, `/billing/usage`, route di riattivazione
 - [x] Add-on di archiviazione + metodi di pagamento (via Stripe)
 - [ ] Operativamente per ogni deployment: bootstrap di prodotti/prezzi Stripe

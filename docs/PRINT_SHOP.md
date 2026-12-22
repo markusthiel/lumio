@@ -91,9 +91,18 @@ endpoint with the same URL and its own secret.
   payments whose webhook never arrived.
 - Cancelling or manually marking an unpaid online order as paid first cancels
   the open payment. If the customer has paid in the meantime, Lumio refuses.
+  If Stripe says that this installation can no longer reach the payment (after
+  a switch between test and live keys, or when the studio's account was closed
+  or disconnected), or no Stripe key is set, the order can still be closed. The
+  order history shows the reason; such a payment has to be checked in the
+  Stripe Dashboard.
 - An order with an online payment is refunded, not cancelled. It only becomes
   "refunded" when Stripe has confirmed the refund. Money given back another
   way is recorded with "Record refund made outside Lumio".
+- Stripe can let a refund fail days after confirming it, for example when the
+  customer's bank rejects it. Lumio does not pick that up and the order stays
+  "refunded". Stripe informs the owner of the account; pay the money back
+  another way.
 - If a payment still arrives for an order that is no longer waiting for one,
   the studio gets a mail and can refund it in the order.
 

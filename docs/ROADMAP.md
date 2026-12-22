@@ -224,7 +224,7 @@ Built in `routes/billing.ts` + `services/stripe-service.ts`/`stripe-client.ts`:
 - [x] `POST /billing/portal` — customer portal (card/plan/cancellation)
 - [x] `POST /billing/webhook` — signature-verified; processes
       `checkout.session.completed`, `customer.subscription.updated/deleted`,
-      `invoice.payment_succeeded/failed`
+      `invoice.paid`, `invoice.payment_failed`
 - [x] `/billing/plans`, `/billing/usage`, reactivate route
 - [x] Storage add-on + payment methods (via Stripe)
 - [ ] Operationally per deployment: bootstrap Stripe products/prices
