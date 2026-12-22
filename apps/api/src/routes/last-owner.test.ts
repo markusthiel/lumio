@@ -58,6 +58,8 @@ vi.mock("../db.js", () => {
       gallery: { count: async () => 0 },
       session: { deleteMany: async () => ({ count: 0 }) },
       apiToken: { deleteMany: async () => ({ count: 0 }) },
+      // Disabling also closes open mailed links (#188).
+      passwordResetToken: { updateMany: async () => ({ count: 0 }) },
     };
   };
   return {
@@ -68,6 +70,11 @@ vi.mock("../db.js", () => {
         const tx = {
           ...client((s) => db.log.push(s)),
           $queryRaw: async (sql: TemplateStringsArray) => {
+            // Disabling locks the user row after the tenant (lockUser, #188).
+            if (/FROM users WHERE id = .*FOR NO KEY UPDATE/s.test(sql.join("?"))) {
+              db.log.push("lock user");
+              return [];
+            }
             if (!/FROM "tenants".*FOR NO KEY UPDATE/s.test(sql.join("?"))) throw new Error("unexpected SQL");
             db.log.push("lock");
             const before = db.lock;

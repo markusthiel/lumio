@@ -29,11 +29,28 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### ⚠️ Heads-up: 1.0.0 is next
+The next release will be **1.0.0** and needs attention from some self-hosted installations. Please check before updating:
+- **Placeholder S3 keys** (announced in 0.120.0): the API will refuse to start with the S3 keys from `.env.example`. Check: `grep -E '^S3_(ACCESS|SECRET)_KEY=' .env` — change any value containing `CHANGEME`.
+- **A proxy in front of Lumio** (Synology DSM, nginx, Traefik, Nginx Proxy Manager, …): Lumio will only trust the visitor address from proxies it can verify. Without the documented change, all visitors behind such a proxy would share one address for rate limits.
+- **External S3 with an access key limited to a prefix**: the key will also need access to `incoming/*`.
+- **Webhooks** will only be delivered to public https addresses (not to Tailscale or other private networks).
+The release notes of 1.0.0 will have the exact steps.
+
 ### Security
-- **Next.js updated to 16.5.3 and its image optimizer switched off.** Lumio does not use `next/image`, but the public `/_next/image` address was active and allowed any HTTPS host as a source, so anyone could make the frontend fetch and decode images. Several published Next.js advisories match this version and setup, among them memory and disk exhaustion and server-side requests. The address now answers 404. Pages are unchanged. (#177)
+- **Visitor access was not checked the same way everywhere.** One set of rules now applies to every visitor route and live connection: hidden files, locked galleries, archived studios and expired access are respected in lists, downloads, previews, the customer portal and live updates. A hidden photo no longer shows as header image or cover. Gallery videos are no longer cached by proxies. (#185)
+- **Galleries with a watermark could deliver unmarked images.** Every image of such a gallery gets a marked version, and visitors without the download right never get the unmarked one; until the marked version exists they see "This image is being prepared". Missing versions are created in the background, which can take a while for large galleries. Each marked image adds one WebP file to the storage used. (#189)
+- **Studio access rules: search, folder moves, typed secrets, response contents, last owner.** Search and moving galleries between folders respect gallery access, responses no longer contain secrets that are not needed, and two changes at the same moment can no longer remove the last owner of a studio. (#181)
+- **One-time links, second-factor codes and failed mails were not handled strictly enough.** Open reset and setup links are closed when a password changes or a user is disabled, an authenticator code can be used only once, removing a passkey needs the password, and actions report when a mail could not be sent. (#187)
+- **Deleting or rejecting an ordered photo destroyed its original.** The original of a photo that is part of a print order is kept. (#183)
+- **Outdated Next.js with a public, unused image optimizer.** Next.js is updated to 16.5.3 and the image optimizer is switched off. (#177)
 
 ### Changed
-- Development: the smoke test publishes the HTTPS port on 8443, because some CI runners already use port 443. No effect on installations. (#175, thanks to NilsR0711)
+- After a password change, a pending e-mail change has to be requested again.
+- Two actions that each need an authenticator code within the same 30 seconds need two different codes.
+- Development: the smoke test publishes the HTTPS port on 8443, because some CI runners already use port 443. No effect on installations. (#175)
+
+Thanks to NilsR0711 for all of these.
 
 ## [0.120.0] - 2026-12-21
 
