@@ -37,13 +37,13 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 - **AI tagging with an own model (`LUMIO_CLIP_MODEL`, `LUMIO_CLIP_PRETRAINED`):** the model must be available as `safetensors`. The default and all models named in `docs/ML.md` are.
 
 ### Security
-- **Worker: RAW files were decoded inside the process that holds the database URL and the S3 keys.** They are now decoded in a separate, short-lived process without the worker's environment and with limits on memory, CPU time, file size and run time. rawpy is updated to 0.28.0 (LibRaw 0.22.2) and Pillow to 13.0.0. A decoder also cannot leave files behind that the worker would load as code at its next start. What it can still reach is described in `docs/OPERATIONS.md`.
-- **Worker: small files could use up the server's memory.** Only PSDs had a size limit. All images are now checked before decoding: at most 250 megapixels, video frames at most 8192 × 8192 pixels.
-- **Worker: a file that kills its worker process was processed again without end.** After three such attempts the file is marked as failed. Deploys and restarts do not count.
-- **Worker with AI tagging ran as root in its container.** It now gives up root before the worker starts and cannot get it back. Models are only loaded as `safetensors`, because the older format can contain program code.
+- **Worker: RAW files were decoded inside the process that holds the database URL and the S3 keys.** They are now decoded in a separate, short-lived process without the worker's environment and with limits on memory, CPU time, file size and run time. rawpy is updated to 0.28.0 (LibRaw 0.22.2) and Pillow to 13.0.0. A decoder also cannot leave files behind that the worker would load as code at its next start. What it can still reach is described in `docs/OPERATIONS.md`. (#203)
+- **Worker: small files could use up the server's memory.** Only PSDs had a size limit. All images are now checked before decoding: at most 250 megapixels, video frames at most 8192 × 8192 pixels. (#203)
+- **Worker: a file that kills its worker process was processed again without end.** After three such attempts the file is marked as failed. Deploys and restarts do not count. (#203)
+- **Worker with AI tagging ran as root in its container.** It now gives up root before the worker starts and cannot get it back. Models are only loaded as `safetensors`, because the older format can contain program code. (#203)
 
 ### Fixed
-- The worker container with AI tagging was always shown as `unhealthy`, because its health check looked for a process name that does not exist. Only the display was wrong.
+- The worker container with AI tagging was always shown as `unhealthy`, because its health check looked for a process name that does not exist. Only the display was wrong. (#203)
 
 ## [0.121.0] - 2026-12-22
 
