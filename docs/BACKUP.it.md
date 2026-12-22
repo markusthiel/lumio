@@ -262,7 +262,8 @@ Tabelle presenti e row count plausibili → il backup di Postgres è OK.
 3. Ripristina `.env` dallo snapshot restic (`env.backup`) — contiene
    password + credenziali S3!
 4. Carica il dump di Postgres (come sopra, ma nel DB reale invece di
-   `lumio_test`).
+   `lumio_test`). Non contiene ruoli del database né diritti di accesso; con
+   certificati wildcard vedi [WILDCARD.md](WILDCARD.it.md#dopo-il-passaggio-a-un-nuovo-volume-postgres).
 5. Sincronizza di nuovo le immagini dal bucket B2:
    `rclone sync b2:lumio-media-backup hetzner:lumio-prod`.
 6. Avvia i container, testa il login + una galleria.

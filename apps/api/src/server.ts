@@ -15,6 +15,7 @@ import { config } from "./config.js";
 import { parseTrustProxy } from "./lib/trust-proxy.js";
 import { logger, loggerOptions } from "./logger.js";
 import { bootstrap } from "./bootstrap.js";
+import { warnIfPublishedAcmeDnsPassword } from "./services/acme-dns-check.js";
 import { prisma } from "./db.js";
 
 import authPlugin from "./plugins/auth.js";
@@ -349,6 +350,8 @@ async function start() {
     // gleichzeitig sind harmlos.
     startPeriodicSweeper();
     startPrintOrderMailSweeper();
+    // In the background: only writes a warning to the log.
+    void warnIfPublishedAcmeDnsPassword();
   } catch (err) {
     app.log.error(err);
     process.exit(1);
