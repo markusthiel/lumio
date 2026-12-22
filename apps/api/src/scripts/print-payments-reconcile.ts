@@ -50,7 +50,15 @@ async function main(): Promise<void> {
   if (counts.late_payment) {
     console.log(
       "late_payment: paid online although the order was closed or already paid. " +
-        "The studio gets a mail and can refund it in the order."
+        "The studio gets a mail and can refund it in the order. For an order " +
+        "marked as paid by hand this is usually its normal, single payment: " +
+        "refund it only if the customer really paid twice."
+    );
+  }
+  if (counts.unreachable) {
+    console.log(
+      "unreachable: Stripe does not know the payment, or this key has no " +
+        "access to the studio's account (test/live keys, closed account)."
     );
   }
 }

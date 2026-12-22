@@ -49,7 +49,7 @@ describe("cancelPaymentIntentForOrder", () => {
     retrieve.mockResolvedValue({ id: "pi_1", status: "requires_payment_method" });
     const { cancelPaymentIntentForOrder } = await load();
     await cancelPaymentIntentForOrder("o1");
-    expect(retrieve).toHaveBeenCalledWith("pi_1", { stripeAccount: "acct_1" });
+    expect(retrieve).toHaveBeenCalledWith("pi_1", {}, { stripeAccount: "acct_1" });
     expect(cancel).toHaveBeenCalledWith("pi_1", undefined, {
       stripeAccount: "acct_1",
     });

@@ -4,8 +4,10 @@ import {
   addOrder,
   eventsOf,
   resetPaymentFakes,
+  settings,
   store,
   stripe,
+  stripeErrors,
 } from "../../../test/print-payment-fakes.js";
 
 vi.mock("../../db.js", async () => ({
@@ -22,7 +24,8 @@ vi.mock("stripe", async () => {
 });
 vi.mock("../../config.js", async (importOriginal) => {
   const real = await importOriginal<typeof import("../../config.js")>();
-  return { config: { ...real.config, STRIPE_SECRET_KEY: "placeholder" } };
+  const { settings } = await import("../../../test/print-payment-fakes.js");
+  return { config: Object.assign(settings, { ...real.config, ...settings }) };
 });
 const sendOrderMails = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const enqueuePrintRenders = vi.hoisted(() => vi.fn());
@@ -145,6 +148,42 @@ describe("reconcileOrderPayment", () => {
     expect(await reconcileOrderPayment("o1", NOW)).toBe("expired");
   });
 
+  it.each([
+    ["resource_missing", stripeErrors.intentMissing],
+    ["account_invalid", stripeErrors.accountInvalid],
+  ])("expires an order whose payment is out of reach (%s)", async (reason, error) => {
+    addOrder({ createdAt: hoursAgo(8 * 24) });
+    stripe.paymentIntents.retrieve.mockRejectedValue(error());
+    expect(await reconcileOrderPayment("o1", NOW)).toBe("expired");
+    expect(eventsOf("cancel")[0].data).toMatchObject({
+      reason: "payment_timeout",
+      stripeUnreachable: reason,
+    });
+  });
+
+  it("does not hurry when a payment is out of reach", async () => {
+    addOrder({ createdAt: hoursAgo(24) });
+    stripe.paymentIntents.retrieve.mockRejectedValue(stripeErrors.accountInvalid());
+    expect(await reconcileOrderPayment("o1", NOW)).toBe("open");
+    expect(store.orders[0].status).toBe("pending_payment");
+  });
+
+  it("reports a closed order whose payment is out of reach", async () => {
+    addOrder({ status: "cancelled" });
+    stripe.paymentIntents.retrieve.mockRejectedValue(stripeErrors.intentMissing());
+    expect(await reconcileOrderPayment("o1", NOW)).toBe("unreachable");
+    expect(store.events).toHaveLength(0);
+  });
+
+  it("expires nothing on a temporary error", async () => {
+    addOrder({ createdAt: hoursAgo(8 * 24) });
+    stripe.paymentIntents.retrieve.mockRejectedValue(
+      stripeErrors.other("StripeAPIError", 500)
+    );
+    await expect(reconcileOrderPayment("o1", NOW)).rejects.toThrow();
+    expect(store.orders[0].status).toBe("pending_payment");
+  });
+
   it("cancels a PaymentIntent left open on a closed order", async () => {
     addOrder({ status: "cancelled" });
     expect(await reconcileOrderPayment("o1", NOW)).toBe("intent_cancelled");
@@ -154,6 +193,14 @@ describe("reconcileOrderPayment", () => {
 });
 
 describe("sweepOpenPrintPayments", () => {
+  it("still expires orders after the Stripe key was removed", async () => {
+    addOrder({ createdAt: hoursAgo(8 * 24) });
+    settings.STRIPE_SECRET_KEY = undefined;
+    await sweepOpenPrintPayments(NOW);
+    expect(store.orders[0].status).toBe("cancelled");
+    expect(stripe.paymentIntents.retrieve).not.toHaveBeenCalled();
+  });
+
   it("checks waiting online orders only, and goes on after an error", async () => {
     addOrder({ id: "a", createdAt: hoursAgo(200), stripePaymentIntentId: "pi_bad" });
     addOrder({ id: "b", createdAt: hoursAgo(200) });

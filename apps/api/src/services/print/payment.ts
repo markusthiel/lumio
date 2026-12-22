@@ -138,20 +138,66 @@ function paidMeanwhile(intentStatus: string): PrintOrderError {
 }
 
 /** Request options for the studio's connected account, where the
- *  PaymentIntents, charges and refunds of its orders live. */
-export async function connectedAccountOptions(
-  tenantId: string
-): Promise<{ stripeAccount: string }> {
+ *  PaymentIntent, charge and refunds of the order live. An account connected
+ *  after the order was made is not that account: it would only answer that
+ *  it does not know the payment. */
+export async function connectedAccountOptions(order: {
+  tenantId: string;
+  createdAt: Date;
+}): Promise<{ stripeAccount: string }> {
   const connect = await prisma.tenantStripeConnect.findUnique({
-    where: { tenantId },
+    where: { tenantId: order.tenantId },
   });
-  if (!connect) {
+  if (!connect || connect.createdAt > order.createdAt) {
     throw new PrintOrderError(
       "payment_account_missing",
       "Stripe-Connect-Account nicht gefunden"
     );
   }
   return { stripeAccount: connect.stripeConnectedAccountId };
+}
+
+/** Why an order cannot be paid through this installation, for good. */
+export type StripeUnreachable =
+  | "not_configured"
+  | "resource_missing"
+  | "account_invalid";
+
+/**
+ * Reads the PaymentIntent of an order. Two answers of Stripe are final: the
+ * account does not know the intent, or this key has no access to the account
+ * (after a switch between test and live keys, or when the account was closed
+ * or disconnected). Without a key there is nobody to ask. The order must not
+ * be stuck because of that. Every other error may go away and is thrown.
+ */
+export async function retrieveOrderIntent(
+  order: { tenantId: string; createdAt: Date; stripePaymentIntentId: string | null },
+  params?: Stripe.PaymentIntentRetrieveParams
+): Promise<
+  | { intent: Stripe.PaymentIntent; unreachable: null }
+  | { intent: null; unreachable: StripeUnreachable }
+> {
+  if (!config.STRIPE_SECRET_KEY) {
+    return { intent: null, unreachable: "not_configured" };
+  }
+  const opts = await connectedAccountOptions(order);
+  try {
+    const intent = await getStripe().paymentIntents.retrieve(
+      order.stripePaymentIntentId!,
+      params ?? {},
+      opts
+    );
+    return { intent, unreachable: null };
+  } catch (err) {
+    const { code, statusCode } = err as { code?: unknown; statusCode?: unknown };
+    if (
+      (code === "resource_missing" && statusCode === 404) ||
+      (code === "account_invalid" && statusCode === 403)
+    ) {
+      return { intent: null, unreachable: code };
+    }
+    throw err;
+  }
 }
 
 function stripeErrorCode(err: unknown): string | undefined {
@@ -174,7 +220,7 @@ export async function refundStripeChargeForOrder(
     where: { id: orderId },
   });
   if (!order) throw new Error("Order nicht gefunden");
-  const opts = await connectedAccountOptions(order.tenantId);
+  const opts = await connectedAccountOptions(order);
 
   try {
     const stripe = getStripe();
@@ -201,13 +247,10 @@ export async function refundStripeChargeForOrder(
     if (done.reduce((sum, r) => sum + r.amount, 0) >= order.totalCents) {
       return { refundId: done[0].id, chargeId };
     }
-    if (
-      existing.data.some(
-        (r) => r.status === "pending" || r.status === "requires_action"
-      )
-    ) {
-      throw refundPending();
-    }
+    const pending = existing.data.find(
+      (r) => r.status === "pending" || r.status === "requires_action"
+    );
+    if (pending) throw refundPending(pending.id);
 
     // Without an amount Stripe refunds what is left of the charge, and never
     // more than that. The key only merges a double click; it changes every
@@ -236,7 +279,7 @@ export async function refundStripeChargeForOrder(
         refund.failure_reason ?? undefined
       );
     }
-    throw refundPending();
+    throw refundPending(refund.id);
   } catch (err) {
     if (err instanceof PrintOrderError) throw err;
     logger.warn({ err, orderId }, "print.order.stripe_refund_failed");
@@ -248,10 +291,12 @@ export async function refundStripeChargeForOrder(
   }
 }
 
-function refundPending(): PrintOrderError {
+function refundPending(refundId: string): PrintOrderError {
   return new PrintOrderError(
     "refund_pending",
-    "Stripe verarbeitet die Erstattung noch"
+    "Stripe verarbeitet die Erstattung noch",
+    undefined,
+    refundId
   );
 }
 
@@ -266,26 +311,31 @@ export function idOf(ref: string | { id: string } | null | undefined): string | 
  * than that payment. Nothing to do when there is none or it is already
  * cancelled. Throws when the payment went through (or is processing) in the
  * meantime, or when Stripe did not confirm: the caller must leave the order
- * alone then.
+ * alone then. Returns the reason when the payment is out of reach for good;
+ * the order may go on then, and its timeline should say so.
  */
 export async function cancelPaymentIntentForOrder(
   orderId: string
-): Promise<void> {
+): Promise<StripeUnreachable | null> {
   const order = await prisma.printOrder.findUnique({ where: { id: orderId } });
-  if (!order?.stripePaymentIntentId) return;
-  const opts = await connectedAccountOptions(order.tenantId);
+  if (!order?.stripePaymentIntentId) return null;
 
   try {
-    const stripe = getStripe();
-    const intent = await stripe.paymentIntents.retrieve(
-      order.stripePaymentIntentId,
-      opts
-    );
-    if (intent.status === "canceled") return;
+    const { intent, unreachable } = await retrieveOrderIntent(order);
+    if (unreachable) {
+      logger.warn({ orderId, unreachable }, "print.order.payment_unreachable");
+      return unreachable;
+    }
+    if (intent.status === "canceled") return null;
     if (intent.status === "succeeded" || intent.status === "processing") {
       throw paidMeanwhile(intent.status);
     }
-    await stripe.paymentIntents.cancel(intent.id, undefined, opts);
+    await getStripe().paymentIntents.cancel(
+      intent.id,
+      undefined,
+      await connectedAccountOptions(order)
+    );
+    return null;
   } catch (err) {
     if (err instanceof PrintOrderError) throw err;
     logger.warn({ err, orderId }, "print.order.payment_cancel_failed");

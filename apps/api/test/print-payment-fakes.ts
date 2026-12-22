@@ -42,6 +42,13 @@ function matches(row: Row, where: Row): boolean {
     const value = row[key];
     if (cond && typeof cond === "object" && !(cond instanceof Date)) {
       const c = cond as Row;
+      if ("path" in c) {
+        const inner = (c.path as string[]).reduce<unknown>(
+          (v, k) => (v as Row | null | undefined)?.[k],
+          value
+        );
+        return inner === c.equals;
+      }
       if ("in" in c && !(c.in as unknown[]).includes(value)) return false;
       if ("not" in c && value === c.not) return false;
       if ("lt" in c && !((value as Date) < (c.lt as Date))) return false;
@@ -112,6 +119,29 @@ export const stripe = {
   accounts: { del: vi.fn() },
 };
 
+/** The setting the tests can take away: see the config mocks. */
+export const settings: { STRIPE_SECRET_KEY: string | undefined } = {
+  STRIPE_SECRET_KEY: "placeholder",
+};
+
+/** Errors as the Stripe client throws them. */
+export const stripeErrors = {
+  intentMissing: () =>
+    Object.assign(new Error("No such payment_intent"), {
+      type: "StripeInvalidRequestError",
+      code: "resource_missing",
+      statusCode: 404,
+    }),
+  accountInvalid: () =>
+    Object.assign(new Error("no access to account"), {
+      type: "StripePermissionError",
+      code: "account_invalid",
+      statusCode: 403,
+    }),
+  other: (type: string, statusCode?: number, code?: string) =>
+    Object.assign(new Error(type), { type, statusCode, code }),
+};
+
 export function resetPaymentFakes(): void {
   store.orders.length = 0;
   store.events.length = 0;
@@ -120,8 +150,10 @@ export function resetPaymentFakes(): void {
     tenantId: "t1",
     stripeConnectedAccountId: "acct_1",
     chargesEnabled: true,
+    createdAt: new Date("2026-11-01T00:00:00Z"),
   });
   hooks.beforeUpdate = null;
+  settings.STRIPE_SECRET_KEY = "placeholder";
   for (const group of Object.values(stripe)) {
     for (const fn of Object.values(group)) fn.mockReset();
   }

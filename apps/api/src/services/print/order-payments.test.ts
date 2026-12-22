@@ -5,8 +5,10 @@ import {
   eventsOf,
   hooks,
   resetPaymentFakes,
+  settings,
   store,
   stripe,
+  stripeErrors,
 } from "../../../test/print-payment-fakes.js";
 
 vi.mock("../../db.js", async () => ({
@@ -24,7 +26,8 @@ vi.mock("stripe", async () => {
 });
 vi.mock("../../config.js", async (importOriginal) => {
   const real = await importOriginal<typeof import("../../config.js")>();
-  return { config: { ...real.config, STRIPE_SECRET_KEY: "placeholder" } };
+  const { settings } = await import("../../../test/print-payment-fakes.js");
+  return { config: Object.assign(settings, { ...real.config, ...settings }) };
 });
 const enqueue = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 vi.mock("../queue.js", () => ({ enqueue, Queues: { FILE_PROCESSING: "file" } }));
@@ -74,6 +77,64 @@ describe("cancel and manual mark_paid while an online payment is open", () => {
     expect(store.orders[0].status).toBe("pending_payment");
   });
 
+  // Nobody can pay these through this installation any more, and asking
+  // again will not change that. The order must not be stuck because of it.
+  it.each([
+    ["resource_missing", stripeErrors.intentMissing],
+    ["account_invalid", stripeErrors.accountInvalid],
+  ])("goes on when Stripe answers %s, and says so in the timeline", async (reason, error) => {
+    stripe.paymentIntents.retrieve.mockRejectedValue(error());
+    for (const [type, status] of [
+      ["cancel", "cancelled"],
+      ["mark_paid", "paid"],
+      ["approve_cod", "confirmed"],
+    ] as const) {
+      store.orders.length = 0;
+      store.events.length = 0;
+      addOrder();
+      await transitionOrder("o1", { type, actor: "studio" });
+      expect(store.orders[0].status).toBe(status);
+      expect(eventsOf(type)[0].data).toMatchObject({ stripeUnreachable: reason });
+    }
+  });
+
+  it("goes on without a Stripe key", async () => {
+    addOrder();
+    settings.STRIPE_SECRET_KEY = undefined;
+    await transitionOrder("o1", { type: "cancel", actor: "studio" });
+    expect(store.orders[0].status).toBe("cancelled");
+    expect(eventsOf("cancel")[0].data).toMatchObject({ stripeUnreachable: "not_configured" });
+    expect(stripe.paymentIntents.retrieve).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["StripeConnectionError", undefined, undefined],
+    ["StripeRateLimitError", 429, undefined],
+    ["StripeAuthenticationError", 401, undefined],
+    ["StripeAPIError", 500, undefined],
+    ["StripePermissionError", 403, "more_permissions_required"],
+  ])("still refuses on %s", async (type, statusCode, errorCode) => {
+    addOrder();
+    stripe.paymentIntents.retrieve.mockRejectedValue(
+      stripeErrors.other(type, statusCode, errorCode)
+    );
+    await expect(
+      transitionOrder("o1", { type: "cancel", actor: "studio" })
+    ).rejects.toEqual(code("payment_cancel_failed"));
+    expect(store.orders[0].status).toBe("pending_payment");
+  });
+
+  it("does not look for the payment on an account connected after the order", async () => {
+    addOrder();
+    store.connect[0].createdAt = new Date("2026-12-10T00:00:00Z");
+    stripe.paymentIntents.retrieve.mockRejectedValue(stripeErrors.intentMissing());
+    await expect(
+      transitionOrder("o1", { type: "cancel", actor: "studio" })
+    ).rejects.toEqual(code("payment_account_missing"));
+    expect(stripe.paymentIntents.retrieve).not.toHaveBeenCalled();
+    expect(store.orders[0].status).toBe("pending_payment");
+  });
+
   it("cancels an offline order without asking Stripe", async () => {
     addOrder({ paymentMode: "offline_invoice", stripePaymentIntentId: null });
     await transitionOrder("o1", { type: "cancel", actor: "studio" });
@@ -91,6 +152,16 @@ describe("status changes are conditional on the status that was read", () => {
     ).rejects.toEqual(code("order_changed"));
     expect(store.orders[0].status).toBe("paid");
     expect(store.events).toHaveLength(0);
+  });
+
+  it("does not close an order that got its PaymentIntent in between", async () => {
+    addOrder({ stripePaymentIntentId: null });
+    hooks.beforeUpdate = () =>
+      Object.assign(store.orders[0], { stripePaymentIntentId: "pi_new" });
+    await expect(
+      transitionOrder("o1", { type: "cancel", actor: "studio" })
+    ).rejects.toEqual(code("order_changed"));
+    expect(store.orders[0].status).toBe("pending_payment");
   });
 
   it("does not record the same collected payment twice", async () => {
@@ -147,6 +218,19 @@ describe("refund", () => {
     await expect(
       transitionOrder("o1", { type: "refund", actor: "studio" })
     ).rejects.toEqual(code("refund_pending"));
+    expect(eventsOf("refund_pending")).toHaveLength(1);
+    expect(eventsOf("refund_pending")[0]).toMatchObject({
+      actor: "studio",
+      data: { refundId: "re_1" },
+    });
+    // Another click while it is pending adds no second entry.
+    stripe.refunds.list.mockResolvedValue({
+      data: [{ id: "re_1", status: "pending", amount: 2500 }],
+    });
+    await expect(
+      transitionOrder("o1", { type: "refund", actor: "studio" })
+    ).rejects.toEqual(code("refund_pending"));
+    expect(eventsOf("refund_pending")).toHaveLength(1);
     // Clicked again later: the same refund is found, no second one is made.
     stripe.refunds.list.mockResolvedValue({
       data: [{ id: "re_1", status: "succeeded", amount: 2500 }],
@@ -154,6 +238,24 @@ describe("refund", () => {
     await transitionOrder("o1", { type: "refund", actor: "studio" });
     expect(stripe.refunds.create).toHaveBeenCalledTimes(1);
     expect(store.orders[0].status).toBe("refunded");
+  });
+
+  it("records a confirmed refund although the order moved on meanwhile", async () => {
+    addOrder(paidOnline);
+    hooks.beforeUpdate = () => Object.assign(store.orders[0], { status: "in_production" });
+    await transitionOrder("o1", { type: "refund", actor: "studio" });
+    expect(store.orders[0]).toMatchObject({ status: "refunded", refundMethod: "stripe" });
+    expect(eventsOf("refund")).toHaveLength(1);
+  });
+
+  it("records a refund only once when two clicks run in parallel", async () => {
+    addOrder(paidOnline);
+    hooks.beforeUpdate = () =>
+      Object.assign(store.orders[0], { status: "refunded", refundMethod: "stripe" });
+    await expect(
+      transitionOrder("o1", { type: "refund", actor: "studio" })
+    ).rejects.toEqual(code("order_changed"));
+    expect(eventsOf("refund")).toHaveLength(0);
   });
 
   it("finds a missing charge through the PaymentIntent", async () => {

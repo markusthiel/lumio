@@ -716,7 +716,9 @@ export async function transitionOrder(
   // These three close the order for online payment. Cancel the Stripe
   // PaymentIntent first and stop if that is not possible (e.g. the payment
   // just went through), so no payment can arrive for an order that is no
-  // longer waiting for one.
+  // longer waiting for one. A payment that is out of reach for good does not
+  // hold the order up; the reason goes into the timeline.
+  let stripeUnreachable: string | null = null;
   if (
     (t.type === "approve_cod" || t.type === "cancel" || t.type === "mark_paid") &&
     order.paymentMode === "stripe_connect" &&
@@ -724,7 +726,7 @@ export async function transitionOrder(
   ) {
     // Lazy import: no Stripe client on installations without Stripe.
     const { cancelPaymentIntentForOrder } = await import("./payment.js");
-    await cancelPaymentIntentForOrder(orderId);
+    stripeUnreachable = await cancelPaymentIntentForOrder(orderId);
   }
 
   const now = new Date();
@@ -800,6 +802,9 @@ export async function transitionOrder(
             },
           });
         }
+        if (err instanceof PrintOrderError && err.code === "refund_pending") {
+          await recordPendingRefund(orderId, err.refundId, t);
+        }
         throw err;
       }
       updates.stripeChargeId = refund.chargeId;
@@ -807,15 +812,20 @@ export async function transitionOrder(
     updates.refundMethod = refund ? "stripe" : "external";
   }
 
-  // Only from the status that was read above: a payment (or a colleague)
-  // may have moved the order on since.
+  // Only from the state that was read above: a payment (or a colleague) may
+  // have moved the order on since, or the checkout may have opened a
+  // PaymentIntent. A refund that Stripe has confirmed is a fact and is
+  // written whatever the status is now, but only once.
   await prisma.$transaction(async (tx) => {
     const { count } = await tx.printOrder.updateMany({
-      where: {
-        id: orderId,
-        status: order.status,
-        ...(t.type === "collect_payment" ? { paidAt: null } : {}),
-      },
+      where: refund
+        ? { id: orderId, refundMethod: order.refundMethod }
+        : {
+            id: orderId,
+            status: order.status,
+            stripePaymentIntentId: order.stripePaymentIntentId,
+            ...(t.type === "collect_payment" ? { paidAt: null } : {}),
+          },
       data: updates,
     });
     if (count === 0) {
@@ -833,6 +843,7 @@ export async function transitionOrder(
         data: {
           ...(extractEventData(t, order.paymentMode) ?? {}),
           ...(refund ?? {}),
+          ...(stripeUnreachable ? { stripeUnreachable } : {}),
         } as never,
       },
     });
@@ -888,6 +899,33 @@ export async function transitionOrder(
       logger.warn({ err, orderId }, "print.order.mail_failed")
     );
   }
+}
+
+/** One timeline entry per refund that Stripe is still working on, however
+ *  often the studio clicks. */
+async function recordPendingRefund(
+  orderId: string,
+  refundId: string | undefined,
+  t: Transition
+): Promise<void> {
+  const known = await prisma.printOrderEvent.findFirst({
+    where: {
+      printOrderId: orderId,
+      eventType: "refund_pending",
+      data: { path: ["refundId"], equals: refundId },
+    },
+    select: { id: true },
+  });
+  if (known) return;
+  await prisma.printOrderEvent.create({
+    data: {
+      printOrderId: orderId,
+      eventType: "refund_pending",
+      actor: t.actor,
+      actorUserId: t.actorUserId ?? null,
+      data: { refundId } as never,
+    },
+  });
 }
 
 function extractEventData(

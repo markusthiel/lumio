@@ -12,15 +12,19 @@
  *     studio can refund it.
  *   - not paid: a waiting order expires after a week, a closed one gets its
  *     leftover PaymentIntent cancelled so nobody can pay it any more.
+ *   - out of reach for good (see retrieveOrderIntent): treated as not paid.
  *
  * Used by the periodic sweeper (waiting orders) and by
  * scripts/print-payments-reconcile.ts (all orders).
  */
 import type Stripe from "stripe";
 import { prisma } from "../../db.js";
-import { config } from "../../config.js";
 import { logger } from "../../logger.js";
-import { cancelPaymentIntentForOrder, connectedAccountOptions, getStripe } from "./payment.js";
+import {
+  cancelPaymentIntentForOrder,
+  retrieveOrderIntent,
+  type StripeUnreachable,
+} from "./payment.js";
 import { enqueuePrintRenders, sendOrderMails, transitionOrder } from "./orders.js";
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -42,6 +46,7 @@ export type ReconcileOutcome =
   | "already_refunded"
   | "expired"
   | "intent_cancelled"
+  | "unreachable"
   | "open"
   | "unchanged";
 
@@ -56,12 +61,11 @@ export async function reconcileOrderPayment(
     waiting && order.createdAt.getTime() < now.getTime() - UNPAID_ORDER_EXPIRY_MS;
 
   let intent: Stripe.PaymentIntent | null = null;
+  let unreachable: StripeUnreachable | null = null;
   if (order.stripePaymentIntentId) {
-    intent = await getStripe().paymentIntents.retrieve(
-      order.stripePaymentIntentId,
-      { expand: ["latest_charge"] },
-      await connectedAccountOptions(order.tenantId)
-    );
+    ({ intent, unreachable } = await retrieveOrderIntent(order, {
+      expand: ["latest_charge"],
+    }));
   }
   if (intent?.status === "succeeded") return recordPayment(order, intent, now);
   if (intent?.status === "processing") return "open";
@@ -76,6 +80,7 @@ export async function reconcileOrderPayment(
     return "expired";
   }
   if (waiting) return "open";
+  if (unreachable) return "unreachable";
   if (!intent || intent.status === "canceled") return "unchanged";
   await cancelPaymentIntentForOrder(orderId);
   return "intent_cancelled";
@@ -168,7 +173,6 @@ async function recordPayment(
  *  payment. One failing order does not hold up the others; when Stripe
  *  cannot be reached at all the run stops and the next one tries again. */
 export async function sweepOpenPrintPayments(now: Date = new Date()): Promise<void> {
-  if (!config.STRIPE_SECRET_KEY) return;
   let after: string | null = null;
   for (;;) {
     const orders: Array<{ id: string }> = await prisma.printOrder.findMany({
