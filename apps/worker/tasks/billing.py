@@ -144,7 +144,9 @@ def _reactivate(conn: psycopg.Connection, tenant_id: str) -> None:
     ).fetchall()
     conn.execute(
         'UPDATE tenants SET "stripeCancelFailedAt" = NULL, "stripeCancelError" = NULL '
-        "WHERE id = %s AND status = 'active' AND \"stripeCancelFailedAt\" IS NOT NULL",
+        "WHERE id = %s AND status = 'active' AND \"stripeCancelFailedAt\" IS NOT NULL "
+        # The error of a refund that is still owed stays.
+        "AND \"deletionRefundState\" IS DISTINCT FROM 'pending'",
         (tenant_id,),
     )
     galleries = conn.execute(
@@ -328,6 +330,20 @@ def _is_foreign(
     )
 
 
+def _is_refunded(
+    conn: psycopg.Connection, tenant_id: str, subscription_id: str
+) -> bool:
+    """Whether the API refunded this subscription, because the owner asked for
+    the deletion of the studio soon after the checkout. It gives no access any
+    more, whatever a late event says."""
+    row = conn.execute(
+        'SELECT %s = ANY("refundedSubscriptionIds") AS refunded '
+        'FROM tenants WHERE id = %s',
+        (subscription_id, tenant_id),
+    ).fetchone()
+    return bool(row and row["refunded"])
+
+
 def _other_paid_subscription(
     conn: psycopg.Connection, tenant_id: str, subscription_id: str, at: int
 ) -> dict[str, Any] | None:
@@ -360,6 +376,7 @@ def _other_paid_subscription(
             not _is_end(row["payload"])
             and sub["status"] in ("active", "trialing")
             and not _is_foreign(None, tenant_id, sub)
+            and not _is_refunded(conn, tenant_id, sub["id"])
             # A renewal would have sent an event: without one, it is over.
             and max(ends, default=0) + MAX_EVENT_AGE_DAYS * 86400 > at
         ):
@@ -621,6 +638,8 @@ def _handle_subscription_event(
     stored = _lock_subscription(conn, tenant_id)
     if _is_foreign(stored, tenant_id, sub):
         reason = "foreign_subscription"
+    elif not _is_end(event) and _is_refunded(conn, tenant_id, sub["id"]):
+        reason = "refunded_subscription"
     else:
         reason = _ignore_reason(stored, event)
     if (

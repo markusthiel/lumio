@@ -68,6 +68,8 @@ export const fr = {
       "Le portail Stripe ne peut pas être ouvert pour le moment. Veuillez réessayer plus tard ou contacter le support.",
     openInvoice:
       "Il y a une facture impayée pour votre abonnement. Réglez-la dans le portail Stripe pour réactiver votre studio.",
+    deletionRefundPending:
+      "Le remboursement de ce studio n’est pas encore terminé. Lumio continue d’essayer ; vous pourrez ensuite le supprimer.",
     stripeCancelFailed:
       "L'abonnement Stripe n'a pas pu être résilié. Rien n'a été supprimé. Veuillez réessayer.",
     disposableEmail:
@@ -1822,7 +1824,7 @@ export const fr = {
     galleriesOfflineNote:
       "Important : toutes les galeries, liens de partage et liens d'import sont immédiatement mis hors ligne — vos clients perdent l'accès dès l'envoi de la demande. Les données sont conservées pendant le délai de grâce ; si vous annulez la suppression, chaque galerie redevient accessible sans changement.",
     stripeNote:
-      "Votre abonnement Stripe est immédiatement annulé – aucune autre facturation.",
+      "Votre abonnement Stripe est immédiatement annulé – aucune autre facturation. Si vous avez souscrit l'abonnement il y a 14 jours au plus (avec un essai, l'inscription compte), nous remboursons le dernier paiement, une seule fois par studio. La période payée prend alors fin, même si vous annulez la suppression.",
     deleteButton: "Supprimer le studio…",
     cancelDeletionConfirm:
       "Vraiment annuler la suppression ? Votre studio redevient actif. L'abonnement Stripe doit être redémarré séparément.",
@@ -2949,9 +2951,9 @@ export const fr = {
     dayAgo: "{d} il y a un jour",
     daysAgo: "{d} il y a jours",
     paymentIssues: "Problèmes de paiement",
-    cancelFailedTitle: "Abonnements qui n'ont pas pu être résiliés",
+    cancelFailedTitle: "Résiliations et remboursements Stripe échoués",
     cancelFailedDesc:
-      "Ces studios sont en cours de suppression ou ont été archivés, mais Stripe peut encore les facturer. Lumio réessaie toutes les 6 heures et ne supprime rien d'ici là.",
+      "Ces studios sont en cours de suppression, ont été archivés ou attendent encore un remboursement, mais Stripe n'a pas résilié l'abonnement ou n'a pas remboursé le dernier paiement. Ils sont peut-être encore facturés. Lumio réessaie toutes les 6 heures et ne supprime rien d'ici là.",
     cancelFailedSince: "depuis le {date}",
     paymentIssuesDesc:
       "Abonnements avec le statut past_due, impayé ou incomplet. Les plus âgés en premier : ils ont besoin d’une attention urgente.",
@@ -3476,7 +3478,7 @@ export const fr = {
     tdBillingPurgeHint:
       "Seulement une fois que les deux rappels ont atteint tous les propriétaires, sinon elle est repoussée. Un paiement conserve le studio.",
     tdCancelFailed:
-      "L'abonnement Stripe n'a pas pu être résilié (depuis le {date}). Il est peut-être encore facturé. Lumio réessaie et ne supprime rien d'ici là.",
+      "Stripe n'a pas résilié l'abonnement ou n'a pas remboursé le dernier paiement (depuis le {date}). Le studio est peut-être encore facturé. Lumio réessaie et ne supprime rien d'ici là.",
     tdCancelGraceHint:
       "D'ici là, le propriétaire peut annuler lui-même cette décision. Si ce n'est pas le cas, vous pouvez annuler manuellement dans le tableau de bord.",
     tdSlug: "Limace",

@@ -74,7 +74,7 @@ import { enqueueTenantStorageCleanup } from "../services/storage-cleanup.js";
 import { NO_BILLING_SUSPENSION, plannedPurgeDate } from "../services/suspension-purge.js";
 import { createExport, createRecoveryExport } from "../services/export-service.js";
 import { presignGet } from "../services/storage.js";
-import { cancelDeletion } from "../services/tenant-deletion.js";
+import { cancelDeletion, NO_OPEN_REFUND } from "../services/tenant-deletion.js";
 import { liftBillingRestrictions, restartReadOnlyPhase } from "../services/billing-archive.js";
 import { computeCurrentMrr, listRecentSnapshots } from "../services/mrr.js";
 import { FEATURE_FLAG_DEFS, setFeatureFlag } from "../services/feature-flags.js";
@@ -174,6 +174,18 @@ const addOwnerSchema = z.object({
   email: z.string().email().max(200),
   name: z.string().min(1).max(120),
 });
+
+/** A studio is not deleted by hand while its owner is still owed a refund:
+ *  nobody would make it afterwards. */
+const REFUND_PENDING = {
+  error: "deletion_refund_pending",
+  message:
+    "Die Erstattung für dieses Studio ist noch nicht abgeschlossen. Lumio versucht es weiter; danach kann es gelöscht werden.",
+};
+
+/** Asked again after the calls to Stripe, which take a while. */
+const hasOpenRefund = async (id: string) =>
+  (await prisma.tenant.count({ where: { id, deletionRefundState: "pending" } })) > 0;
 
 export async function registerSuperTenantRoutes(app: FastifyInstance) {
   // Gate: alle Routes hier brauchen einen Super-Admin.
@@ -1114,6 +1126,10 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         });
       }
 
+      if (t.deletionRefundState === "pending") {
+        return reply.status(409).send(REFUND_PENDING);
+      }
+
       // 2. Grace period of 30 days since archivedAt
       const KARENZ_DAYS = 30;
       const KARENZ_MS = KARENZ_DAYS * 24 * 60 * 60 * 1000;
@@ -1154,10 +1170,14 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       if (!(await queueTenantStorageCleanupOr503(t.id, reply))) return;
       if (!(await cancelStripeOr502(t.id, reply))) return;
 
-      // Audit BEFORE the delete: audit logs do not cascade, but the log
-      // reads more easily when the delete event precedes the cascade.
+      if (await hasOpenRefund(t.id)) return reply.status(409).send(REFUND_PENDING);
+
+      // DB cascade delete: removes User, Gallery, File, Rendition,
+      // BillingSubscription etc. The Stripe customer stays in Stripe.
+      const { count } = await prisma.tenant.deleteMany({ where: { id: t.id, ...NO_OPEN_REFUND } });
+      if (count === 0) return reply.status(409).send(REFUND_PENDING);
       await logEvent({
-        tenantId: t.id,
+        tenantId: null, // the studio's own log is deleted with it
         actorType: "super_admin",
         actorId: sa.admin.id,
         action: "super.tenant.delete",
@@ -1171,10 +1191,6 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         },
         ipAddress: req.ip,
       });
-
-      // DB cascade delete: removes User, Gallery, File, Rendition,
-      // BillingSubscription etc. The Stripe customer stays in Stripe.
-      await prisma.tenant.delete({ where: { id: t.id } });
 
       // Once more after the cascade (best effort) for objects that
       // in-flight jobs wrote after the first cleanup ran. For large
@@ -1212,10 +1228,15 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
           slug: true,
           name: true,
           stripeCustomerId: true,
+          deletionRefundState: true,
           subscription: { select: { status: true } },
         },
       });
       if (!t) return reply.status(404).send({ error: "not_found" });
+
+      if (t.deletionRefundState === "pending") {
+        return reply.status(409).send(REFUND_PENDING);
+      }
 
       // Guard: never purge a running/paying subscription right away.
       const subStatus = t.subscription?.status ?? null;
@@ -1242,10 +1263,13 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       if (!(await queueTenantStorageCleanupOr503(t.id, reply))) return;
       const subCancel = await cancelStripeOr502(t.id, reply);
       if (!subCancel) return;
+      if (await hasOpenRefund(t.id)) return reply.status(409).send(REFUND_PENDING);
 
-      // Audit BEFORE the cascade.
+      // DB cascade delete (User, Gallery, File, BillingSubscription, …).
+      const { count } = await prisma.tenant.deleteMany({ where: { id: t.id, ...NO_OPEN_REFUND } });
+      if (count === 0) return reply.status(409).send(REFUND_PENDING);
       await logEvent({
-        tenantId: t.id,
+        tenantId: null, // the studio's own log is deleted with it
         actorType: "super_admin",
         actorId: sa.admin.id,
         action: "super.tenant.purge",
@@ -1262,9 +1286,6 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       } catch (err) {
         app.log.warn({ err, tenantId: t.id }, "purge: stripe customer delete failed");
       }
-
-      // DB cascade delete (User, Gallery, File, BillingSubscription, …).
-      await prisma.tenant.delete({ where: { id: t.id } });
 
       // Once more after the cascade (best effort), see DELETE above.
       await enqueueTenantStorageCleanup(t.id).catch((err) => {

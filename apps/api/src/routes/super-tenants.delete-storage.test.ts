@@ -14,6 +14,7 @@ const calls = vi.hoisted(() => [] as string[]);
 const m = vi.hoisted(() => ({
   tenantFindUnique: vi.fn(),
   tenantDelete: vi.fn(),
+  openRefund: vi.fn(),
   enqueue: vi.fn(),
   logEvent: vi.fn(),
   cancelSub: vi.fn(),
@@ -21,7 +22,7 @@ const m = vi.hoisted(() => ({
 }));
 
 vi.mock("../db.js", () => ({
-  prisma: { tenant: { findUnique: m.tenantFindUnique, delete: m.tenantDelete } },
+  prisma: { tenant: { findUnique: m.tenantFindUnique, count: m.openRefund, deleteMany: m.tenantDelete } },
 }));
 vi.mock("../services/queue.js", () => ({
   Queues: { CLEANUP: "lumio:jobs:cleanup" },
@@ -65,7 +66,9 @@ beforeEach(() => {
   m.tenantFindUnique.mockResolvedValue(ARCHIVED);
   m.tenantDelete.mockImplementation(async () => {
     calls.push("cascade");
+    return { count: 1 };
   });
+  m.openRefund.mockResolvedValue(0);
   m.enqueue.mockImplementation(async (_q: string, job: { type: string; tenantId: string }) => {
     calls.push(`${job.type}:${job.tenantId}`);
     return "1-0";
@@ -134,6 +137,37 @@ for (const r of routes) {
       expect(m.tenantDelete).not.toHaveBeenCalled();
       await app.close();
     });
+  });
+}
+
+for (const r of routes) {
+  it.each(["before", "at"])(`${r.url} keeps the studio if a refund starts just %s the delete`, async (when) => {
+    if (when === "before") m.openRefund.mockResolvedValue(1);
+    else m.tenantDelete.mockResolvedValue({ count: 0 });
+    m.tenantFindUnique.mockResolvedValue({ ...ARCHIVED, stripeCustomerId: "cus_1" });
+    const app = await buildApp();
+    const res = await app.inject({ method: r.method, url: r.url, payload: { confirmSlug: "studio" } });
+    await app.close();
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe("deletion_refund_pending");
+    expect(calls).not.toContain("cascade");
+    expect(m.deleteCustomer).not.toHaveBeenCalled();
+    if (when === "before") expect(m.logEvent).not.toHaveBeenCalled();
+    else expect(m.tenantDelete.mock.calls[0][0].where).toMatchObject({
+      id: TENANT, OR: [{ deletionRefundState: null }, { deletionRefundState: { not: "pending" } }],
+    });
+  });
+}
+
+for (const r of routes) {
+  it(`${r.url} waits while the owner is still owed a refund`, async () => {
+    m.tenantFindUnique.mockResolvedValue({ ...ARCHIVED, deletionRefundState: "pending" });
+    const app = await buildApp();
+    const res = await app.inject({ method: r.method, url: r.url, payload: { confirmSlug: "studio" } });
+    await app.close();
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toBe("deletion_refund_pending");
+    expect(calls).toEqual([]);
   });
 }
 

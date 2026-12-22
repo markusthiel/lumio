@@ -8,6 +8,8 @@
  * 1) requestDeletion(): immediate measures
  *    - set status='pending_deletion' + timestamps + scheduledFor=now+60d
  *    - cancel the Stripe subscription right away (no further billing)
+ *    - within 14 days after the checkout, refund the last payment, which
+ *      ends the paid period (early-deletion-refund.ts)
  *    - audit log + mail to the owners
  *    - all public content goes offline IMMEDIATELY: galleries, share
  *      links, upload links, proofing, print shop. The gate is
@@ -62,7 +64,8 @@
  * while the tenant is still pending_deletion.
  *
  * Failure: if the storage cleanup cannot be queued (or the enqueue times
- * out) or the Stripe subscription cannot be cancelled, executeHardDeletion
+ * out), the Stripe subscription cannot be cancelled or a refund that is
+ * owed cannot be made, executeHardDeletion
  * and the two purges for non-payment throw before anything is deleted or mailed. The
  * tenant stays due, so the next sweeper tick retries (the same way any other
  * failed run is retried). The worker task is idempotent, so queueing it on
@@ -73,6 +76,7 @@ import { prisma } from "../db.js";
 import { logger } from "../logger.js";
 import { logEvent } from "./audit.js";
 import { deadlinesAfterDeletionCancel } from "./billing-archive.js";
+import { endRefundedPeriod, refundEarlyDeletion } from "./early-deletion-refund.js";
 import { cancelSubscriptionImmediately } from "./stripe-service.js";
 import { NO_BILLING_SUSPENSION, suspensionPurgeDue } from "./suspension-purge.js";
 import {
@@ -113,6 +117,7 @@ export async function requestDeletion(opts: {
       name: true,
       status: true,
       selfDeletionScheduledFor: true,
+      deletionRefundState: true,
     },
   });
   if (!tenant) {
@@ -144,6 +149,9 @@ export async function requestDeletion(opts: {
           selfDeletionRequestedById: opts.requestedById,
           selfDeletionScheduledFor: scheduledFor,
           selfDeletionReminderMailedAt: null, // falls vorher mal gesetzt
+          // A new request is looked at again. Money still owed for an
+          // earlier one stays owed.
+          ...(tenant.deletionRefundState !== "pending" && { deletionRefundState: null }),
         },
       })
     : { count: 0 };
@@ -184,6 +192,13 @@ export async function requestDeletion(opts: {
     scheduledFor,
   });
 
+  // Only for a subscription that is over. Otherwise the retry does both.
+  if (stripeResult.reason !== "error") {
+    await refundEarlyDeletion(opts.tenantId).catch((err) => {
+      logger.warn({ err, tenantId: opts.tenantId }, "refund failed during self-deletion request");
+    });
+  }
+
   return { status: "scheduled", scheduledFor };
 }
 
@@ -220,7 +235,7 @@ export async function cancelDeletion(opts: {
     await tx.$queryRaw`SELECT 1 FROM "billing_subscriptions" WHERE "tenantId" = ${opts.tenantId}::uuid FOR UPDATE`;
     const pending = await tx.tenant.findFirst({
       where: { id: opts.tenantId, status: "pending_deletion" },
-      select: { selfDeletionRequestedAt: true },
+      select: { selfDeletionRequestedAt: true, refundedSubscriptionIds: true },
     });
     // Conditional write: if the hard deletion (or a parallel cancel) got
     // there first, nothing matches and the cancel must not claim success.
@@ -240,6 +255,9 @@ export async function cancelDeletion(opts: {
       },
     });
     if (!pending || count === 0) return false;
+    // Refunded: the paid period is over, also if the refund is still on its
+    // way. The studio is read-only until a new plan is bought.
+    const refunded = await endRefundedPeriod(tx, opts.tenantId, pending.refundedSubscriptionIds);
 
     const sub = await tx.billingSubscription.findUnique({
       where: { tenantId: opts.tenantId },
@@ -256,7 +274,7 @@ export async function cancelDeletion(opts: {
         data: deadlinesAfterDeletionCancel(sub, pending.selfDeletionRequestedAt, new Date()),
       });
     }
-    return true;
+    return { refunded };
   });
   if (!reactivated) {
     return { status: "not_pending" };
@@ -278,6 +296,7 @@ export async function cancelDeletion(opts: {
 
   void notifyAllOwners(opts.tenantId, "cancelled", {
     studioName: tenant.name,
+    refunded: reactivated.refunded,
   });
 
   return { status: "reactivated" };
@@ -287,7 +306,9 @@ export async function cancelDeletion(opts: {
  * Makes sure studios waiting for their deletion are not charged: repeats
  * cancellations that failed at request time, and cancels subscriptions from
  * a checkout that was still open then. Archived studios are included while
- * their cancellation has failed. Run by the periodic sweeper.
+ * their cancellation has failed. Refunds of early deletions that are still
+ * open are made here too, also for studios that were taken back. Run by the
+ * periodic sweeper.
  */
 export async function retrySubscriptionCancellations(): Promise<void> {
   if (!config.STRIPE_SECRET_KEY) return;
@@ -296,6 +317,7 @@ export async function retrySubscriptionCancellations(): Promise<void> {
     where: {
       status: "active",
       stripeCancelFailedAt: { not: null },
+      ...NO_OPEN_REFUND,
       subscription: {
         is: { readOnlySince: null, status: { in: ["active", "trialing"] } },
       },
@@ -307,9 +329,10 @@ export async function retrySubscriptionCancellations(): Promise<void> {
       OR: [
         { status: "pending_deletion" },
         { status: "archived", stripeCancelFailedAt: { not: null } },
+        { deletionRefundState: "pending" },
       ],
     },
-    select: { id: true, status: true },
+    select: { id: true, status: true, stripeCancelFailedAt: true },
   });
   for (const t of tenants) {
     try {
@@ -319,15 +342,27 @@ export async function retrySubscriptionCancellations(): Promise<void> {
         select: { id: true },
       });
       if (!current) continue;
-      const result = await cancelSubscriptionImmediately(t.id);
-      if (result.canceled) {
+      // A studio that was taken back only waits for its refund.
+      const ends = t.status === "pending_deletion" || t.status === "archived";
+      const canceled = ends && (await cancelSubscriptionImmediately(t.id)).canceled;
+      if (canceled) {
         logger.info({ tenantId: t.id }, "tenant-deletion: subscription cancelled on retry");
       }
+      await refundEarlyDeletion(t.id, {
+        recheck: canceled,
+        failedSince: t.stripeCancelFailedAt,
+      });
     } catch (err) {
-      logger.error({ err, tenantId: t.id }, "tenant-deletion: stripe cancel failed again");
+      logger.error({ err, tenantId: t.id }, "tenant-deletion: stripe cancel or refund failed again");
     }
   }
 }
+
+/** No refund under way, for example in the retry that runs at the same time:
+ *  without the row nobody would finish it. NULL needs its own condition. */
+export const NO_OPEN_REFUND = {
+  OR: [{ deletionRefundState: null }, { deletionRefundState: { not: "pending" } }],
+} satisfies Prisma.TenantWhereInput;
 
 /**
  * Hard-delete phase. Do NOT call from routes directly, only from the
@@ -336,7 +371,8 @@ export async function retrySubscriptionCancellations(): Promise<void> {
  * The order matters (see deleteTenantCompletely):
  *   1. read the mail recipients (before the DB delete)
  *   2. queue the storage prefix cleanup — throws on failure, nothing deleted
- *   3. cancel every Stripe subscription — throws on failure, nothing deleted
+ *   3. cancel every Stripe subscription, and make the refund of an early
+ *      deletion if it is still open — throws on failure, nothing deleted
  *   4. DB delete (cascade through the FKs), only while the tenant is still
  *      pending_deletion and due; otherwise (cancelled in between) the run
  *      stops here and reports "skipped"
@@ -359,6 +395,7 @@ export async function executeHardDeletion(tenantId: string): Promise<{
       status: true,
       selfDeletionScheduledFor: true,
       stripeCustomerId: true,
+      stripeCancelFailedAt: true,
       users: {
         where: { role: "owner" },
         select: { email: true, name: true, locale: true },
@@ -404,7 +441,9 @@ export async function executeHardDeletion(tenantId: string): Promise<{
     auditAction: "tenant.self_deletion_executed",
     stillDue,
     deleteRow: async () => {
-      const { count } = await prisma.tenant.deleteMany({ where: stillDue });
+      const { count } = await prisma.tenant.deleteMany({
+        where: { AND: [stillDue, NO_OPEN_REFUND] },
+      });
       return count > 0;
     },
   });
@@ -425,8 +464,8 @@ export async function executeHardDeletion(tenantId: string): Promise<{
  * purgeSuspendedTenant.
  *
  * Throws (before deleting or mailing anything) when the storage prefix
- * cleanup cannot be queued or the Stripe subscription cannot be cancelled;
- * the caller's sweeper retries on its next tick.
+ * cleanup cannot be queued, the Stripe subscription cannot be cancelled or
+ * an owed refund fails; the caller's sweeper retries on its next tick.
  * Throws without having deleted any object when the cascade fails.
  * Returns "skipped" without audit or mail when deleteRow matched nothing
  * (the tenant's state changed after the caller checked it).
@@ -436,6 +475,7 @@ async function deleteTenantCompletely(opts: {
     id: string;
     name: string;
     stripeCustomerId: string | null;
+    stripeCancelFailedAt?: Date | null;
     users: Array<{ email: string | null; locale: string | null }>;
   };
   logTag: "hard-delete" | "billing-purge";
@@ -473,10 +513,17 @@ async function deleteTenantCompletely(opts: {
     logger.warn({ tenantId }, `${logTag}: tenant changed before the delete, skipped`);
     return "skipped";
   }
-  await cancelSubscriptionImmediately(
+  const { canceled } = await cancelSubscriptionImmediately(
     tenantId,
     logTag === "billing-purge" ? { refuseIfPaying: true } : undefined
   );
+  // Money still owed for an early deletion, before the rows that say to whom
+  // are gone.
+  const waits = await refundEarlyDeletion(tenantId, {
+    recheck: canceled,
+    failedSince: tenant.stripeCancelFailedAt,
+  });
+  if (waits) throw new Error("a bank debit is still processing and may have to be refunded");
 
   // 4. DB cascade delete, conditional on the checked state. Every FK to
   //    tenants is ON DELETE CASCADE in the database (no Prisma relation
@@ -543,7 +590,7 @@ async function deleteTenantCompletely(opts: {
 async function notifyAllOwners(
   tenantId: string,
   kind: "requested" | "cancelled",
-  opts: { studioName: string; scheduledFor?: Date }
+  opts: { studioName: string; scheduledFor?: Date; refunded?: boolean }
 ): Promise<void> {
   try {
     const owners = await prisma.user.findMany({
@@ -562,6 +609,7 @@ async function notifyAllOwners(
               cancelUrl: `${config.PUBLIC_URL}/studio/settings/account`,
             })
           : tmplDeletionCancelled({
+              refunded: opts.refunded ?? false,
               locale: normalizeLocale(owner.locale),
               displayName: owner.name,
               studioName: opts.studioName,
@@ -694,7 +742,7 @@ async function deleteUnpaidTenant(
 ): Promise<boolean> {
   const [, { count }] = await prisma.$transaction([
     prisma.$queryRaw`SELECT 1 FROM "billing_subscriptions" WHERE "tenantId" = ${tenantId}::uuid FOR UPDATE`,
-    prisma.tenant.deleteMany({ where: stillDue }),
+    prisma.tenant.deleteMany({ where: { AND: [stillDue, NO_OPEN_REFUND] } }),
   ]);
   return count > 0;
 }

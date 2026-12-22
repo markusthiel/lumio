@@ -116,6 +116,8 @@ class FakeConn:
                 return Result([dict(SUBSCRIPTION)])
             s["subscription_writes"].append(sql)
             return Result([])
+        if "refundedSubscriptionIds" in sql:
+            return Result([{"refunded": False}])
         if sql.startswith("SELECT id FROM tenants"):
             return Result([{"id": "t1"}])
         if sql.startswith("UPDATE stripe_webhook_events"):

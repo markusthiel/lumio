@@ -68,6 +68,8 @@ export const fi = {
       "Stripe-portaalia ei voi avata juuri nyt. Yritä myöhemmin uudelleen tai ota yhteyttä tukeen.",
     openInvoice:
       "Tilauksellasi on avoin lasku. Aktivoi studiosi uudelleen maksamalla se Stripe-portaalissa.",
+    deletionRefundPending:
+      "Tämän studion hyvitys on vielä kesken. Lumio yrittää uudelleen; voit poistaa studion sen jälkeen.",
     stripeCancelFailed:
       "Stripe-tilausta ei voitu peruuttaa. Mitään ei poistettu. Yritä uudelleen.",
     disposableEmail:
@@ -1823,7 +1825,7 @@ export const fi = {
     galleriesOfflineNote:
       "Tärkeää: kaikki galleriat, jakolinkit ja lähetyslinkit menevät heti pois käytöstä — asiakkaasi menettävät pääsyn sillä hetkellä, kun lähetät pyynnön. Tiedot säilytetään armonajan, ja jos peruutat poiston, jokainen galleria on jälleen käytettävissä muuttumattomana.",
     stripeNote:
-      "Stripe-tilauksesi peruutetaan heti — laskutus päättyy.",
+      "Stripe-tilauksesi peruutetaan heti — laskutus päättyy. Jos tilauksen tekemisestä on enintään 14 päivää (kokeilujaksossa rekisteröitymisestä), hyvitämme viimeisimmän maksun, kerran studiota kohden. Maksettu jakso päättyy siihen, vaikka peruisit poiston.",
     deleteButton: "Poista studio…",
     cancelDeletionConfirm:
       "Haluatko varmasti peruuttaa poiston? Studiosi aktivoituu uudelleen. Stripe-tilaus on käynnistettävä erikseen.",
@@ -2951,9 +2953,9 @@ export const fi = {
     dayAgo: "{d} päivä sitten",
     daysAgo: "{d} päivää sitten",
     paymentIssues: "Maksuongelmat",
-    cancelFailedTitle: "Tilaukset, joita ei voitu peruuttaa",
+    cancelFailedTitle: "Epäonnistuneet Stripe-peruutukset ja hyvitykset",
     cancelFailedDesc:
-      "Näitä studioita poistetaan tai ne on arkistoitu, mutta Stripe saattaa yhä veloittaa niitä. Lumio yrittää uudelleen 6 tunnin välein eikä poista mitään ennen kuin se onnistuu.",
+      "Näitä studioita poistetaan, ne on arkistoitu tai ne odottavat vielä hyvitystä, mutta Stripe ei peruuttanut tilausta tai hyvittänyt viimeisintä maksua. Niitä saatetaan yhä veloittaa. Lumio yrittää uudelleen 6 tunnin välein eikä poista mitään ennen kuin se onnistuu.",
     cancelFailedSince: "{date} alkaen",
     paymentIssuesDesc:
       "Tilaukset, joiden tila on past_due, unpaid tai incomplete. Vanhimmat ensin — ne vaativat huomiota kiireellisimmin.",
@@ -3478,7 +3480,7 @@ export const fi = {
     tdBillingPurgeHint:
       "Vasta kun molemmat muistutukset ovat tavoittaneet kaikki omistajat, muuten poisto siirtyy. Maksu säilyttää studion.",
     tdCancelFailed:
-      "Stripe-tilausta ei voitu peruuttaa ({date} alkaen). Sitä saatetaan yhä veloittaa. Lumio yrittää uudelleen eikä poista mitään ennen kuin se onnistuu.",
+      "Stripe ei peruuttanut tilausta tai hyvittänyt viimeisintä maksua ({date} alkaen). Studiota saatetaan yhä veloittaa. Lumio yrittää uudelleen eikä poista mitään ennen kuin se onnistuu.",
     tdCancelGraceHint:
       "Omistaja voi perua tämän itse siihen asti. Jos hän ei tee sitä, voit peruuttaa sen käsin yleiskatsauksessa.",
     tdSlug: "Osoitetunnus",

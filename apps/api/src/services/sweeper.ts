@@ -913,6 +913,8 @@ async function sendChurnedWinbacks() {
       where: {
         status: { in: ["canceled", "inactive"] },
         stripeSubscriptionId: { not: null },
+        // A studio that is being deleted is not asked to come back.
+        tenant: { is: { status: { not: "pending_deletion" } } },
         // currentPeriodEnd liegt in den letzten 2 Tagen = frisch abgelaufen
         currentPeriodEnd: { not: null, gte: twoDaysAgo, lte: new Date() },
         winbackMailedAt: null,

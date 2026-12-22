@@ -67,6 +67,8 @@ export const de: LocaleDict = {
       "Das Stripe-Portal lässt sich gerade nicht öffnen. Bitte versuche es später erneut oder melde dich beim Support.",
     openInvoice:
       "Zu deinem Abo gibt es eine offene Rechnung. Bezahle sie im Stripe-Portal („Karte & Rechnungen verwalten“), um dein Studio zu reaktivieren.",
+    deletionRefundPending:
+      "Die Erstattung für dieses Studio ist noch nicht abgeschlossen. Lumio versucht es weiter; danach kannst du es löschen.",
     stripeCancelFailed:
       "Das Stripe-Abo konnte nicht gekündigt werden. Es wurde nichts gelöscht. Bitte versuche es erneut.",
     disposableEmail:
@@ -1835,7 +1837,7 @@ export const de: LocaleDict = {
     galleriesOfflineNote:
       "Wichtig: Alle Galerien, Freigabe-Links und Upload-Links gehen sofort offline — deine Kundinnen und Kunden haben ab dem Antrag keinen Zugriff mehr. Die Daten bleiben während der Karenzphase erhalten; nimmst du die Löschung zurück, sind alle Galerien unverändert wieder erreichbar.",
     stripeNote:
-      "Deine Stripe-Subscription wird sofort gekündigt — keine weitere Abrechnung.",
+      "Deine Stripe-Subscription wird sofort gekündigt — keine weitere Abrechnung. Hast du das Abo vor höchstens 14 Tagen abgeschlossen (mit Testphase zählt die Anmeldung), erstatten wir die letzte Zahlung, einmal pro Studio. Der bezahlte Zeitraum endet damit, auch wenn du die Löschung zurücknimmst.",
     deleteButton: "Studio löschen…",
     cancelDeletionConfirm:
       "Loeschung wirklich zuruecknehmen? Dein Studio wird wieder aktiv. Die Stripe-Subscription muss separat neu gestartet werden.",
@@ -2963,9 +2965,9 @@ export const de: LocaleDict = {
     dayAgo: "vor {d} Tag",
     daysAgo: "vor {d} Tagen",
     paymentIssues: "Zahlungsprobleme",
-    cancelFailedTitle: "Abos, die nicht gekündigt werden konnten",
+    cancelFailedTitle: "Fehlgeschlagene Stripe-Kündigungen und Erstattungen",
     cancelFailedDesc:
-      "Diese Studios werden gelöscht oder wurden archiviert, Stripe rechnet sie aber möglicherweise weiter ab. Lumio versucht es alle 6 Stunden erneut und löscht bis dahin nichts.",
+      "Diese Studios werden gelöscht, wurden archiviert oder warten noch auf eine Erstattung, aber Stripe hat das Abo nicht gekündigt oder die letzte Zahlung nicht erstattet. Möglicherweise wird weiter abgerechnet. Lumio versucht es alle 6 Stunden erneut und löscht bis dahin nichts.",
     cancelFailedSince: "seit {date}",
     paymentIssuesDesc:
       "Subscriptions mit Status past_due, unpaid oder incomplete. Älteste zuerst — die brauchen am dringensten Aufmerksamkeit.",
@@ -3490,7 +3492,7 @@ export const de: LocaleDict = {
     tdBillingPurgeHint:
       "Erst wenn beide Erinnerungen alle Owner erreicht haben, sonst verschiebt sie sich nach hinten. Eine Zahlung erhält das Studio.",
     tdCancelFailed:
-      "Das Stripe-Abo konnte nicht gekündigt werden (seit {date}). Es wird möglicherweise weiter abgerechnet. Lumio versucht es erneut und löscht bis dahin nichts.",
+      "Stripe hat das Abo nicht gekündigt oder die letzte Zahlung nicht erstattet (seit {date}). Möglicherweise wird weiter abgerechnet. Lumio versucht es erneut und löscht bis dahin nichts.",
     tdCancelGraceHint:
       "Owner kann sich bis dahin selbst zurücknehmen. Falls nicht, kannst du im Dashboard manuell canceln.",
     tdSlug: "Slug",
