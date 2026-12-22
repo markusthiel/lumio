@@ -10,8 +10,8 @@
  *   - ipAddress (gegen einfaches Diebstahl-Replay)
  *   - userAgentHash (gegen einfaches Diebstahl-Replay)
  *   - exp (kurzlebig)
- *   - the password it was issued for (studio login), so that it is void
- *     after a password change
+ *   - the password it was issued for, so that it is void after a
+ *     password change
  *
  * HMAC über config.SESSION_SECRET — gleiche Strategie wie Visitor-Cookies.
  */
@@ -30,7 +30,7 @@ export interface ChallengeClaims {
   scp?: ChallengeScope;
   ipHash: string;
   uaHash: string;
-  pwHash?: string;
+  pwHash: string;
   exp: number;
 }
 
@@ -59,7 +59,7 @@ export function challengeMatchesPassword(
 
 export function createLoginChallenge(opts: {
   userId: string;
-  passwordHash?: string;
+  passwordHash: string;
   ipAddress: string;
   userAgent: string | null;
   scope?: ChallengeScope;
@@ -69,9 +69,7 @@ export function createLoginChallenge(opts: {
     ...(opts.scope === "super" ? { scp: "super" as const } : {}),
     ipHash: fingerprint(opts.ipAddress),
     uaHash: fingerprint(opts.userAgent ?? ""),
-    ...(opts.passwordHash
-      ? { pwHash: passwordFingerprint(opts.passwordHash) }
-      : {}),
+    pwHash: passwordFingerprint(opts.passwordHash),
     exp: Date.now() + CHALLENGE_TTL_MS,
   };
   const payload = Buffer.from(JSON.stringify(claims)).toString("base64url");

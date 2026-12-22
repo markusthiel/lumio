@@ -20,6 +20,7 @@ import { z } from "zod";
 
 import { config } from "../config.js";
 import {
+  challengeMatchesPassword,
   createLoginChallenge,
   verifyLoginChallenge,
 } from "../services/loginChallenge.js";
@@ -60,18 +61,27 @@ const totpTokenSchema = z.object({
 });
 
 /** Session anlegen, Cookie setzen, lastLoginAt + Audit. Gemeinsamer
- *  Abschluss für den Login mit und ohne zweiten Faktor. */
+ *  Abschluss für den Login mit und ohne zweiten Faktor. Answers like a failed
+ *  login if the password was changed since `admin` was read. */
 async function issueSuperSession(
   admin: SuperAdmin,
   req: FastifyRequest,
   reply: FastifyReply,
   method: "password" | "totp" | "backup_code"
 ) {
-  const { token } = await createSuperAdminSession({
+  const created = await createSuperAdminSession({
     superAdminId: admin.id,
+    passwordHash: admin.passwordHash,
     ipAddress: req.ip,
     userAgent: req.headers["user-agent"] ?? null,
   });
+
+  if (!created) {
+    return reply.status(401).send({
+      error: "invalid_credentials",
+      message: "Invalid email or password",
+    });
+  }
 
   await prisma.superAdmin.update({
     where: { id: admin.id },
@@ -87,7 +97,7 @@ async function issueSuperSession(
     payload: { method },
   });
 
-  reply.setCookie(SUPER_ADMIN_COOKIE, token, {
+  reply.setCookie(SUPER_ADMIN_COOKIE, created.token, {
     httpOnly: true,
     secure: req.protocol === "https",
     sameSite: "lax",
@@ -157,6 +167,7 @@ export async function registerSuperAuthRoutes(app: FastifyInstance) {
           requiresTotp: true,
           challenge: createLoginChallenge({
             userId: admin.id,
+            passwordHash: admin.passwordHash,
             ipAddress: req.ip,
             userAgent: req.headers["user-agent"] ?? null,
             scope: "super",
@@ -186,6 +197,14 @@ export async function registerSuperAuthRoutes(app: FastifyInstance) {
         return reply.status(401).send({ error: "invalid_challenge" });
       }
 
+      const admin = await prisma.superAdmin.findUnique({
+        where: { id: claims.uid },
+      });
+      // Void if the password was changed after it was checked in step 1.
+      if (!admin || !challengeMatchesPassword(claims, admin.passwordHash)) {
+        return reply.status(401).send({ error: "invalid_credentials" });
+      }
+
       // Per account, on top of the per-address route limit above.
       const wait = await reserveSecondFactorAttempt("super-login", claims.uid);
       if (wait > 0) return replySecondFactorThrottled(reply, wait);
@@ -203,12 +222,6 @@ export async function registerSuperAuthRoutes(app: FastifyInstance) {
       }
       await clearSecondFactorAttempts("super-login", claims.uid);
 
-      const admin = await prisma.superAdmin.findUnique({
-        where: { id: claims.uid },
-      });
-      if (!admin) {
-        return reply.status(401).send({ error: "invalid_credentials" });
-      }
       return issueSuperSession(admin, req, reply, method);
     }
   );

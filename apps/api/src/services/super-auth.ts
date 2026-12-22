@@ -14,7 +14,7 @@
  */
 import { randomBytes, createHash } from "node:crypto";
 import argon2 from "argon2";
-import type { SuperAdmin, SuperAdminSession } from "@prisma/client";
+import type { Prisma, SuperAdmin, SuperAdminSession } from "@prisma/client";
 
 import { prisma } from "../db.js";
 
@@ -61,25 +61,52 @@ export interface SuperAdminContext {
   session: SuperAdminSession;
 }
 
+/** Creates a session only if `passwordHash`, the hash the login was checked
+ *  against, is still the current one, read under the lock on the row.
+ *  Returns null otherwise; the caller answers like a failed login. */
 export async function createSuperAdminSession(args: {
   superAdminId: string;
+  passwordHash: string;
   ipAddress?: string | null;
   userAgent?: string | null;
-}): Promise<{ token: string; session: SuperAdminSession }> {
+}): Promise<{ token: string; session: SuperAdminSession } | null> {
   const token = generateToken();
   const tokenHash = hashToken(token);
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
 
-  const session = await prisma.superAdminSession.create({
-    data: {
-      superAdminId: args.superAdminId,
-      tokenHash,
-      ipAddress: args.ipAddress ?? null,
-      userAgent: args.userAgent?.slice(0, 500) ?? null,
-      expiresAt,
-    },
+  return prisma.$transaction(async (tx) => {
+    const [admin] = await tx.$queryRaw<{ passwordHash: string }[]>`
+      SELECT "passwordHash" FROM super_admins
+      WHERE id = ${args.superAdminId}::uuid
+      FOR NO KEY UPDATE`;
+    if (admin?.passwordHash !== args.passwordHash) return null;
+    const session = await tx.superAdminSession.create({
+      data: {
+        superAdminId: args.superAdminId,
+        tokenHash,
+        ipAddress: args.ipAddress ?? null,
+        userAgent: args.userAgent?.slice(0, 500) ?? null,
+        expiresAt,
+      },
+    });
+    return { token, session };
   });
-  return { token, session };
+}
+
+/** Changes password or 2FA of a super admin and ends all their sessions in
+ *  the same transaction. The update locks the row, so a login running at the
+ *  same moment cannot add a session afterwards. Returns how many ended. */
+export async function changeSuperAdminCredentials(
+  superAdminId: string,
+  data: Prisma.SuperAdminUpdateInput
+): Promise<number> {
+  return prisma.$transaction(async (tx) => {
+    await tx.superAdmin.update({ where: { id: superAdminId }, data });
+    const { count } = await tx.superAdminSession.deleteMany({
+      where: { superAdminId },
+    });
+    return count;
+  });
 }
 
 export async function lookupSuperAdminSession(
