@@ -957,7 +957,11 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           tenant: { select: { name: true, displayName: true, status: true } },
         },
       });
-      if (!user) return reply.status(404).send({ error: "invalid_or_expired" });
+      // A setup link is for invited users only. Someone disabled before they
+      // accepted the invitation must not activate the account with it.
+      if (!user || user.status !== "invited") {
+        return reply.status(404).send({ error: "invalid_or_expired" });
+      }
       if (!isTenantOperational(user.tenant.status)) {
         return reply.status(409).send({ error: "tenant_inactive" });
       }
@@ -997,7 +1001,11 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         where: { id: found.userId },
         include: { tenant: { select: { status: true } } },
       });
-      if (!user) return reply.status(404).send({ error: "invalid_or_expired" });
+      // A setup link is for invited users only. Someone disabled before they
+      // accepted the invitation must not activate the account with it.
+      if (!user || user.status !== "invited") {
+        return reply.status(404).send({ error: "invalid_or_expired" });
+      }
       if (!isTenantOperational(user.tenant.status)) {
         return reply.status(409).send({ error: "tenant_inactive" });
       }
@@ -1006,17 +1014,24 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       // in einer Transaktion, damit nicht eine Hälfte greift wenn was
       // schiefgeht.
       const newHash = await hashPassword(body.password);
-      await prisma.$transaction(async (tx) => {
-        await tx.user.update({
-          where: { id: user.id },
+      const activated = await prisma.$transaction(async (tx) => {
+        // The status is part of the write: the user may have been disabled
+        // since the check above.
+        const { count } = await tx.user.updateMany({
+          where: { id: user.id, status: "invited" },
           data: { passwordHash: newHash, status: "active" },
         });
+        if (count !== 1) return false;
         await tx.passwordResetToken.update({
           where: { id: found.tokenId },
           data: { usedAt: new Date() },
         });
         await revokeOpenTokens(tx, user.id);
+        return true;
       });
+      if (!activated) {
+        return reply.status(404).send({ error: "invalid_or_expired" });
+      }
 
       // Audit
       await logEvent({
@@ -1027,17 +1042,15 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         ipAddress: req.ip,
       });
 
-      // War der User vorher "invited", ist das ein echter Team-Beitritt →
-      // andere Owner/Admins informieren (fire-and-forget).
-      if (user.status === "invited") {
-        void notifyTeamMemberJoined({
-          tenantId: user.tenantId,
-          joinedUserId: user.id,
-          memberName: user.name,
-          memberEmail: user.email,
-          role: user.role,
-        });
-      }
+      // An accepted invitation is a new team member: tell the other owners
+      // and admins (fire-and-forget).
+      void notifyTeamMemberJoined({
+        tenantId: user.tenantId,
+        joinedUserId: user.id,
+        memberName: user.name,
+        memberEmail: user.email,
+        role: user.role,
+      });
 
       // Direkt einloggen — Setup ist Onboarding, der erste Studio-Klick
       // soll nicht zur Login-Maske zurückspringen.
