@@ -37,9 +37,12 @@ needs_rawpy = pytest.mark.skipif(
 linux_only = pytest.mark.skipif(sys.platform != "linux", reason="needs Linux rlimits")
 
 
-def make_dng(path: Path, width: int, height: int, *, declared: tuple[int, int] | None = None) -> None:
-    """A well-formed uncompressed 16-bit Bayer DNG without a preview.
-    `declared` writes other dimensions into the header than the data has."""
+def make_dng(path: Path, width: int, height: int, *,
+             declared: tuple[int, int] | None = None,
+             preview: tuple[bytes, int, int] | None = None) -> None:
+    """A well-formed uncompressed 16-bit Bayer DNG. `declared` writes other
+    dimensions into the header than the data has, `preview` adds an embedded
+    JPEG (data, width, height) in a second IFD."""
     dw, dh = declared or (width, height)
 
     def entry(tag, typ, values):
@@ -77,9 +80,23 @@ def make_dng(path: Path, width: int, height: int, *, declared: tuple[int, int] |
             value = struct.pack("<I", offset + len(extra))
             extra += raw
         table += struct.pack("<HHI", tag, typ, count) + value
-    head = (b"II*\0" + struct.pack("<IH", 8, len(entries)) + table + b"\0" * 4 + extra)
     row = struct.pack(f"<{width}H", *((x * 127) & 0xFFFF for x in range(width)))
-    path.write_bytes(head.ljust(total, b"\0") + row * height)
+    second, second_at = b"", 0
+    if preview:
+        jpeg, pw, ph = preview
+        second_at = total + len(row) * height
+        data_at = second_at + 2 + 12 * 12 + 4
+        shorts = struct.pack("<3H", 8, 8, 8)
+        fields = [(254, 4, 1, 1), (256, 4, 1, pw), (257, 4, 1, ph), (258, 3, 3, data_at),
+                  (259, 3, 1, 7), (262, 3, 1, 6), (273, 4, 1, data_at + len(shorts)),
+                  (274, 3, 1, 1), (277, 3, 1, 3), (278, 4, 1, ph), (279, 4, 1, len(jpeg)),
+                  (284, 3, 1, 1)]
+        second = (struct.pack("<H", len(fields))
+                  + b"".join(struct.pack("<HHII", *f) for f in fields)
+                  + b"\0" * 4 + shorts + jpeg)
+    head = (b"II*\0" + struct.pack("<IH", 8, len(entries)) + table
+            + struct.pack("<I", second_at) + extra)
+    path.write_bytes(head.ljust(total, b"\0") + row * height + second)
 
 
 @pytest.fixture
@@ -234,6 +251,25 @@ def test_real_dng_is_demosaiced(tmp_path):
     from PIL import Image
     with Image.open(tmp_path / "preview.jpg") as im:
         assert (im.format, im.size) == ("JPEG", (512, 384))
+
+
+@needs_rawpy
+def test_embedded_preview_is_preferred_even_over_the_pixel_limit(tmp_path):
+    """Extracting the preview does not load the sensor image, so a file too
+    large for a demosaic still works. The size reported is the sensor's."""
+    import io
+
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.effect_noise((640, 480), 50).convert("RGB").save(buf, "JPEG")
+    for declared in (None, (20_000, 20_000)):
+        make_dng(tmp_path / "source.raw", 512, 384, declared=declared,
+                 preview=(buf.getvalue(), 640, 480))
+        result = _decode(tmp_path)
+        assert (result.method, result.width, result.height) == (
+            "embedded_jpeg", *(declared or (512, 384)))
+        with Image.open(tmp_path / "preview.jpg") as im:
+            assert (im.format, im.size) == ("JPEG", (640, 480))
 
 
 @needs_rawpy
