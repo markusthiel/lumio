@@ -13,6 +13,7 @@ import { ZodError } from "zod";
 
 import { config } from "./config.js";
 import { parseTrustProxy } from "./lib/trust-proxy.js";
+import { rateLimitKey } from "./lib/rate-limit-key.js";
 import { logger, loggerOptions } from "./logger.js";
 import { bootstrap } from "./bootstrap.js";
 import { prisma } from "./db.js";
@@ -161,6 +162,7 @@ async function buildServer() {
     max: 300,
     timeWindow: "1 minute",
     skipOnError: true,
+    keyGenerator: (req) => rateLimitKey(req.ip),
   });
 
   // Lumio-Plugins
