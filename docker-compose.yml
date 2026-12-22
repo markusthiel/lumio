@@ -29,6 +29,9 @@ services:
       # Adressen/Bereiche, deren X-Forwarded-*-Header Caddy übernimmt (#86).
       # Leer zählt wie ungesetzt, darum der Default schon hier.
       - LUMIO_TRUSTED_PROXIES=${LUMIO_TRUSTED_PROXIES:-private_ranges}
+      # true only for a proxy on this same host, see docs/SELFHOSTING.md,
+      # "Behind a proxy or CDN". Default: the Docker gateway is not a proxy.
+      - LUMIO_TRUST_DOCKER_GATEWAY=${LUMIO_TRUST_DOCKER_GATEWAY:-false}
       - LUMIO_S3_HOST=${LUMIO_S3_HOST:-:81}
       # Optional: Wildcard-Hostname für Tenant-Subdomains. Default ist
       # ein internes Pseudo-Host (127.0.0.1:9), das niemals von außen

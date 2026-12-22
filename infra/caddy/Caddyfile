@@ -71,14 +71,28 @@
 # determined. Caddy's default appends to the incoming list instead, and the API
 # (LUMIO_API_TRUST_PROXY=true) would then use its leftmost, unchecked entry.
 # Every reverse_proxy to the API or the frontend needs this import.
+# lumio_client_ip is set at the top of (lumio_app).
 (lumio_client_address) {
-	header_up X-Forwarded-For {client_ip}
+	header_up X-Forwarded-For {vars.lumio_client_ip}
 }
 
 # Gemeinsamer Block-Inhalt für alle App-Blöcke (Hauptdomain, Wildcard,
 # Custom-Domain-Catch-All). Snippets in Caddy v2 werden mit & am Anfang
 # referenziert und mit `import` eingebunden.
 (lumio_app) {
+	# The Docker gateway is not a proxy, although its address is private: on a
+	# network without IPv6, Docker passes IPv6 visitors on from that address, so
+	# a forwarded address coming from there may be made up by the visitor. Those
+	# requests count under the gateway address itself. A proxy on the same host
+	# looks identical; LUMIO_TRUST_DOCKER_GATEWAY=true is for that setup. See
+	# docs/SELFHOSTING.md, "Behind a proxy or CDN".
+	#
+	# entrypoint.sh fills in the gateway. If it did not (older image), no private
+	# address is believed.
+	@docker_gateway remote_ip {$LUMIO_UNTRUSTED_GATEWAYS:private_ranges}
+	vars lumio_client_ip {client_ip}
+	vars @docker_gateway lumio_client_ip {remote_host}
+
 	reverse_proxy /api/* api:3001 {
 		import lumio_client_address
 	}
