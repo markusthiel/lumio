@@ -55,6 +55,7 @@ import {
   disconnectAccount,
   getConnectStatus,
 } from "../services/print/stripe-connect.js";
+import { PrintOrderError } from "../services/print/order-error.js";
 import {
   transitionOrder,
   COLLECT_PAYMENT_METHODS,
@@ -1346,6 +1347,8 @@ export async function registerPrintShopRoutes(app: FastifyInstance) {
     trackingCarrier: z.string().max(100).optional(),
     trackingUrl: z.string().url().optional(),
     reason: z.string().max(500).optional(),
+    // 'refund' only: the money was given back outside Lumio.
+    external: z.boolean().optional(),
     // Required (non-blank) by transitionOrder() when marking an
     // offline_invoice order paid — validated there via
     // isMissingRequiredPaymentReference(), not here, since it depends
@@ -1398,6 +1401,7 @@ export async function registerPrintShopRoutes(app: FastifyInstance) {
           ...(body.type === "cancel" || body.type === "refund"
             ? { reason: body.reason }
             : {}),
+          ...(body.type === "refund" ? { external: body.external } : {}),
           ...(body.type === "mark_paid"
             ? { paymentReference: body.paymentReference }
             : {}),
@@ -1415,6 +1419,9 @@ export async function registerPrintShopRoutes(app: FastifyInstance) {
         });
         return { ok: true };
       } catch (err) {
+        if (err instanceof PrintOrderError) {
+          return reply.status(409).send({ error: err.code, message: err.message });
+        }
         return reply.status(400).send({
           error: "transition_failed",
           message: err instanceof Error ? err.message : "Fehler",

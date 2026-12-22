@@ -17,7 +17,7 @@ vi.mock("../../db.js", () => ({
   },
 }));
 vi.mock("../../config.js", () => ({
-  config: { STRIPE_SECRET_KEY: "sk_test_x" },
+  config: { STRIPE_SECRET_KEY: "sk_test_x", LOG_LEVEL: "silent", NODE_ENV: "test" },
 }));
 
 const load = () => import("./payment.js");
@@ -49,7 +49,7 @@ describe("cancelPaymentIntentForOrder", () => {
     retrieve.mockResolvedValue({ id: "pi_1", status: "requires_payment_method" });
     const { cancelPaymentIntentForOrder } = await load();
     await cancelPaymentIntentForOrder("o1");
-    expect(retrieve).toHaveBeenCalledWith("pi_1", { stripeAccount: "acct_1" });
+    expect(retrieve).toHaveBeenCalledWith("pi_1", {}, { stripeAccount: "acct_1" });
     expect(cancel).toHaveBeenCalledWith("pi_1", undefined, {
       stripeAccount: "acct_1",
     });
@@ -62,14 +62,17 @@ describe("cancelPaymentIntentForOrder", () => {
     expect(cancel).not.toHaveBeenCalled();
   });
 
-  it.each(["succeeded", "processing"])(
+  it.each([
+    ["succeeded", "online_payment_received"],
+    ["processing", "online_payment_processing"],
+  ])(
     "refuses when the payment is %s, so the order is not switched",
-    async (status) => {
+    async (status, code) => {
       retrieve.mockResolvedValue({ id: "pi_1", status });
       const { cancelPaymentIntentForOrder } = await load();
-      await expect(cancelPaymentIntentForOrder("o1")).rejects.toThrow(
-        /bezahlt/
-      );
+      await expect(cancelPaymentIntentForOrder("o1")).rejects.toMatchObject({
+        code,
+      });
       expect(cancel).not.toHaveBeenCalled();
     }
   );

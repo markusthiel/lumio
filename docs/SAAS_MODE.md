@@ -98,13 +98,13 @@ Stripe must inform Lumio when a payment goes through or a subscription is cancel
 
 In the Stripe Dashboard → Developers → Webhooks → Add endpoint:
 
-- **Endpoint URL:** `https://studio.your-saas-domain.com/api/billing/webhook`
+- **Endpoint URL:** `https://studio.your-saas-domain.com/api/v1/billing/webhook`
 - **Events:**
   - `customer.subscription.created`
   - `customer.subscription.updated`
   - `customer.subscription.deleted`
   - `customer.subscription.trial_will_end`
-  - `invoice.payment_succeeded`
+  - `invoice.paid`
   - `invoice.payment_failed`
   - `checkout.session.completed`
 
@@ -117,10 +117,14 @@ STRIPE_WEBHOOK_SECRET=whsec_...
 Restart the API:
 
 ```bash
-docker compose restart api
+docker compose up -d api
 ```
 
 Test: in the webhook detail in Stripe click "Send test webhook" → the event should appear in the API logs.
+
+This endpoint listens to events on your own account. Online payment in the
+print shop needs a second endpoint for connected accounts with its own secret,
+see [PRINT_SHOP.md](PRINT_SHOP.md#online-payment-stripe-connect).
 
 ### 6. Create a super admin
 

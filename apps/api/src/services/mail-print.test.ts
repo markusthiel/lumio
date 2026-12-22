@@ -133,4 +133,24 @@ describe("print order mails", () => {
     expect(m.text).toContain("Online (Stripe) — paid");
     expect(m.text).not.toContain("payment pending");
   });
+
+  it("late-payment mail says so in every locale, without calling it a new order", async () => {
+    const { tmplPrintOrderNotifyStudio } = await load();
+    const subjects = new Set<string>();
+    for (const locale of MAIL_LOCALES) {
+      const opts = {
+        studioName: "Studio X",
+        order: order("cash_on_delivery"),
+        baseUrl: "https://example.test",
+        locale,
+      };
+      const m = tmplPrintOrderNotifyStudio({ ...opts, latePayment: true });
+      expect(m.subject).toContain("P-1001");
+      expect(m.subject).not.toBe(tmplPrintOrderNotifyStudio(opts).subject);
+      expect(m.text).toContain("Stripe");
+      expect(m.text).toContain("/studio/print-shop/orders/o1");
+      subjects.add(m.subject);
+    }
+    expect(subjects.size).toBe(MAIL_LOCALES.length);
+  });
 });

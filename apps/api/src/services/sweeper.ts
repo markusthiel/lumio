@@ -21,6 +21,10 @@
  *     upload and storage object),
  *     see services/stale-uploads.ts.
  *
+ *   - open print payments: every 6h. Asks Stripe about online print orders
+ *     still waiting for their payment, records missed payments and expires
+ *     abandoned orders, see services/print/payment-reconcile.ts.
+ *
  * Warum hier und nicht im Worker selbst: der Worker hat keinen
  * eingebauten Scheduler (kein Celery-Beat-Container). Die API läuft
  * als langlebiger Prozess und kann das easy übernehmen. Bei
@@ -38,6 +42,7 @@ import { writeMrrSnapshot } from "./mrr.js";
 import { processBroadcast } from "./broadcast.js";
 import { computeStorageBytes } from "./usage.js";
 import { cleanupStaleUploads } from "./stale-uploads.js";
+import { sweepOpenPrintPayments } from "./print/payment-reconcile.js";
 import { getPlan, effectiveStorageBytes } from "./plans.js";
 import { tmplStorageWarning, tmplGalleryExpiring, tmplTrialReminder, tmplTrialCancelled, tmplWinback } from "./mail.js";
 import { studioNotifyEnabled } from "./notifications.js";
@@ -85,6 +90,8 @@ async function runOnce() {
     recalculateStorageUsage(),
     // Uploads never completed: free their storage and quota.
     cleanupStaleUploads(),
+    // Online print orders whose payment event is missing or never came.
+    sweepOpenPrintPayments(),
     // Galerien, die bald ablaufen → Studio-Mail (einmalig, mit Reset).
     checkExpiringGalleries(),
     // Mail-Log auf 30 Tage begrenzen.

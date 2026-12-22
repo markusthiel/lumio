@@ -88,3 +88,14 @@ def test_trigger_queues_a_watermark_sweep(monkeypatch):
     monkeypatch.setattr(consumer, "queue_sweep", lambda: queued.append(1))
     consumer._trigger_watermark_sweep()
     assert queued == [1]
+
+
+def test_minute_sweep_also_retries_stripe_events(monkeypatch):
+    import consumer
+
+    sent = []
+    monkeypatch.setattr(consumer.app, "send_task", lambda name, *a, **k: sent.append(name))
+
+    consumer._trigger_webhook_sweep()
+
+    assert sent == ["tasks.webhook_delivery.sweep", "tasks.billing.retry_stripe_events"]

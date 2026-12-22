@@ -20,6 +20,8 @@
     "create-super-admin:dev": "tsx src/scripts/create-super-admin.ts",
     "stripe-bootstrap": "node dist/scripts/stripe-bootstrap.js",
     "stripe-bootstrap:dev": "tsx src/scripts/stripe-bootstrap.ts",
+    "print-payments-reconcile": "node dist/scripts/print-payments-reconcile.js",
+    "print-payments-reconcile:dev": "tsx src/scripts/print-payments-reconcile.ts",
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {

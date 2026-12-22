@@ -16,9 +16,11 @@
 import Stripe from "stripe";
 import { prisma } from "../../db.js";
 import { config } from "../../config.js";
+import { logger } from "../../logger.js";
+import { PrintOrderError } from "./order-error.js";
 
 let _stripe: Stripe | null = null;
-function getStripe(): Stripe {
+export function getStripe(): Stripe {
   if (_stripe) return _stripe;
   if (!config.STRIPE_SECRET_KEY) {
     throw new Error("STRIPE_SECRET_KEY not configured");
@@ -74,7 +76,9 @@ export async function createPaymentIntentForOrder(
         paymentIntentId: existing.id,
       };
     }
-    // sonst neu erstellen (alter PI ist canceled/failed)
+    // Only a cancelled intent may be replaced. A second one beside a
+    // payment that went through would let the customer pay twice.
+    if (existing.status !== "canceled") throw paidMeanwhile(existing.status);
   }
 
   // Direct-Charge-Modell: PaymentIntent wird AUF dem Connected Account
@@ -100,10 +104,20 @@ export async function createPaymentIntentForOrder(
     { stripeAccount: connect.stripeConnectedAccountId }
   );
 
-  await prisma.printOrder.update({
-    where: { id: orderId },
+  const { count } = await prisma.printOrder.updateMany({
+    where: { id: orderId, status: "pending_payment" },
     data: { stripePaymentIntentId: intent.id },
   });
+  if (count === 0) {
+    // Closed by the studio in the meantime: nobody may pay for it any more.
+    await getStripe().paymentIntents.cancel(intent.id, undefined, {
+      stripeAccount: connect.stripeConnectedAccountId,
+    });
+    throw new PrintOrderError(
+      "order_changed",
+      "Die Bestellung wurde inzwischen geaendert"
+    );
+  }
 
   return {
     clientSecret: intent.client_secret!,
@@ -111,100 +125,223 @@ export async function createPaymentIntentForOrder(
   };
 }
 
+function paidMeanwhile(intentStatus: string): PrintOrderError {
+  return intentStatus === "processing"
+    ? new PrintOrderError(
+        "online_payment_processing",
+        "Die Online-Zahlung des Kunden wird gerade verarbeitet"
+      )
+    : new PrintOrderError(
+        "online_payment_received",
+        "Der Kunde hat bereits online bezahlt"
+      );
+}
+
+/** Request options for the studio's connected account, where the
+ *  PaymentIntent, charge and refunds of the order live. An account connected
+ *  after the order was made is not that account: it would only answer that
+ *  it does not know the payment. */
+export async function connectedAccountOptions(order: {
+  tenantId: string;
+  createdAt: Date;
+}): Promise<{ stripeAccount: string }> {
+  const connect = await prisma.tenantStripeConnect.findUnique({
+    where: { tenantId: order.tenantId },
+  });
+  if (!connect || connect.createdAt > order.createdAt) {
+    throw new PrintOrderError(
+      "payment_account_missing",
+      "Stripe-Connect-Account nicht gefunden"
+    );
+  }
+  return { stripeAccount: connect.stripeConnectedAccountId };
+}
+
+/** Why an order cannot be paid through this installation, for good. */
+export type StripeUnreachable =
+  | "not_configured"
+  | "resource_missing"
+  | "account_invalid";
+
 /**
- * Erstellt einen Stripe-Refund fuer eine bereits bezahlte stripe_connect-
- * Order. Im Direct-Charge-Modell wird der Refund AUF dem Connected
- * Account erstellt (gleicher Account auf dem der Charge lebt). Die
- * application_fee_amount wird per default mitgerefunded — der Plattform-
- * Cut geht damit auch zurueck. Das ist die Konvention die wir wollen:
- * wenn der Endkunde sein Geld zurueckbekommt, soll Lumio auch nicht
- * den Cut behalten.
- *
- * Wenn die Order kein Stripe-Charge hat (paymentMode=offline_invoice
- * oder Charge fehlt), tut die Funktion nichts. Der Aufrufer ist dafuer
- * verantwortlich, dass transitionOrder('refund') trotzdem den Status
- * setzt — der Fotograf muss bei offline-Refund manuell sein Konto
- * abgleichen.
+ * Reads the PaymentIntent of an order. Two answers of Stripe are final: the
+ * account does not know the intent, or this key has no access to the account
+ * (after a switch between test and live keys, or when the account was closed
+ * or disconnected). Without a key there is nobody to ask. The order must not
+ * be stuck because of that. Every other error may go away and is thrown.
+ */
+export async function retrieveOrderIntent(
+  order: { tenantId: string; createdAt: Date; stripePaymentIntentId: string | null },
+  params?: Stripe.PaymentIntentRetrieveParams
+): Promise<
+  | { intent: Stripe.PaymentIntent; unreachable: null }
+  | { intent: null; unreachable: StripeUnreachable }
+> {
+  if (!config.STRIPE_SECRET_KEY) {
+    return { intent: null, unreachable: "not_configured" };
+  }
+  const opts = await connectedAccountOptions(order);
+  try {
+    const intent = await getStripe().paymentIntents.retrieve(
+      order.stripePaymentIntentId!,
+      params ?? {},
+      opts
+    );
+    return { intent, unreachable: null };
+  } catch (err) {
+    const { code, statusCode } = err as { code?: unknown; statusCode?: unknown };
+    if (
+      (code === "resource_missing" && statusCode === 404) ||
+      (code === "account_invalid" && statusCode === 403)
+    ) {
+      return { intent: null, unreachable: code };
+    }
+    throw err;
+  }
+}
+
+function stripeErrorCode(err: unknown): string | undefined {
+  const e = err as { code?: unknown; type?: unknown };
+  if (typeof e?.code === "string") return e.code;
+  return typeof e?.type === "string" ? e.type : undefined;
+}
+
+/**
+ * Refunds the online payment of an order in full, on the connected account
+ * (direct charge). Resolves only when Stripe reports the money as refunded;
+ * everything else throws a PrintOrderError and the caller must leave the
+ * order as it is. Safe to call again: refunds that exist already are
+ * looked up first, so a repeated call confirms the earlier one.
  */
 export async function refundStripeChargeForOrder(
   orderId: string
-): Promise<{ refunded: boolean; refundId?: string; reason?: string }> {
+): Promise<{ refundId: string; chargeId: string }> {
   const order = await prisma.printOrder.findUnique({
     where: { id: orderId },
   });
   if (!order) throw new Error("Order nicht gefunden");
-
-  if (order.paymentMode !== "stripe_connect") {
-    return { refunded: false, reason: "not_stripe_payment" };
-  }
-  if (!order.stripeChargeId) {
-    return { refunded: false, reason: "no_charge_yet" };
-  }
-
-  const connect = await prisma.tenantStripeConnect.findUnique({
-    where: { tenantId: order.tenantId },
-  });
-  if (!connect) {
-    return { refunded: false, reason: "no_connect_account" };
-  }
+  const opts = await connectedAccountOptions(order);
 
   try {
-    const refund = await getStripe().refunds.create(
+    const stripe = getStripe();
+    let chargeId = order.stripeChargeId;
+    if (!chargeId && order.stripePaymentIntentId) {
+      const intent = await stripe.paymentIntents.retrieve(
+        order.stripePaymentIntentId,
+        opts
+      );
+      if (intent.status === "succeeded") chargeId = idOf(intent.latest_charge);
+    }
+    if (!chargeId) {
+      throw new PrintOrderError(
+        "refund_no_online_payment",
+        "Zu dieser Bestellung gibt es keine Online-Zahlung"
+      );
+    }
+
+    const existing = await stripe.refunds.list(
+      { charge: chargeId, limit: 100 },
+      opts
+    );
+    const done = existing.data.filter((r) => r.status === "succeeded");
+    if (done.reduce((sum, r) => sum + r.amount, 0) >= order.totalCents) {
+      return { refundId: done[0].id, chargeId };
+    }
+    const pending = existing.data.find(
+      (r) => r.status === "pending" || r.status === "requires_action"
+    );
+    if (pending) throw refundPending(pending.id);
+
+    // Without an amount Stripe refunds what is left of the charge, and never
+    // more than that. The key only merges a double click; it changes every
+    // five minutes because Stripe also replays a stored *error* for a key,
+    // which would block a retry after the studio has topped up its balance.
+    const window = Math.floor(Date.now() / (5 * 60_000));
+    const refund = await stripe.refunds.create(
       {
-        charge: order.stripeChargeId,
-        // Default: refund_application_fee=true → Lumio gibt den Cut zurueck.
-        // Wenn das mal nicht gewollt ist (z.B. Storno-Gebuehr behalten),
-        // kann der Fotograf das manuell via Stripe-Dashboard machen.
-        refund_application_fee: true,
-        reverse_transfer: true,
+        charge: chargeId,
+        // Give the platform fee back too. Only valid when one was charged.
+        ...(order.applicationFeeCents > 0
+          ? { refund_application_fee: true }
+          : {}),
         metadata: {
           lumio_order_id: order.id,
           lumio_order_number: order.orderNumber,
         },
       },
-      { stripeAccount: connect.stripeConnectedAccountId }
+      { ...opts, idempotencyKey: `print-refund-${order.id}-${chargeId}-${window}` }
     );
-    return { refunded: true, refundId: refund.id };
+    if (refund.status === "succeeded") return { refundId: refund.id, chargeId };
+    if (refund.status === "failed" || refund.status === "canceled") {
+      throw new PrintOrderError(
+        "refund_failed",
+        "Stripe konnte die Erstattung nicht ausfuehren",
+        refund.failure_reason ?? undefined
+      );
+    }
+    throw refundPending(refund.id);
   } catch (err) {
-    // Stripe-Fehler nicht verschlucken — der Aufrufer entscheidet was
-    // damit zu tun. Wir loggen aber nicht den Stack hier; das macht
-    // die Route.
-    throw err;
+    if (err instanceof PrintOrderError) throw err;
+    logger.warn({ err, orderId }, "print.order.stripe_refund_failed");
+    throw new PrintOrderError(
+      "refund_failed",
+      "Stripe hat die Erstattung abgelehnt",
+      stripeErrorCode(err)
+    );
   }
+}
+
+function refundPending(refundId: string): PrintOrderError {
+  return new PrintOrderError(
+    "refund_pending",
+    "Stripe verarbeitet die Erstattung noch",
+    undefined,
+    refundId
+  );
+}
+
+/** Stripe returns related objects as an id, or in full when expanded. */
+export function idOf(ref: string | { id: string } | null | undefined): string | null {
+  return typeof ref === "string" ? ref : (ref?.id ?? null);
 }
 
 /**
  * Cancels the open PaymentIntent of an order so it can no longer be paid
- * online — used when the studio lets the customer pay on delivery
- * instead. Nothing to do when there is none or it is already cancelled.
- * Throws when the payment went through (or is processing) in the
- * meantime: the caller must not switch the order to pay-on-delivery then.
+ * online — before the order leaves 'pending_payment' for any reason other
+ * than that payment. Nothing to do when there is none or it is already
+ * cancelled. Throws when the payment went through (or is processing) in the
+ * meantime, or when Stripe did not confirm: the caller must leave the order
+ * alone then. Returns the reason when the payment is out of reach for good;
+ * the order may go on then, and its timeline should say so.
  */
 export async function cancelPaymentIntentForOrder(
   orderId: string
-): Promise<void> {
+): Promise<StripeUnreachable | null> {
   const order = await prisma.printOrder.findUnique({ where: { id: orderId } });
-  if (!order?.stripePaymentIntentId) return;
+  if (!order?.stripePaymentIntentId) return null;
 
-  const connect = await prisma.tenantStripeConnect.findUnique({
-    where: { tenantId: order.tenantId },
-  });
-  if (!connect) {
-    throw new Error(
-      "Stripe-Connect-Account nicht gefunden — PaymentIntent kann nicht storniert werden"
+  try {
+    const { intent, unreachable } = await retrieveOrderIntent(order);
+    if (unreachable) {
+      logger.warn({ orderId, unreachable }, "print.order.payment_unreachable");
+      return unreachable;
+    }
+    if (intent.status === "canceled") return null;
+    if (intent.status === "succeeded" || intent.status === "processing") {
+      throw paidMeanwhile(intent.status);
+    }
+    await getStripe().paymentIntents.cancel(
+      intent.id,
+      undefined,
+      await connectedAccountOptions(order)
+    );
+    return null;
+  } catch (err) {
+    if (err instanceof PrintOrderError) throw err;
+    logger.warn({ err, orderId }, "print.order.payment_cancel_failed");
+    throw new PrintOrderError(
+      "payment_cancel_failed",
+      "Die offene Online-Zahlung konnte bei Stripe nicht storniert werden"
     );
   }
-  const opts = { stripeAccount: connect.stripeConnectedAccountId };
-  const stripe = getStripe();
-  const intent = await stripe.paymentIntents.retrieve(
-    order.stripePaymentIntentId,
-    opts
-  );
-  if (intent.status === "canceled") return;
-  if (intent.status === "succeeded" || intent.status === "processing") {
-    throw new Error(
-      "Der Kunde hat gerade online bezahlt — Zahlung bei Lieferung nicht mehr moeglich"
-    );
-  }
-  await stripe.paymentIntents.cancel(intent.id, undefined, opts);
 }

@@ -295,10 +295,12 @@ def run() -> None:
 
 
 def _trigger_webhook_sweep() -> None:
-    """Schickt den Webhook-Retry-Sweep an Celery. Eine async send_task
-    ist günstig, blockiert den Read-Cycle nicht."""
+    """Schickt den Webhook-Retry-Sweep an Celery, and the one for incoming
+    Stripe events. Eine async send_task ist günstig, blockiert den
+    Read-Cycle nicht."""
     try:
         app.send_task("tasks.webhook_delivery.sweep")
+        app.send_task("tasks.billing.retry_stripe_events")
     except Exception:
         log.exception("consumer.webhook_sweep_send_failed")
 

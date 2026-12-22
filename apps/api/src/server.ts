@@ -27,7 +27,11 @@ import { registerAccessRoutes } from "./routes/access.js";
 import { registerCollectionLinkRoutes } from "./routes/collection-links.js";
 import { registerFileRoutes } from "./routes/files.js";
 import { registerProofingRoutes } from "./routes/proofing.js";
-import { registerBillingRoutes, registerMarketingOptOutRoutes } from "./routes/billing.js";
+import {
+  registerBillingRoutes,
+  registerMarketingOptOutRoutes,
+  registerStripeWebhookRoute,
+} from "./routes/billing.js";
 import { registerUnsubscribeRoute } from "./routes/unsubscribe.js";
 import { registerSignupRoutes } from "./routes/signup.js";
 import { registerCacheDefault } from "./plugins/cache-headers.js";
@@ -286,6 +290,8 @@ async function buildServer() {
       // Auto-Tag-Routes — Feature-Flag-gated (ai_tagging)
       await registerAutoTagRoutes(api);
       await registerCspRoutes(api);
+      // Also without BILLING_ENABLED: print shop payments need it.
+      await registerStripeWebhookRoute(api);
       if (config.BILLING_ENABLED) {
         await registerBillingRoutes(api);
         // AVV (Art. 28 DSGVO) ist das Vertragswerk zwischen Studio und

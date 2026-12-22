@@ -37,6 +37,18 @@ export function getStripe(): Stripe {
   return _stripe;
 }
 
+/** Whether customers can pay print orders online: the server needs the
+ *  secret key, the checkout form in the browser the publishable key, and
+ *  the Connect webhook has to work or no payment would ever be recorded.
+ *  Independent of BILLING_ENABLED, which is about studio subscriptions. */
+export function isOnlinePrintPaymentConfigured(): boolean {
+  return Boolean(
+    config.STRIPE_SECRET_KEY &&
+      config.STRIPE_PUBLISHABLE_KEY &&
+      config.STRIPE_CONNECT_WEBHOOK_SECRET
+  );
+}
+
 /** Helper: Stripe ist aktiv konfiguriert (Key vorhanden + Billing
  *  enabled). Routen können das prüfen bevor sie loslegen. */
 export function isStripeEnabled(): boolean {

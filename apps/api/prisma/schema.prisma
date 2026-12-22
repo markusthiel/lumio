@@ -1415,6 +1415,11 @@ model StripeWebhookEvent {
   status      String   @default("received")
   errorMessage String?
 
+  // Retries sent by the worker's sweep (tasks.billing.retry_stripe_events)
+  // for events that failed or stayed "received", and when the last one was.
+  attempts      Int       @default(0)
+  lastAttemptAt DateTime?
+
   // Beziehungs-Felder: bei welchem Tenant ist das angekommen?
   // Können auch null sein, wenn der Event vor dem Customer-Mapping
   // ankommt (z.B. checkout.session.completed bevor wir die customer-
@@ -2586,6 +2591,12 @@ model PrintOrder {
   /// Stripe-Referenzen (nur bei stripe_connect).
   stripePaymentIntentId String?  @unique
   stripeChargeId        String?
+
+  /// 'stripe' = Stripe confirmed the refund, 'external' = the studio
+  /// recorded a refund made outside Lumio. Null while nothing was refunded:
+  /// a cancelled or refunded order with a stripeChargeId and no
+  /// refundMethod still holds the customer's money.
+  refundMethod          String?
 
   /// Receipt/invoice reference for a manually confirmed offline_invoice
   /// payment (e.g. an invoice number). Required by the 'mark_paid'

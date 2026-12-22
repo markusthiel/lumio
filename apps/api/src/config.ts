@@ -194,7 +194,13 @@ const envSchema = z.object({
     .default("false")
     .transform((v) => v === "true"),
   STRIPE_SECRET_KEY: z.string().optional(),
+  /** Signing secret of the webhook endpoint for the platform's own events
+   *  (subscriptions, invoices). */
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
+  /** Signing secret of the second endpoint, for events on connected accounts
+   *  (print shop payments). Same URL, but Stripe gives every endpoint its
+   *  own secret. Without it no online print payment is offered. */
+  STRIPE_CONNECT_WEBHOOK_SECRET: z.string().optional(),
 
   // Cloudflare Turnstile (CAPTCHA) für den Self-Service-Signup. Nur aktiv,
   // wenn ein Secret gesetzt ist — sonst wird der Signup nicht gegated

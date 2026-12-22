@@ -182,6 +182,9 @@ function SettingsInner() {
     return <div className="text-sm text-ink-tertiary">{t("common.loading")}</div>;
   }
 
+  // The studio's own side; ready also needs the operator's settings.
+  const accountReady = !!connect?.chargesEnabled && connect.payoutsEnabled;
+
   return (
     <div className="space-y-6">
       {message && (
@@ -224,6 +227,11 @@ function SettingsInner() {
         title={t("printSettings.stripeTitle")}
         description={t("printSettings.stripeDesc")}
       >
+        {connect && !connect.platformReady && (
+          <p className="mb-3 text-sm text-semantic-warning">
+            {t("printSettings.platformNotReady")}
+          </p>
+        )}
         {!connect ? null : !connect.configured ? (
           <div>
             <div className="text-sm text-ink-secondary mb-3">
@@ -233,16 +241,18 @@ function SettingsInner() {
           </div>
         ) : (
           <div className="space-y-3">
-            <div className="text-sm">
-              {t("printSettings.statusLabel")}{" "}
-              {connect.ready ? (
-                <span className="text-semantic-success">{t("printSettings.statusReady")}</span>
-              ) : connect.detailsSubmitted ? (
-                <span className="text-semantic-warning">{t("printSettings.statusSubmitted")}</span>
-              ) : (
-                <span className="text-semantic-warning">{t("printSettings.statusIncomplete")}</span>
-              )}
-            </div>
+            {(connect.platformReady || !accountReady) && (
+              <div className="text-sm">
+                {t("printSettings.statusLabel")}{" "}
+                {accountReady ? (
+                  <span className="text-semantic-success">{t("printSettings.statusReady")}</span>
+                ) : connect.detailsSubmitted ? (
+                  <span className="text-semantic-warning">{t("printSettings.statusSubmitted")}</span>
+                ) : (
+                  <span className="text-semantic-warning">{t("printSettings.statusIncomplete")}</span>
+                )}
+              </div>
+            )}
             <div className="text-xs text-ink-tertiary space-y-0.5">
               <div>
                 {t("printSettings.accountId")}{" "}
@@ -257,7 +267,7 @@ function SettingsInner() {
               </div>
             </div>
             <div className="flex gap-2 flex-wrap">
-              {!connect.ready && (
+              {!accountReady && (
                 <Button onClick={startConnect} disabled={saving}>{t("printSettings.continueOnboarding")}</Button>
               )}
               <Button

@@ -28,6 +28,7 @@
 import { prisma } from "../../db.js";
 import { config } from "../../config.js";
 import { logger } from "../../logger.js";
+import { isOnlinePrintPaymentConfigured } from "../stripe-client.js";
 import Stripe from "stripe";
 
 let _stripe: Stripe | null = null;
@@ -50,6 +51,9 @@ export interface ConnectStatus {
   detailsSubmitted: boolean;
   /** true wenn der Tenant Print-Bestellungen online empfangen kann */
   ready: boolean;
+  /** false when the operator has not completed the Stripe settings, so no
+   *  studio on this installation can take online payments */
+  platformReady: boolean;
   onboardedAt: string | null;
 }
 
@@ -60,6 +64,7 @@ export async function getConnectStatus(
   const row = await prisma.tenantStripeConnect.findUnique({
     where: { tenantId },
   });
+  const platformReady = isOnlinePrintPaymentConfigured();
   if (!row) {
     return {
       configured: false,
@@ -68,6 +73,7 @@ export async function getConnectStatus(
       payoutsEnabled: false,
       detailsSubmitted: false,
       ready: false,
+      platformReady,
       onboardedAt: null,
     };
   }
@@ -77,7 +83,8 @@ export async function getConnectStatus(
     chargesEnabled: row.chargesEnabled,
     payoutsEnabled: row.payoutsEnabled,
     detailsSubmitted: row.detailsSubmitted,
-    ready: row.chargesEnabled && row.payoutsEnabled,
+    ready: platformReady && row.chargesEnabled && row.payoutsEnabled,
+    platformReady,
     onboardedAt: row.onboardedAt ? row.onboardedAt.toISOString() : null,
   };
 }
@@ -202,8 +209,28 @@ export async function disconnectAccount(tenantId: string): Promise<{ ok: boolean
   const activeOrders = await prisma.printOrder.count({
     where: {
       tenantId,
-      paymentMode: "stripe_connect",
-      status: { in: ["pending_payment", "confirmed", "paid", "in_production", "shipped"] },
+      OR: [
+        {
+          paymentMode: "stripe_connect",
+          status: {
+            in: [
+              "pending_payment",
+              "confirmed",
+              "paid",
+              "in_production",
+              "shipped",
+              "ready_for_pickup",
+            ],
+          },
+        },
+        // Closed, but the customer's money is still there: it can only be
+        // refunded while the account is connected.
+        {
+          status: { in: ["cancelled", "refunded"] },
+          stripeChargeId: { not: null },
+          refundMethod: null,
+        },
+      ],
     },
   });
   if (activeOrders > 0) {
