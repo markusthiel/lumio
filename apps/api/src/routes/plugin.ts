@@ -35,7 +35,7 @@ import { prisma } from "../db.js";
 import { generateGallerySlug } from "../services/ids.js";
 import { logEvent } from "../services/audit.js";
 import { deleteFiles, fileHasPrintOrders } from "../services/file-deletion.js";
-import { invalidateZipCacheForGallery } from "../services/zip-cache.js";
+import { galleriesShowingFiles, invalidateZipCacheForGallery } from "../services/zip-cache.js";
 import { galleryAccessWhere } from "../lib/gallery-access.js";
 import { FILE_ORDER_BY } from "../services/file-order.js";
 
@@ -290,11 +290,12 @@ export async function registerPluginRoutes(app: FastifyInstance) {
       });
       if (!file) return reply.status(404).send({ error: "not_found" });
 
+      const zipGalleries = await galleriesShowingFiles(gallery.id, [file.id]);
       const deletion = await deleteFiles([file]);
       if (!deletion.ok) {
         return reply.status(409).send(fileHasPrintOrders(deletion.ordered));
       }
-      await invalidateZipCacheForGallery(gallery.id);
+      await invalidateZipCacheForGallery(zipGalleries);
       await logEvent({
         tenantId: req.tenantId!,
         actorType: "user",

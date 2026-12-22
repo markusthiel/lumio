@@ -23,6 +23,7 @@ vi.mock("../db.js", () => ({
       createMany: linkCreateMany,
       deleteMany: linkDeleteMany,
     },
+    zipDownload: { updateMany: async () => ({ count: 0 }) },
   },
 }));
 vi.mock("../services/audit.js", () => ({ logEvent: vi.fn() }));

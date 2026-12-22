@@ -96,7 +96,10 @@ vi.mock("../services/storage.js", () => ({
   },
 }));
 vi.mock("../logger.js", () => ({ logger: { warn: h.warn, info: vi.fn(), error: vi.fn() } }));
-vi.mock("../services/zip-cache.js", () => ({ invalidateZipCacheForGallery: h.zip }));
+vi.mock("../services/zip-cache.js", () => ({
+  galleriesShowingFiles: async (id: string) => [id],
+  invalidateZipCacheForGallery: h.zip,
+}));
 vi.mock("../services/audit.js", () => ({ logEvent: h.audit }));
 vi.mock("../services/events.js", () => ({ publish: h.publish }));
 vi.mock("../services/queue.js", () => ({ enqueue: vi.fn(), Queues: {} }));

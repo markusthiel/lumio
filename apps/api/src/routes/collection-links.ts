@@ -16,6 +16,7 @@ import { prisma } from "../db.js";
 import { galleryAccessWhere } from "../lib/gallery-access.js";
 import { logEvent } from "../services/audit.js";
 import { enqueue, Queues } from "../services/queue.js";
+import { invalidateZipCacheForGallery } from "../services/zip-cache.js";
 
 const MAX_FILES = 10_000;
 
@@ -64,6 +65,9 @@ export async function registerCollectionLinkRoutes(app: FastifyInstance) {
       data: ordered.map((fileId, i) => ({ galleryId: gallery.id, fileId, sortIndex: start + i })),
       skipDuplicates: true,
     });
+    if (res.count > 0) {
+      await invalidateZipCacheForGallery(gallery.id, { log: app.log, reason: "files_linked" });
+    }
 
     // Wasserzeichen ist eine Rendition pro Datei. Fehlt sie, nachziehen –
     // gespeichert unter der Quellgalerie, der die Datei gehört.
@@ -109,6 +113,9 @@ export async function registerCollectionLinkRoutes(app: FastifyInstance) {
     const res = await prisma.galleryFileLink.deleteMany({
       where: { galleryId: gallery.id, fileId: { in: parsed.data.fileIds } },
     });
+    if (res.count > 0) {
+      await invalidateZipCacheForGallery(gallery.id, { log: app.log, reason: "files_unlinked" });
+    }
     await logEvent({
       tenantId: req.tenantId,
       actorType: "user",

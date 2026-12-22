@@ -36,7 +36,10 @@ vi.mock("../db.js", () => ({
     },
   },
 }));
-vi.mock("../services/zip-cache.js", () => ({ invalidateZipCacheForGallery: vi.fn() }));
+vi.mock("../services/zip-cache.js", () => ({
+  galleriesShowingFiles: async (id: string) => [id],
+  invalidateZipCacheForGallery: vi.fn(),
+}));
 vi.mock("../services/audit.js", () => ({ logEvent: vi.fn() }));
 vi.mock("../services/events.js", () => ({ publish }));
 
