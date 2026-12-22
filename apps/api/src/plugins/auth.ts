@@ -29,12 +29,13 @@ import fp from "fastify-plugin";
 
 import { config } from "../config.js";
 import { prisma } from "../db.js";
-import { isTenantOperational } from "../services/tenant.js";
+import { isTenantOperational, suspendedByBillingWhere } from "../services/tenant.js";
 import { getDefaultTenantId } from "../bootstrap.js";
 import { validateSession, type SessionContext } from "../services/auth.js";
 import { validateApiToken } from "../services/apiToken.js";
 import { normalizeHost } from "../lib/reserved-host.js";
 import { customDomainBlock } from "../lib/custom-domain.js";
+import { billingOnlyRule } from "./billing-only.js";
 
 export const SESSION_COOKIE = "lumio_session";
 
@@ -72,12 +73,18 @@ export type Credentials = Pick<FastifyRequest, "cookies" | "headers" | "ip">;
  * The valid session behind the cookie or bearer token, or null. Looks at the
  * current state every time, so long-lived connections (routes/ws.ts) can ask
  * again whether the caller still has access.
+ *
+ * Null for the owner of a studio that billing suspended, unless the caller
+ * passes `allowBillingOnly` and limits that session itself.
  */
-export async function resolveSession(req: Credentials): Promise<SessionContext | null> {
+export async function resolveSession(
+  req: Credentials,
+  opts: { allowBillingOnly?: boolean } = {}
+): Promise<SessionContext | null> {
   // 1a) Session aus Cookie auflösen
   const token = req.cookies?.[SESSION_COOKIE];
   if (token) {
-    const session = await validateSession(token);
+    const session = await validateSession(token, opts);
     if (session) return session;
   }
 
@@ -123,6 +130,7 @@ export async function resolveSession(req: Credentials): Promise<SessionContext |
             createdAt: new Date(),
           },
           isImpersonated: false,
+          billingOnly: false,
         };
       }
     }
@@ -157,9 +165,22 @@ async function plugin(app: FastifyInstance) {
     return s;
   });
 
-  app.addHook("preHandler", async (req: FastifyRequest, _reply: FastifyReply) => {
+  app.addHook("preHandler", async (req: FastifyRequest, reply: FastifyReply) => {
     // 1. Session aus Cookie oder Bearer-Token
-    req.session = await resolveSession(req);
+    req.session = await resolveSession(req, { allowBillingOnly: true });
+
+    // Suspended by billing: the owner reaches the billing page, nothing else.
+    if (req.session?.billingOnly) {
+      const rule = billingOnlyRule(req.method, req.routeOptions.url);
+      if (rule === "deny") {
+        return reply.status(403).send({
+          error: "billing_suspended",
+          message:
+            "This studio is suspended because of a missing payment. Choose a plan to reactivate it.",
+        });
+      }
+      if (rule === "anonymous") req.session = null;
+    }
 
     // 2. Tenant auflösen
     req.tenantId = await resolveTenant(req);
@@ -235,6 +256,28 @@ async function resolveTenant(req: FastifyRequest): Promise<string> {
   //     Wir setzen einen leeren String, jede Route die einen Tenant braucht,
   //     prüft das selbst (oder via requireTenant()).
   return "";
+}
+
+/**
+ * The studio that billing suspended and whose own host (<slug>.<base> or
+ * custom domain) this is, or "". Only for showing the sign-in form there:
+ * resolveTenant() keeps ignoring such a studio, so everything public of it
+ * stays offline.
+ */
+export async function billingSuspendedTenantOfHost(req: FastifyRequest): Promise<string> {
+  if (!config.BILLING_ENABLED) return "";
+  const host = normalizeHost((req.headers.host ?? "").split(":")[0]);
+  if (!host) return "";
+  const block = await customDomainBlock(host);
+  if (block?.kind === "platform") return "";
+  const tenant = await prisma.tenant.findFirst({
+    where: {
+      ...(block ? { id: block.owner.id } : { customDomain: host }),
+      ...suspendedByBillingWhere(),
+    },
+    select: { id: true },
+  });
+  return tenant?.id ?? "";
 }
 
 export default fp(plugin, { name: "lumio-auth" });

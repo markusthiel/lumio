@@ -12,8 +12,10 @@
  * einen Proxy kamen (X-Forwarded-For) — Caddys ask-Aufruf ist direkt.
  */
 import type { FastifyInstance } from "fastify";
+import { config } from "../config.js";
 import { prisma } from "../db.js";
 import { customDomainBlock } from "../lib/custom-domain.js";
+import { suspendedByBillingWhere } from "../services/tenant.js";
 
 const HOST_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
 
@@ -51,13 +53,17 @@ export async function registerTlsAskRoute(app: FastifyInstance) {
         return reply.status(404).send();
       }
 
+      const operational = { status: { in: ["active", "pending_deletion"] } };
       const tenant = await prisma.tenant.findFirst({
         where: {
           customDomain: { equals: domain, mode: "insensitive" },
           ...(block?.kind === "slug" ? { id: block.owner.id } : {}),
           // Gleiche Status wie die Tenant-Auflösung (plugins/auth.ts):
-          // nur Studios, die auch tatsächlich ausgeliefert werden.
-          status: { in: ["active", "pending_deletion"] },
+          // nur Studios, die auch tatsächlich ausgeliefert werden. Plus
+          // those billing suspended: the owner signs in there to pay.
+          ...(config.BILLING_ENABLED
+            ? { OR: [operational, suspendedByBillingWhere()] }
+            : operational),
         },
         select: { id: true },
       });

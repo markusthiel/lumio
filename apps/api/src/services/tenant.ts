@@ -11,6 +11,8 @@
  * name zurueck — Tenants ohne gesetzten oeffentlichen Namen
  * verhalten sich exakt wie vorher.
  */
+import type { Prisma } from "@prisma/client";
+
 import { config } from "../config.js";
 import { customDomainBlock } from "../lib/custom-domain.js";
 
@@ -37,12 +39,58 @@ export function tenantDisplayName(tenant: TenantWithNames): string {
  *
  * Suspended/archived (Super-Admin-Aktion) sind hier explizit nicht
  * drin — das sind Compliance-Pfade die Login blockieren sollen.
+ * The one exception, the owner of a studio that billing suspended, is
+ * decided by signInAccess() below.
  *
  * ACHTUNG: Das ist NICHT die richtige Pruefung fuer oeffentliche
  * Endkunden-Routen. Dafuer isTenantPubliclyVisible() benutzen.
  */
 export function isTenantOperational(status: string | null | undefined): boolean {
   return status === "active" || status === "pending_deletion";
+}
+
+/** What decides whether a studio is suspended, and by whom. */
+export interface TenantSuspension {
+  status: string;
+  billingSuspendedAt?: Date | null;
+}
+
+/**
+ * Suspended by the billing run for a missing payment, not by a super admin
+ * (who clears billingSuspendedAt). Never without BILLING_ENABLED: there is no
+ * billing page to sign in to then.
+ */
+export function isSuspendedByBilling(tenant: TenantSuspension): boolean {
+  return config.BILLING_ENABLED && tenant.status === "suspended" && !!tenant.billingSuspendedAt;
+}
+
+/** The same as a database condition. Ask only with BILLING_ENABLED. */
+export function suspendedByBillingWhere() {
+  return { status: "suspended", billingSuspendedAt: { not: null } } satisfies Prisma.TenantWhereInput;
+}
+
+/**
+ * How far a user of a studio gets in:
+ *
+ * - "full": the studio is operational.
+ * - "billing_only": the owner of a studio that billing suspended. Enough to
+ *   choose a plan and pay; plugins/billing-only.ts limits the routes.
+ * - "none": everybody else. Answer it like a wrong password, so the status
+ *   of a studio cannot be found out.
+ */
+export function signInAccess(
+  role: string,
+  tenant: TenantSuspension
+): "full" | "billing_only" | "none" {
+  if (isTenantOperational(tenant.status)) return "full";
+  return role === "owner" && isSuspendedByBilling(tenant) ? "billing_only" : "none";
+}
+
+/** Users for whom signInAccess() is not "none", as a database condition. */
+export function maySignInWhere(): Prisma.UserWhereInput {
+  const operational = { tenant: { status: { in: ["active", "pending_deletion"] } } };
+  if (!config.BILLING_ENABLED) return operational;
+  return { OR: [operational, { role: "owner", tenant: suspendedByBillingWhere() }] };
 }
 
 /**

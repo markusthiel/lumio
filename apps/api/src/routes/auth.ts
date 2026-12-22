@@ -26,7 +26,7 @@ import {
   hashPassword,
   verifyPassword,
 } from "../services/auth.js";
-import { SESSION_COOKIE } from "../plugins/auth.js";
+import { billingSuspendedTenantOfHost, SESSION_COOKIE } from "../plugins/auth.js";
 import {
   claimSetupToken,
   lookupSetupToken,
@@ -39,7 +39,13 @@ import {
 import { sendMail, tmplPasswordReset,
   tmplImpersonationNotice,
 } from "../services/mail.js";
-import { tenantDisplayName, isTenantOperational } from "../services/tenant.js";
+import {
+  isSuspendedByBilling,
+  isTenantOperational,
+  maySignInWhere,
+  signInAccess,
+  tenantDisplayName,
+} from "../services/tenant.js";
 import {
   challengeMatchesPassword,
   createLoginChallenge,
@@ -141,18 +147,18 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       // für den Apex-Login (Multi-Mode ohne Wildcard/Subdomain):
       //   a) Explizite Tenant-Wahl aus dem Picker (body.tenant = Slug)
       //   b) Email-Lookup: eindeutig → nehmen, mehrdeutig → Picker zeigen
-      let tenantId = req.tenantId;
+      // On the host of a studio billing suspended, only that studio counts:
+      // the lookup by address below could sign in to another one.
+      let tenantId = req.tenantId || (await billingSuspendedTenantOfHost(req));
 
       // (a) Explizite Wahl aus dem Picker-Flow
       if (!tenantId && body.tenant) {
         const chosen = await prisma.tenant.findUnique({
           where: { slug: body.tenant },
-          select: { id: true, status: true },
+          select: { id: true, status: true, billingSuspendedAt: true },
         });
-        if (
-          chosen &&
-          (chosen.status === "active" || chosen.status === "pending_deletion")
-        ) {
+        // Whether this user may sign in there is checked below.
+        if (chosen && (isTenantOperational(chosen.status) || isSuspendedByBilling(chosen))) {
           tenantId = chosen.id;
         }
       }
@@ -163,7 +169,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           where: {
             email: body.email,
             status: "active",
-            tenant: { status: { in: ["active", "pending_deletion"] } },
+            ...maySignInWhere(),
           },
           select: {
             tenantId: true,
@@ -221,7 +227,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         where: {
           tenantId_email: { tenantId, email: body.email },
         },
-        include: { tenant: { select: { status: true } } },
+        include: { tenant: { select: { status: true, billingSuspendedAt: true } } },
       });
 
       const validPwd = user
@@ -235,12 +241,13 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       //     in Karenzphase: Owner muss noch einloggen koennen, um die
       //     Loeschung zurueckzunehmen oder Daten zu exportieren. Schreib-
       //     vorgaenge sind dann via read-only-Plugin gesperrt)
+      //     ODER vom Billing gesperrt und der User ist Owner: that session
+      //     only reaches the billing page (plugins/billing-only.ts)
       // Bei suspended/archived behandeln wir das wie disabled — keine extra
       // Fehlermeldung, damit man von außen Tenant-Status nicht enumerieren
       // kann. Ein Super-Admin sieht ja sowieso direkt was los ist.
       const tenantLoginAllowed =
-        user?.tenant?.status === "active" ||
-        user?.tenant?.status === "pending_deletion";
+        !!user && signInAccess(user.role, user.tenant) !== "none";
       if (!user || user.status !== "active" || !validPwd || !tenantLoginAllowed) {
         await logEvent({
           tenantId,
@@ -317,6 +324,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           name: user.name,
           role: user.role,
         },
+        ...(created.billingOnly ? { billingOnly: true } : {}),
       };
     }
   );
@@ -346,14 +354,14 @@ export async function registerAuthRoutes(app: FastifyInstance) {
 
       const user = await prisma.user.findUnique({
         where: { id: claims.uid },
-        include: { tenant: { select: { status: true } } },
+        include: { tenant: { select: { status: true, billingSuspendedAt: true } } },
       });
       // Login waehrend pending_deletion erlaubt — siehe Begruendung
       // im POST /auth/login oben.
       if (
         !user ||
         user.status !== "active" ||
-        !isTenantOperational(user.tenant.status) ||
+        signInAccess(user.role, user.tenant) === "none" ||
         // The password was changed after it was checked in step 1.
         !challengeMatchesPassword(claims, user.passwordHash)
       ) {
@@ -406,6 +414,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           name: user.name,
           role: user.role,
         },
+        ...(created.billingOnly ? { billingOnly: true } : {}),
       };
     }
   );
@@ -570,13 +579,13 @@ export async function registerAuthRoutes(app: FastifyInstance) {
 
       const user = await prisma.user.findUnique({
         where: { id: claims.uid },
-        include: { tenant: { select: { status: true } } },
+        include: { tenant: { select: { status: true, billingSuspendedAt: true } } },
       });
       // pending_deletion erlauben — siehe Begruendung im POST /auth/login
       if (
         !user ||
         user.status !== "active" ||
-        !isTenantOperational(user.tenant.status) ||
+        signInAccess(user.role, user.tenant) === "none" ||
         // The password was changed after it was checked in step 1.
         !challengeMatchesPassword(claims, user.passwordHash)
       ) {
@@ -627,6 +636,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           name: user.name,
           role: user.role,
         },
+        ...(created.billingOnly ? { billingOnly: true } : {}),
       };
     }
   );
@@ -715,17 +725,21 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   // multi-Mode ohne Header), antworten wir mit {tenant: null} —
   // das Frontend entscheidet dann.
   app.get("/auth/tenant-context", async (req) => {
-    if (!req.tenantId) {
+    // A studio that billing suspended is no tenant for any other route, but
+    // its owner needs the sign-in form on the studio's own host.
+    const tenantId = req.tenantId || (await billingSuspendedTenantOfHost(req));
+    if (!tenantId) {
       return { tenant: null, branding: null, login: null };
     }
     const row = await prisma.tenant.findUnique({
-      where: { id: req.tenantId },
+      where: { id: tenantId },
       select: {
         id: true,
         name: true,
         displayName: true,
         slug: true,
         status: true,
+        billingSuspendedAt: true,
         // Login-Erscheinungsbild (tenant-weit, entkoppelt vom Branding)
         loginLogoKey: true,
         loginBackgroundKey: true,
@@ -748,7 +762,11 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       id: row.id,
       name: tenantDisplayName(row),
       slug: row.slug,
-      status: row.status as "active" | "suspended" | "archived",
+      // Visitors must not learn that the studio did not pay. Its owner reads
+      // it on the billing page after signing in.
+      status: isSuspendedByBilling(row)
+        ? "active"
+        : (row.status as "active" | "suspended" | "archived"),
     };
     const branding = await resolveTenantBranding(tenant.id);
     // Only the tenant's own storage keys; a stored URL or foreign key is
@@ -871,6 +889,8 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         backupCodesRemaining: remainingBackup,
       },
       tenant,
+      // Suspended by billing: every route outside the billing page answers 403.
+      billingOnly: req.session.billingOnly === true,
       studioAccent,
       studioTheme,
       studioLogoUrl,
@@ -1008,7 +1028,9 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       const user = await prisma.user.findUnique({
         where: { id: found.userId },
         include: {
-          tenant: { select: { name: true, displayName: true, status: true } },
+          tenant: {
+            select: { name: true, displayName: true, status: true, billingSuspendedAt: true },
+          },
         },
       });
       // A setup link is for invited users only. Someone disabled before they
@@ -1016,7 +1038,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       if (!user || user.status !== "invited") {
         return reply.status(404).send({ error: "invalid_or_expired" });
       }
-      if (!isTenantOperational(user.tenant.status)) {
+      if (signInAccess(user.role, user.tenant) === "none") {
         return reply.status(409).send({ error: "tenant_inactive" });
       }
       return {
@@ -1053,14 +1075,14 @@ export async function registerAuthRoutes(app: FastifyInstance) {
 
       const user = await prisma.user.findUnique({
         where: { id: found.userId },
-        include: { tenant: { select: { status: true } } },
+        include: { tenant: { select: { status: true, billingSuspendedAt: true } } },
       });
       // A setup link is for invited users only. Someone disabled before they
       // accepted the invitation must not activate the account with it.
       if (!user || user.status !== "invited") {
         return reply.status(404).send({ error: "invalid_or_expired" });
       }
-      if (!isTenantOperational(user.tenant.status)) {
+      if (signInAccess(user.role, user.tenant) === "none") {
         return reply.status(409).send({ error: "tenant_inactive" });
       }
 
@@ -1145,7 +1167,8 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   // Apex-Multi-Mode ohne Header ist tenantId leer — dann faechern wir
   // ueber die Adresse auf und mailen an jedes passende Studio (gedeckelt).
   //
-  // Disabled User: keine Mail. Suspended/archived Tenant: keine Mail.
+  // Disabled User: keine Mail. Suspended/archived Tenant: keine Mail, except
+  // to the owner of a studio that billing suspended (signInAccess).
   // Im "no-mail" Fall trotzdem 200, damit der Caller nicht zwischen
   // "User existiert nicht" und "User ist disabled" unterscheiden kann.
   app.post<{ Body: { email: string } }>(
@@ -1160,7 +1183,8 @@ export async function registerAuthRoutes(app: FastifyInstance) {
 
       // Answer first, work afterwards: lookup, token and mail take longer for
       // an address that has an account, and the caller could measure that.
-      requestPasswordReset(body.email, req.tenantId, req.ip).catch((err) =>
+      const tenantId = req.tenantId || (await billingSuspendedTenantOfHost(req));
+      requestPasswordReset(body.email, tenantId, req.ip).catch((err) =>
         app.log.error({ err }, "forgot-password: request failed")
       );
       return reply.send({ ok: true });
@@ -1191,10 +1215,12 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         where: {
           email,
           status: "active",
-          tenant: { status: { in: ["active", "pending_deletion"] } },
+          ...maySignInWhere(),
         },
         include: {
-          tenant: { select: { name: true, displayName: true, status: true } },
+          tenant: {
+            select: { name: true, displayName: true, status: true, billingSuspendedAt: true },
+          },
         },
         orderBy: { createdAt: "asc" },
         take: MAX_FANOUT,
@@ -1239,7 +1265,9 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         tenantId_email: { tenantId, email },
       },
       include: {
-        tenant: { select: { name: true, displayName: true, status: true } },
+        tenant: {
+          select: { name: true, displayName: true, status: true, billingSuspendedAt: true },
+        },
       },
     });
 
@@ -1248,7 +1276,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
     if (
       user &&
       user.status === "active" &&
-      isTenantOperational(user.tenant.status)
+      signInAccess(user.role, user.tenant) !== "none"
     ) {
       // Not if the user was disabled or got another address meanwhile: the
       // link would go to an address that no longer belongs to the account.
@@ -1327,11 +1355,13 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       const user = await prisma.user.findUnique({
         where: { id: found.userId },
         include: {
-          tenant: { select: { name: true, displayName: true, status: true } },
+          tenant: {
+            select: { name: true, displayName: true, status: true, billingSuspendedAt: true },
+          },
         },
       });
       if (!user) return reply.status(404).send({ error: "invalid_or_expired" });
-      if (user.status !== "active" || !isTenantOperational(user.tenant.status)) {
+      if (user.status !== "active" || signInAccess(user.role, user.tenant) === "none") {
         return reply.status(409).send({ error: "user_or_tenant_inactive" });
       }
       return {
@@ -1375,10 +1405,10 @@ export async function registerAuthRoutes(app: FastifyInstance) {
 
       const user = await prisma.user.findUnique({
         where: { id: found.userId },
-        include: { tenant: { select: { status: true } } },
+        include: { tenant: { select: { status: true, billingSuspendedAt: true } } },
       });
       if (!user) return reply.status(404).send({ error: "invalid_or_expired" });
-      if (user.status !== "active" || !isTenantOperational(user.tenant.status)) {
+      if (user.status !== "active" || signInAccess(user.role, user.tenant) === "none") {
         return reply.status(409).send({ error: "user_or_tenant_inactive" });
       }
 
