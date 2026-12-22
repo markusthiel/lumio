@@ -150,6 +150,8 @@ export default function OrderDetailPage({
       await load();
       setMessage({ kind: "success", text: t("orderDetail.statusUpdated") });
     } catch (err) {
+      // A refund that failed or is still pending left an entry in the timeline.
+      if (type === "refund") await load();
       setMessage({
         kind: "danger",
         text: errText(err, t("common.error")),
@@ -1231,6 +1233,8 @@ function eventLabel(t: string, isPickupDelivery: boolean): string {
       return "orderDetail.evLatePayment";
     case "refund_failed":
       return "orderDetail.evRefundFailed";
+    case "refund_pending":
+      return "orderDetail.evRefundPending";
     case "mails_sent_late_payment":
       return "orderDetail.evMailsLatePayment";
     default:
