@@ -2570,10 +2570,25 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
       const exposeFilename = shouldExposeFilename(
         galleryRow?.customerLabelMode
       );
+      const access = visitor.accessId
+        ? await prisma.galleryAccess.findUnique({
+            where: { id: visitor.accessId },
+            select: {
+              finalizedAt: true,
+              canSelect: true,
+              canComment: true,
+              canDownload: true,
+            },
+          })
+        : null;
       // Watermark wird ausgeliefert, wenn watermarkEnabled UND der Kunde
       // sowieso keinen Download bekommt (sonst hätten sie das Original).
-      const useWatermark =
-        !!galleryRow?.watermarkEnabled && !galleryRow?.downloadEnabled;
+      // Wie beim Download zählt neben dem galerieweiten Schalter das Recht
+      // des Freigabe-Links.
+      const mayDownload =
+        !!galleryRow?.downloadEnabled &&
+        (!visitor.accessId || !!access?.canDownload);
+      const useWatermark = !!galleryRow?.watermarkEnabled && !mayDownload;
       // Tags nur durchreichen wenn der Studio das pro Galerie aktiviert
       // hat. Sonst bleiben FileTag-Joins komplett aus der Customer-Antwort
       // — auch wenn der File welche hat. Default: privacy by default.
@@ -2750,10 +2765,6 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
           distinct: ["fileId"],
         });
         myCommentFileIds = myComments.map((c) => c.fileId);
-        const access = await prisma.galleryAccess.findUnique({
-          where: { id: visitor.accessId },
-          select: { finalizedAt: true, canSelect: true, canComment: true },
-        });
         finalizedAt = access?.finalizedAt ?? null;
         canSelect = access?.canSelect ?? false;
         canComment = access?.canComment ?? false;

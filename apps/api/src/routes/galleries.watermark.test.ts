@@ -172,4 +172,35 @@ describe("GET /g/:slug/files with a watermark", () => {
       watermarkPending: false,
     });
   });
+
+  // Who may download gets the original anyway and sees clean images. That
+  // is the gallery switch AND, for a share link, the right of that link.
+  it.each([
+    ["anonymous visitor, downloads on", true, undefined, false],
+    ["anonymous visitor, downloads off", false, undefined, true],
+    ["link with download right, downloads on", true, true, false],
+    ["link with download right, downloads off", false, true, true],
+    ["link without download right, downloads on", true, false, true],
+    ["link removed meanwhile, downloads on", true, null, true],
+  ])("%s", async (_name, downloadEnabled, linkMayDownload, marked) => {
+    gallery(true, downloadEnabled);
+    const row = {
+      galleryId: "g1",
+      expiresAt: null,
+      passwordHash: null,
+      finalizedAt: null,
+      canSelect: true,
+      canComment: true,
+      canDownload: linkMayDownload,
+    };
+    // First lookup: loadVisitor checks the link. Second: its rights.
+    accessFindUnique
+      .mockResolvedValueOnce(row)
+      .mockResolvedValue(linkMayDownload === null ? null : row);
+    const f = await listed(
+      file("image", [...CLEAN, ["watermarked"]]),
+      linkMayDownload !== undefined
+    );
+    expect(f.webUrl).toBe(marked ? "https://s3/watermarked-0" : "https://s3/web-0");
+  });
 });
