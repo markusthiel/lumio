@@ -37,7 +37,11 @@ import { logEvent } from "./audit.js";
 import { writeMrrSnapshot } from "./mrr.js";
 import { processBroadcast } from "./broadcast.js";
 import { computeStorageBytes } from "./usage.js";
-import { cleanupIncomingLeftovers, cleanupStaleUploads } from "./stale-uploads.js";
+import {
+  cleanupIncomingLeftovers,
+  cleanupStaleUploads,
+  releaseRejectedUploads,
+} from "./stale-uploads.js";
 import { getPlan, effectiveStorageBytes } from "./plans.js";
 import { tmplStorageWarning, tmplGalleryExpiring, tmplTrialReminder, tmplTrialCancelled, tmplWinback } from "./mail.js";
 import { studioNotifyEnabled } from "./notifications.js";
@@ -85,6 +89,8 @@ async function runOnce() {
     recalculateStorageUsage(),
     // Uploads never completed: free their storage and quota.
     cleanupStaleUploads(),
+    // Uploads refused at completion: the same, once their address is dead.
+    releaseRejectedUploads(),
     // Objects written to an upload address after the upload was over.
     cleanupIncomingLeftovers(),
     // Galerien, die bald ablaufen → Studio-Mail (einmalig, mit Reset).

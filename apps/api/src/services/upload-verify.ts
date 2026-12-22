@@ -13,6 +13,7 @@
  * So /uploads/complete compares the stored object with the declaration
  * before anything is queued, and rejects the file if they differ.
  */
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../db.js";
 import { logger } from "../logger.js";
 import { publish } from "./events.js";
@@ -37,6 +38,31 @@ export type UploadRejection =
       actualBytes: bigint;
       versionId?: string;
     };
+
+/** files.errorMessage of uploads that were refused at completion. Their
+ *  object is deleted, unlike that of files that failed in the worker. */
+const REFUSED_UPLOAD_ERRORS = [
+  "upload_missing",
+  "size_mismatch",
+  "link_file_limit_reached",
+  "link_size_limit_reached",
+  "multipart_complete_failed",
+];
+
+/** Refused uploads that are still charged. The upload address outlives the
+ *  refusal, so an object can be stored again until it expires; after that
+ *  releaseRejectedUploads() (stale-uploads.ts) cleans up and sets
+ *  sizeBytes to 0. */
+export const refusedUploads: Prisma.FileWhereInput = {
+  status: "failed",
+  errorMessage: { in: REFUSED_UPLOAD_ERRORS },
+  sizeBytes: { gt: 0n },
+};
+
+/** Files of an upload link that take up room without being in its counters. */
+export function openLinkUploads(linkId: string): Prisma.FileWhereInput {
+  return { uploadLinkId: linkId, OR: [{ status: "uploading" }, refusedUploads] };
+}
 
 /** Compares what is stored under `storageKey` with the declared size.
  *  S3 errors other than "not found" are thrown, so the caller answers 500

@@ -34,6 +34,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ### Security
 - **An uploaded original could be replaced after it was checked.** The upload address of a file up to 100 MB stays valid for an hour, and it named the place the original is served from. A guest with an upload link could therefore swap a file after the studio had approved it. These uploads now go to a temporary place, and exactly the checked object is copied to the final one. Larger files are uploaded in parts, and their addresses stop working when the upload is completed. This applies to guest, studio and plug-in uploads. Objects written to an upload address after the upload was over are removed. The parts of a larger file can no longer be bigger than declared.
+- **The limits of an upload link (number of files, total size) only counted finished uploads.** Someone with the link could store more than allowed by starting uploads without finishing them. Started and refused uploads now count too, also when several start at the same moment. An aborted upload gives its place back after two hours without activity, as soon as somebody needs it.
+
+### Fixed
+- Uploads that were refused when they finished, and guest uploads the studio has rejected, no longer count towards the storage quota for good. Entries from before the update are corrected in the background.
 
 ## [0.121.0] - 2026-12-22
 

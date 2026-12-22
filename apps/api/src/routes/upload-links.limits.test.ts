@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * Per-link limits (maxFiles, maxBytesTotal) of public upload links.
  *
- * /uploads/init only rejects early against the completed counters; files in
- * flight are not reserved. The limits are enforced at /uploads/complete: the
+ * /uploads/init reserves the room (services/upload-link-limits.ts). At
+ * /uploads/complete the limits, which may have been lowered since, hold: the
  * file is claimed (uploading -> processing) and the link counters are raised
  * with a conditional update in one transaction, so the counters can never
  * exceed the limits and a file is never counted twice.
@@ -180,6 +180,7 @@ vi.mock("../services/storage.js", () => {
     presignUploadPart: async () => "https://s3.example/part",
     numberOfParts: () => 1,
     chunkSizeBytes: () => 8 * 1024 * 1024,
+    PRESIGN_PUT_TTL: 3600,
     MULTIPART_THRESHOLD: 100 * 1024 * 1024,
     deleteObject: h.deleteObject,
   };

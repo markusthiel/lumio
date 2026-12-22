@@ -24,7 +24,7 @@
  */
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { randomBytes } from "crypto";
+import { randomBytes, randomUUID } from "crypto";
 
 import { prisma } from "../db.js";
 import { sanitizeOriginalFilename } from "../lib/filename.js";
@@ -58,6 +58,7 @@ import {
 } from "../services/storage.js";
 import { notifyUploadReceived } from "../services/notifier.js";
 import { publish } from "../services/events.js";
+import { startLinkUploads } from "../services/upload-link-limits.js";
 import { checkStorageLimit } from "../services/usage.js";
 import { logEvent } from "../services/audit.js";
 import { checkUploadedSize, rejectUpload } from "../services/upload-verify.js";
@@ -225,6 +226,15 @@ function isUnlocked(
   // verifizieren wir per HMAC im Cookie-Plugin. Wenn Fastify-Cookie
   // unsigned Cookie zurückgibt, gilt nicht-unlocked.
   return cookie === "ok";
+}
+
+function linkLimitMessage(
+  error: "link_file_limit_reached" | "link_size_limit_reached",
+  maxFiles: number | null
+): string {
+  return error === "link_file_limit_reached"
+    ? `Dieser Link erlaubt nur ${maxFiles} Dateien insgesamt.`
+    : `Dieser Link hat sein Gesamt-Größen-Limit erreicht.`;
 }
 
 async function findOwnedGallery(req: FastifyRequest, galleryId: string) {
@@ -962,32 +972,10 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
         }
       }
 
-      // Per-Link-Limit: Anzahl Files
-      const additionalFiles = body.files.length;
-      if (
-        link.maxFiles !== null &&
-        link.uploadCount + additionalFiles > link.maxFiles
-      ) {
-        return reply.status(403).send({
-          error: "link_file_limit_reached",
-          message: `Dieser Link erlaubt nur ${link.maxFiles} Dateien insgesamt.`,
-        });
-      }
-
-      // Per-Link-Limit: Gesamt-Bytes
       const additionalBytes = body.files.reduce(
         (sum, f) => sum + BigInt(f.sizeBytes),
         0n
       );
-      if (
-        link.maxBytesTotal !== null &&
-        link.bytesUploaded + additionalBytes > link.maxBytesTotal
-      ) {
-        return reply.status(403).send({
-          error: "link_size_limit_reached",
-          message: `Dieser Link hat sein Gesamt-Größen-Limit erreicht.`,
-        });
-      }
 
       // Plan-Limit-Check für den Tenant (Billing-Check, identisch zum
       // Studio-Upload-Flow)
@@ -1003,44 +991,52 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
 
       // File-Records anlegen + Presigned URLs erzeugen.
       // uploadedVia='upload_link', publicVisibility='hidden'.
-      const uploads = [];
       // Hinten anhängen statt sortIndex 0 (#71).
       let nextSortIndex = await nextFileSortIndex(prisma, link.galleryId);
-      for (const f of body.files) {
-        const kind = detectFileKind(f.filename, f.mimeType);
+      const rows = body.files.map((f) => {
+        const id = randomUUID();
+        return {
+          id,
+          galleryId: link.galleryId,
+          sortIndex: nextSortIndex++,
+          originalFilename: f.filename,
+          // The address of a single PUT stays valid after completion, so it
+          // never names the key of the original; see services/upload-finalize.ts.
+          storageKey: uploadKey(
+            originalKey({
+              tenantId: link.gallery.tenantId,
+              galleryId: link.galleryId,
+              fileId: id,
+              filename: f.filename,
+            }),
+            f.sizeBytes
+          ),
+          mimeType: f.mimeType,
+          sizeBytes: BigInt(f.sizeBytes),
+          kind: detectFileKind(f.filename, f.mimeType),
+          status: "uploading",
+          uploadedVia: "upload_link",
+          uploadLinkId: link.id,
+          publicVisibility: "hidden",
+        };
+      });
 
-        const fileRow = await prisma.file.create({
-          data: {
-            galleryId: link.galleryId,
-            sortIndex: nextSortIndex++,
-            originalFilename: f.filename,
-            storageKey: "",
-            mimeType: f.mimeType,
-            sizeBytes: BigInt(f.sizeBytes),
-            kind,
-            status: "uploading",
-            uploadedVia: "upload_link",
-            uploadLinkId: link.id,
-            publicVisibility: "hidden",
-          },
+      // Per-Link-Limits (Anzahl, Gesamt-Bytes): counted together with open
+      // uploads, atomically; see services/upload-link-limits.ts.
+      const started = await startLinkUploads(link.id, rows);
+      if (started === "link_gone") {
+        return reply.status(404).send({ error: "not_found_or_expired" });
+      }
+      if (started !== "ok") {
+        return reply.status(403).send({
+          error: started,
+          message: linkLimitMessage(started, link.maxFiles),
         });
+      }
 
-        // The address of a single PUT stays valid after completion, so it
-        // never names the key of the original; see services/upload-finalize.ts.
-        const key = uploadKey(
-          originalKey({
-            tenantId: link.gallery.tenantId,
-            galleryId: link.galleryId,
-            fileId: fileRow.id,
-            filename: f.filename,
-          }),
-          f.sizeBytes
-        );
-
-        await prisma.file.update({
-          where: { id: fileRow.id },
-          data: { storageKey: key },
-        });
+      const uploads = [];
+      for (const [i, f] of body.files.entries()) {
+        const { id: fileId, storageKey: key } = rows[i];
 
         if (f.sizeBytes <= MULTIPART_THRESHOLD) {
           const uploadUrl = await presignPut({
@@ -1049,7 +1045,7 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
             contentLength: f.sizeBytes,
           });
           uploads.push({
-            fileId: fileRow.id,
+            fileId,
             method: "single" as const,
             uploadUrl,
             headers: { "Content-Type": f.mimeType },
@@ -1072,7 +1068,7 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
             partUrls.push({ partNumber: i, uploadUrl: url });
           }
           uploads.push({
-            fileId: fileRow.id,
+            fileId,
             method: "multipart" as const,
             uploadId,
             partSize,
@@ -1109,6 +1105,7 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
           id: body.fileId,
           uploadLinkId: link.id,
           galleryId: link.galleryId,
+          publicVisibility: { not: "rejected" },
         },
         select: {
           id: true,
@@ -1162,11 +1159,10 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
       upload.storageKey = await takeOverDirectUpload(upload, sizeCheck);
 
       // Claim the file (uploading -> processing) and count it against the
-      // link's limits in one transaction. Init only checks the completed
-      // counters, so this is where maxFiles/maxBytesTotal are enforced: the
-      // counter update only matches while the file still fits, and the
-      // claim makes sure a file is counted once even if it is completed
-      // twice in parallel.
+      // link's limits in one transaction. Init has reserved the room, but the
+      // studio may have lowered the limits since: the counter update only
+      // matches while the file still fits, and the claim makes sure a file
+      // is counted once even if it is completed twice in parallel.
       let outcome: "counted" | "already_claimed" | "no_room";
       try {
         outcome = await prisma.$transaction(async (tx) => {
@@ -1229,10 +1225,7 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
             upload.storageKey === file.storageKey ? sizeCheck.versionId : undefined,
         });
         // Same texts as in init: the upload page shows `message` to the guest.
-        const message =
-          error === "link_file_limit_reached"
-            ? `Dieser Link erlaubt nur ${link.maxFiles} Dateien insgesamt.`
-            : `Dieser Link hat sein Gesamt-Größen-Limit erreicht.`;
+        const message = linkLimitMessage(error, link.maxFiles);
         return reply.status(403).send({ error, message, fileId: file.id });
       }
 
@@ -1291,6 +1284,7 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
         where: {
           id: req.params.fileId,
           uploadLinkId: link.id,
+          publicVisibility: { not: "rejected" },
         },
       });
       if (!file) {

@@ -6,9 +6,8 @@
  * moves the row on. A client that never calls complete leaves the row, and
  * whatever it uploaded (a whole object or the parts of an unfinished
  * multipart upload), behind for good. The row also counts against the
- * tenant's storage quota (computeStorageBytes sums every row), and an
- * upload link's limits are only counted at complete, so anyone holding a
- * link could pile these up without limit.
+ * tenant's storage quota (computeStorageBytes sums every row) and against
+ * the limits of its upload link (services/upload-link-limits.ts).
  *
  * Run by the periodic sweeper. For each upload without activity for longer
  * than the cutoff:
@@ -50,6 +49,7 @@ import {
   MULTIPART_THRESHOLD,
   PRESIGN_PUT_TTL,
 } from "./storage.js";
+import { openLinkUploads, refusedUploads } from "./upload-verify.js";
 
 /** Uploads still "uploading" without activity for this long are given up.
  *  Activity is the row's updatedAt: init sets it, and both resign routes
@@ -61,9 +61,9 @@ import {
  *  The rows still count against the tenant's storage quota in the
  *  meantime (computeStorageBytes sums every row, checkStorageLimit runs
  *  at init when billing is enabled), so the wait cannot be used to go
- *  beyond the quota. Without billing (self-hosted) there is no quota:
- *  the per-file size limit caps each row, but how many rows a link holder
- *  can open in that time is bounded only by this cutoff. */
+ *  beyond the quota. Without billing (self-hosted) there is no quota; on
+ *  an upload link without limits, how many rows a link holder can open in
+ *  that time is bounded only by this cutoff. */
 export const STALE_UPLOAD_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** An upload address is dead after this long: its lifetime, and as much
@@ -259,6 +259,102 @@ async function cleanupOne(file: StaleFile, cutoff: Date, state: RunState): Promi
     return "orphaned";
   }
   return "removed";
+}
+
+/** Cleans the storage of a refused upload whose address is dead, and stops
+ *  charging the file: the row stays, so that the studio sees the failure,
+ *  but with size 0. On a storage error nothing changes. */
+async function releaseRejected(
+  file: { id: string; storageKey: string },
+  cutoff: Date
+): Promise<boolean> {
+  try {
+    if (file.storageKey) {
+      await abortMultipartUploadsForKey(file.storageKey).catch((err) => {
+        // The bucket's lifecycle rule removes the parts then.
+        if (!isUnsupported(err)) throw err;
+      });
+      const stored = await headObject(file.storageKey);
+      if (stored) await deleteObject(file.storageKey, stored.versionId);
+    }
+    const released = await prisma.file.updateMany({
+      where: { ...refusedUploads, id: file.id, updatedAt: { lt: cutoff } },
+      data: { sizeBytes: 0n },
+    });
+    return released.count > 0;
+  } catch (err) {
+    logger.warn({ err, fileId: file.id }, "sweeper.rejected_uploads.file_failed");
+    return false;
+  }
+}
+
+/** Releases refused uploads of all studios. */
+export async function releaseRejectedUploads(now: Date = new Date()): Promise<void> {
+  const cutoff = new Date(now.getTime() - UPLOAD_ADDRESS_DEAD_MS);
+  const failedIds: string[] = [];
+  let released = 0;
+  try {
+    for (let batch = 0; batch < STALE_UPLOAD_MAX_BATCHES; batch++) {
+      const files = await prisma.file.findMany({
+        where: {
+          ...refusedUploads,
+          updatedAt: { lt: cutoff },
+          ...(failedIds.length > 0 ? { id: { notIn: failedIds } } : {}),
+        },
+        select: { id: true, storageKey: true },
+        orderBy: { updatedAt: "asc" },
+        take: STALE_UPLOAD_BATCH,
+      });
+      for (const file of files) {
+        if (await releaseRejected(file, cutoff)) released++;
+        else failedIds.push(file.id);
+        // Storage is down or misconfigured; the next run tries again.
+        if (failedIds.length >= STALE_UPLOAD_MAX_STORAGE_ERRORS) return;
+      }
+      if (files.length < STALE_UPLOAD_BATCH) break;
+    }
+  } catch (err) {
+    logger.warn({ err }, "sweeper.rejected_uploads.failed");
+  } finally {
+    if (released > 0) logger.info({ released }, "sweeper.rejected_uploads.done");
+  }
+}
+
+/** Makes room on an upload link: gives up its open uploads whose address is
+ *  dead, oldest first, until the missing files and bytes are free. */
+export async function releaseIdleLinkUploads(
+  linkId: string,
+  missing: { files: number; bytes: bigint },
+  now: Date = new Date()
+): Promise<void> {
+  const cutoff = new Date(now.getTime() - UPLOAD_ADDRESS_DEAD_MS);
+  const files = await prisma.file.findMany({
+    where: { ...openLinkUploads(linkId), updatedAt: { lt: cutoff } },
+    select: {
+      id: true,
+      galleryId: true,
+      storageKey: true,
+      sizeBytes: true,
+      status: true,
+      gallery: { select: { tenantId: true } },
+    },
+    orderBy: { updatedAt: "asc" },
+    take: STALE_UPLOAD_BATCH,
+  });
+  const state: RunState = { multipartUnsupported: false, consecutiveStorageErrors: 0 };
+  let needFiles = missing.files;
+  let needBytes = missing.bytes;
+  for (const file of files) {
+    if (needFiles <= 0 && needBytes <= 0n) return;
+    if (state.consecutiveStorageErrors >= STALE_UPLOAD_MAX_STORAGE_ERRORS) return;
+    const freed =
+      file.status === "uploading"
+        ? ["removed", "orphaned"].includes(await cleanupOne(file, cutoff, state))
+        : await releaseRejected(file, cutoff);
+    if (!freed) continue;
+    needFiles--;
+    needBytes -= file.sizeBytes;
+  }
 }
 
 /**

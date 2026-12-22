@@ -30,6 +30,16 @@ vi.mock("../services/storage.js", async (orig) => ({
   ...(await orig<typeof import("../services/storage.js")>()),
   presignPut: async () => "https://s3.example/put",
 }));
+// The limits have their own test; here the rows just get recorded.
+vi.mock("../services/upload-link-limits.js", () => ({
+  startLinkUploads: async (_link: string, rows: { id: string; storageKey: string }[]) => {
+    for (const data of rows) {
+      fileCreate({ data });
+      fileUpdate({ data: { storageKey: data.storageKey.replace(data.id, "f1") } });
+    }
+    return "ok";
+  },
+}));
 vi.mock("../services/feature-flags.js", () => ({ isFeatureEnabled: async () => true }));
 vi.mock("../services/tenant.js", () => ({ isTenantPubliclyVisible: () => true }));
 vi.mock("../services/audit.js", () => ({ logEvent: async () => {} }));
