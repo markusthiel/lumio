@@ -105,6 +105,8 @@ describe("POST /account/email-change", () => {
 });
 
 describe.each([
+  ["forgot-password (studio)", "/auth/forgot-password", { email: USER.email }, "t1", 200],
+  ["forgot-password (apex)", "/auth/forgot-password", { email: USER.email }, "", 200],
   ["super admin reset", `/super/users/${USER.id}/password-reset`, {}, "t1", 404],
   ["owner reset", "/super/tenants/t1/owner-password-reset", { userId: USER.id }, "t1", 404],
 ])("%s", (_name, url, payload, tenantId, refused) => {

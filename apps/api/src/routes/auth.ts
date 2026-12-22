@@ -30,7 +30,7 @@ import { SESSION_COOKIE } from "../plugins/auth.js";
 import {
   claimSetupToken,
   lookupSetupToken,
-  createSetupToken,
+  createSetupTokenIf,
   lockUser,
   revokeOpenTokens,
   buildResetUrl,
@@ -1089,7 +1089,8 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   // Public, kein Auth. Rate-limited gegen Mail-Bombing. Liefert IMMER
   // 200, egal ob die E-Mail existiert — sonst wäre das ein User-Enumera-
   // tion-Vektor (man könnte testen, ob eine Mail bei einem Tenant
-  // existiert).
+  // existiert). The reply is sent before any lookup, so its timing does not
+  // give the answer away either.
   //
   // Tenant-Resolution greift wie ueberall: bei Subdomain/Custom-Domain
   // ist req.tenantId schon gesetzt und wir scopen auf den Tenant. Im
@@ -1109,137 +1110,153 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         .object({ email: z.string().email().toLowerCase().max(255) })
         .parse(req.body);
 
-      // Ohne Tenant-Kontext (Apex im Multi-Mode) koennen wir den Tenant
-      // nicht aus dem Host ableiten. Frueher gab es hier ein stilles
-      // No-Op — wer nur die Apex-Domain kennt, bekam nie eine Mail. Das
-      // trifft besonders Leute, die in mehreren Studios sind.
-      //
-      // Neu: ueber die Adresse alle in Frage kommenden Studios suchen und
-      // je eine Reset-Mail schicken. Die Mail nennt den Studio-Namen, die
-      // Empfaengerin kann also unterscheiden. Kein Enumerationsrisiko:
-      // die Antwort bleibt der generische 200 und alle Mails gehen an
-      // dieselbe Adresse, die der Anfragende ohnehin kontrollieren muss.
-      if (!req.tenantId) {
-        // Deckel gegen Mail-Bombing, falls eine Adresse in sehr vielen
-        // Studios haengt. Zusaetzlich zum Rate-Limit auf der Route.
-        const MAX_FANOUT = 10;
-        const users = await prisma.user.findMany({
-          where: {
-            email: body.email,
-            status: "active",
-            tenant: { status: { in: ["active", "pending_deletion"] } },
-          },
-          include: {
-            tenant: { select: { name: true, displayName: true, status: true } },
-          },
-          orderBy: { createdAt: "asc" },
-          take: MAX_FANOUT,
-        });
+      // Answer first, work afterwards: lookup, token and mail take longer for
+      // an address that has an account, and the caller could measure that.
+      requestPasswordReset(body.email, req.tenantId, req.ip).catch((err) =>
+        app.log.error({ err }, "forgot-password: request failed")
+      );
+      return reply.send({ ok: true });
+    }
+  );
 
-        for (const u of users) {
-          try {
-            const { token } = await createSetupToken({
-              userId: u.id,
-              kind: "reset",
-            });
-            const tpl = tmplPasswordReset({
-              locale: await userMailLocale(u.id),
-              displayName: u.name ?? u.email,
-              tenantName: tenantDisplayName(u.tenant),
-              resetUrl: buildResetUrl(token),
-              validHours: 24,
-              ipAddress: req.ip,
-            });
-            await sendMail({ to: u.email, ...tpl });
-            await logEvent({
-              tenantId: u.tenantId,
-              actorType: "user",
-              actorId: u.id,
-              action: "auth.password_reset_requested",
-              ipAddress: req.ip,
-              payload: { email: body.email, via: "apex_fanout" },
-            });
-          } catch (err) {
-            app.log.warn(
-              { err, userId: u.id },
-              "forgot-password: apex fanout mail send failed"
-            );
-          }
-        }
-        return reply.send({ ok: true });
-      }
-
-      const user = await prisma.user.findUnique({
+  /** Background part of POST /auth/forgot-password. */
+  async function requestPasswordReset(
+    email: string,
+    tenantId: string,
+    ip: string
+  ): Promise<void> {
+    // Ohne Tenant-Kontext (Apex im Multi-Mode) koennen wir den Tenant
+    // nicht aus dem Host ableiten. Frueher gab es hier ein stilles
+    // No-Op — wer nur die Apex-Domain kennt, bekam nie eine Mail. Das
+    // trifft besonders Leute, die in mehreren Studios sind.
+    //
+    // Neu: ueber die Adresse alle in Frage kommenden Studios suchen und
+    // je eine Reset-Mail schicken. Die Mail nennt den Studio-Namen, die
+    // Empfaengerin kann also unterscheiden. Kein Enumerationsrisiko:
+    // die Antwort bleibt der generische 200 und alle Mails gehen an
+    // dieselbe Adresse, die der Anfragende ohnehin kontrollieren muss.
+    if (!tenantId) {
+      // Deckel gegen Mail-Bombing, falls eine Adresse in sehr vielen
+      // Studios haengt. Zusaetzlich zum Rate-Limit auf der Route.
+      const MAX_FANOUT = 10;
+      const users = await prisma.user.findMany({
         where: {
-          tenantId_email: { tenantId: req.tenantId, email: body.email },
+          email,
+          status: "active",
+          tenant: { status: { in: ["active", "pending_deletion"] } },
         },
         include: {
           tenant: { select: { name: true, displayName: true, status: true } },
         },
+        orderBy: { createdAt: "asc" },
+        take: MAX_FANOUT,
       });
 
-      // Wir mailen nur wenn alles passt — kein Audit-Leak nach aussen.
-      // Aber wir loggen interne Versuche fuer Forensics.
-      if (
-        user &&
-        user.status === "active" &&
-        isTenantOperational(user.tenant.status)
-      ) {
-        const { token } = await createSetupToken({
-          userId: user.id,
-          kind: "reset",
-        });
-        const resetUrl = buildResetUrl(token);
+      for (const u of users) {
         try {
+          const link = await createSetupTokenIf(
+            { userId: u.id, kind: "reset" },
+            (now) => now.status === "active" && now.email === u.email
+          );
+          if (!link) continue;
           const tpl = tmplPasswordReset({
-            locale: await userMailLocale(user.id),
-            displayName: user.name ?? user.email,
-            tenantName: tenantDisplayName(user.tenant),
-            resetUrl,
+            locale: await userMailLocale(u.id),
+            displayName: u.name ?? u.email,
+            tenantName: tenantDisplayName(u.tenant),
+            resetUrl: buildResetUrl(link.token),
             validHours: 24,
-            ipAddress: req.ip,
+            ipAddress: ip,
           });
-          await sendMail({ to: user.email, ...tpl });
+          await sendMail({ to: u.email, ...tpl });
+          await logEvent({
+            tenantId: u.tenantId,
+            actorType: "user",
+            actorId: u.id,
+            action: "auth.password_reset_requested",
+            ipAddress: ip,
+            payload: { email, via: "apex_fanout" },
+          });
         } catch (err) {
           app.log.warn(
-            { err, userId: user.id },
-            "forgot-password: mail send failed"
+            { err, userId: u.id },
+            "forgot-password: apex fanout mail send failed"
           );
         }
-        await logEvent({
-          tenantId: user.tenantId,
-          actorType: "user",
-          actorId: user.id,
-          action: "auth.password_reset_requested",
-          ipAddress: req.ip,
-          payload: { email: body.email },
-        });
-      } else {
-        // Audit auch fuer fehlgeschlagene Versuche (kein User, disabled,
-        // tenant nicht active) — hilft bei Brute-Force-Forensik. Wir
-        // nutzen actorType=system, da es keinen identifizierten User
-        // gibt (der gesendete email-String allein konstituiert keinen
-        // Actor — er koennte willkuerlich sein).
-        await logEvent({
-          tenantId: req.tenantId,
-          actorType: "system",
-          actorId: null,
-          action: "auth.password_reset_no_op",
-          ipAddress: req.ip,
-          payload: {
-            email: body.email,
-            reason: !user
-              ? "user_not_found"
-              : user.status !== "active"
-              ? "user_not_active"
-              : "tenant_not_active",
-          },
-        });
       }
-
-      return reply.send({ ok: true });
+      return;
     }
-  );
+
+    const user = await prisma.user.findUnique({
+      where: {
+        tenantId_email: { tenantId, email },
+      },
+      include: {
+        tenant: { select: { name: true, displayName: true, status: true } },
+      },
+    });
+
+    // Wir mailen nur wenn alles passt — kein Audit-Leak nach aussen.
+    // Aber wir loggen interne Versuche fuer Forensics.
+    if (
+      user &&
+      user.status === "active" &&
+      isTenantOperational(user.tenant.status)
+    ) {
+      // Not if the user was disabled or got another address meanwhile: the
+      // link would go to an address that no longer belongs to the account.
+      const link = await createSetupTokenIf(
+        { userId: user.id, kind: "reset" },
+        (now) => now.status === "active" && now.email === user.email
+      );
+      if (!link) return;
+      const resetUrl = buildResetUrl(link.token);
+      try {
+        const tpl = tmplPasswordReset({
+          locale: await userMailLocale(user.id),
+          displayName: user.name ?? user.email,
+          tenantName: tenantDisplayName(user.tenant),
+          resetUrl,
+          validHours: 24,
+          ipAddress: ip,
+        });
+        await sendMail({ to: user.email, ...tpl });
+      } catch (err) {
+        app.log.warn(
+          { err, userId: user.id },
+          "forgot-password: mail send failed"
+        );
+      }
+      await logEvent({
+        tenantId: user.tenantId,
+        actorType: "user",
+        actorId: user.id,
+        action: "auth.password_reset_requested",
+        ipAddress: ip,
+        payload: { email },
+      });
+    } else {
+      // Audit auch fuer fehlgeschlagene Versuche (kein User, disabled,
+      // tenant nicht active) — hilft bei Brute-Force-Forensik. Wir
+      // nutzen actorType=system, da es keinen identifizierten User
+      // gibt (der gesendete email-String allein konstituiert keinen
+      // Actor — er koennte willkuerlich sein).
+      await logEvent({
+        tenantId,
+        actorType: "system",
+        actorId: null,
+        action: "auth.password_reset_no_op",
+        ipAddress: ip,
+        payload: {
+          email,
+          reason: !user
+            ? "user_not_found"
+            : user.status !== "active"
+            ? "user_not_active"
+            : "tenant_not_active",
+        },
+      });
+    }
+  }
 
   // -------------------------------------------------------------------------
   // GET /auth/reset-password/check?token=...
