@@ -1968,6 +1968,7 @@ export const fi = {
     statusReady: "✓ Verkkotilaukset voidaan ottaa käyttöön",
     statusSubmitted: "Käyttöönotto lähetetty — Stripe tarkistaa vielä",
     statusIncomplete: "Käyttöönotto kesken",
+    platformNotReady: "Verkkomaksua ei ole otettu kokonaan käyttöön tässä Lumio-asennuksessa (Stripe-avaimet tai Connect-webhook puuttuvat). Ennen kuin ylläpitäjä täydentää asetukset, asiakkaille tarjotaan vain maksua laskulla.",
     accountId: "Tilin tunnus:",
     chargesLabel: "Maksujen vastaanotto:",
     payoutsLabel: "Tilitykset:",

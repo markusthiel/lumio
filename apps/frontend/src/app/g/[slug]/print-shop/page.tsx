@@ -893,11 +893,16 @@ function CartStep({
         acceptedTerms,
       });
 
-      if (
-        r.payment.mode === "stripe_connect" &&
-        catalog.payment.stripePublishableKey &&
-        catalog.payment.stripeAccountId
-      ) {
+      if (r.payment.mode === "stripe_connect") {
+        // Never show the confirmation page for an online order nobody was
+        // able to pay for.
+        if (
+          !catalog.payment.stripePublishableKey ||
+          !catalog.payment.stripeAccountId
+        ) {
+          setError(t("apiError.onlinePaymentUnavailable"));
+          return;
+        }
         setStripeIntent({
           clientSecret: r.payment.clientSecret,
           publishableKey: catalog.payment.stripePublishableKey,

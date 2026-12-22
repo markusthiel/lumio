@@ -35,6 +35,7 @@ import {
   resolveDefaultCountry,
 } from "../services/print/shop.js";
 import { createPaymentIntentForOrder } from "../services/print/payment.js";
+import { isOnlinePrintPaymentConfigured } from "../services/stripe-client.js";
 import { getPrintProvider } from "../services/print/providers.js";
 import {
   confirmationTokenMatches,
@@ -184,6 +185,8 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
           })),
         }));
 
+      const onlinePayment =
+        isOnlinePrintPaymentConfigured() && !!connect?.chargesEnabled;
       return {
         gallery: { slug: req.params.slug, title: gal.galleryTitle },
         config: {
@@ -196,12 +199,12 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
           privacyUrl: cfg?.privacyUrl ?? null,
         },
         payment: {
-          stripeConnectReady: connect?.chargesEnabled ?? false,
+          stripeConnectReady: onlinePayment,
           offlineAvailable: true,
-          stripePublishableKey: connect?.chargesEnabled
+          stripePublishableKey: onlinePayment
             ? config.STRIPE_PUBLISHABLE_KEY ?? null
             : null,
-          stripeAccountId: connect?.chargesEnabled
+          stripeAccountId: onlinePayment
             ? connect.stripeConnectedAccountId
             : null,
         },
@@ -371,7 +374,7 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
         const connect = await prisma.tenantStripeConnect.findUnique({
           where: { tenantId: gal.tenantId },
         });
-        if (!connect?.chargesEnabled) {
+        if (!isOnlinePrintPaymentConfigured() || !connect?.chargesEnabled) {
           return reply.status(400).send({
             error: "online_payment_unavailable",
             message: "Online-Bezahlung ist aktuell nicht verfügbar.",

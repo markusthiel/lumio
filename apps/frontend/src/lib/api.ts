@@ -3915,6 +3915,8 @@ export const api = {
         payoutsEnabled: boolean;
         detailsSubmitted: boolean;
         ready: boolean;
+        /** false when the operator's Stripe settings are incomplete. */
+        platformReady: boolean;
         onboardedAt: string | null;
       };
     }>("/print-shop/config"),

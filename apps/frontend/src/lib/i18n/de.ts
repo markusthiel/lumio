@@ -1980,6 +1980,7 @@ export const de: LocaleDict = {
     statusReady: "✓ Online-Bestellungen aktivierbar",
     statusSubmitted: "Onboarding abgeschickt — Stripe verifiziert noch",
     statusIncomplete: "Onboarding unvollständig",
+    platformNotReady: "Die Online-Zahlung ist auf dieser Lumio-Installation nicht vollständig eingerichtet (Stripe-Schlüssel oder der Connect-Webhook fehlen). Bis der Betreiber das ergänzt, wird Kunden nur die Zahlung auf Rechnung angeboten.",
     accountId: "Account-ID:",
     chargesLabel: "Zahlungen einnehmen:",
     payoutsLabel: "Auszahlungen:",

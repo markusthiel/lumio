@@ -448,12 +448,27 @@ export async function registerBillingRoutes(app: FastifyInstance) {
     });
     return { portalUrl: portalSession.url };
   });
+}
+
+// =============================================================================
+// Stripe webhook
+// =============================================================================
+
+/**
+ * Registered whenever Stripe is configured, with or without
+ * BILLING_ENABLED: print shop payments use it on self-hosted installations
+ * as well.
+ */
+export async function registerStripeWebhookRoute(app: FastifyInstance) {
+  if (!config.STRIPE_SECRET_KEY) return;
 
   // -------------------------------------------------------------------------
   // POST /billing/webhook
   // -------------------------------------------------------------------------
   // Stripe schickt hier Events: subscription.created/updated/deleted,
-  // invoice.paid, invoice.payment_failed, checkout.session.completed.
+  // invoice.paid, invoice.payment_failed, checkout.session.completed; from
+  // the second endpoint (connected accounts) payment_intent.succeeded,
+  // payment_intent.payment_failed and account.updated.
   //
   // Verarbeitung:
   //   1. Signatur prüfen (constructEvent mit raw body)
@@ -466,10 +481,11 @@ export async function registerBillingRoutes(app: FastifyInstance) {
   // braucht oder failed, geht Stripe in den Retry-Backoff und unsere
   // Webhook-Delivery-Reputation sinkt. Alles aufwendige macht der Worker.
   app.post("/billing/webhook", async (req, reply) => {
-    if (!isStripeEnabled()) {
-      return reply.status(503).send({ error: "stripe_disabled" });
-    }
-    if (!config.STRIPE_WEBHOOK_SECRET) {
+    const secrets = [
+      config.STRIPE_WEBHOOK_SECRET,
+      config.STRIPE_CONNECT_WEBHOOK_SECRET,
+    ].filter((s): s is string => !!s);
+    if (secrets.length === 0) {
       app.log.error("billing.webhook.no_secret_configured");
       return reply.status(503).send({ error: "webhook_secret_missing" });
     }
@@ -488,16 +504,21 @@ export async function registerBillingRoutes(app: FastifyInstance) {
       return reply.status(400).send({ error: "bad_request" });
     }
 
-    let event: Stripe.Event;
-    try {
-      event = getStripe().webhooks.constructEvent(
-        rawBody,
-        sig,
-        config.STRIPE_WEBHOOK_SECRET
-      );
-    } catch (err) {
+    // Either endpoint may have sent it. Which handlers an event reaches is
+    // decided by its signed `account` field in the worker, not by the secret.
+    let event: Stripe.Event | null = null;
+    let lastError: unknown;
+    for (const secret of secrets) {
+      try {
+        event = getStripe().webhooks.constructEvent(rawBody, sig, secret);
+        break;
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    if (!event) {
       app.log.warn(
-        { err: err instanceof Error ? err.message : String(err) },
+        { err: lastError instanceof Error ? lastError.message : String(lastError) },
         "billing.webhook.signature_verification_failed"
       );
       return reply.status(400).send({ error: "invalid_signature" });
@@ -535,8 +556,8 @@ export async function registerBillingRoutes(app: FastifyInstance) {
 
     // Job in Redis-Stream legen. Stripe-Worker arbeitet das ab.
     // Wenn enqueue scheitert (Redis weg), bleibt der DB-Row mit
-    // status='received' stehen — ein Reconciler-Job könnte solche
-    // hängenden Events später nachholen (Roadmap).
+    // status='received' stehen; the worker's retry sweep
+    // (tasks.billing.retry_stripe_events) picks it up.
     try {
       await enqueue(Queues.STRIPE_WEBHOOK, {
         type: "stripe_webhook",
@@ -549,7 +570,7 @@ export async function registerBillingRoutes(app: FastifyInstance) {
       );
       // Trotzdem 200 zurückgeben — Stripe würde sonst retryen, was
       // den DB-Row nur dupliziert (nein, der unique-key fängt das,
-      // aber unnötiger Traffic). Reconciler kommt später.
+      // aber unnötiger Traffic). The retry sweep sends the job again.
     }
 
     return reply.status(200).send({ received: true });

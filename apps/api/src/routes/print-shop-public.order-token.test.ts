@@ -44,6 +44,10 @@ vi.mock("../services/print/orders.js", () => ({
   priceCart,
 }));
 vi.mock("../services/print/payment.js", () => ({ createPaymentIntentForOrder }));
+const onlineConfigured = vi.hoisted(() => ({ value: true }));
+vi.mock("../services/stripe-client.js", () => ({
+  isOnlinePrintPaymentConfigured: () => onlineConfigured.value,
+}));
 vi.mock("../services/print/providers.js", () => ({
   getPrintProvider: () => ({ label: "Self print" }),
 }));
@@ -337,6 +341,24 @@ describe("POST /g/:slug/print-shop/checkout", () => {
     });
     expect(res.statusCode).toBe(400);
     expect(res.json().error).toBe("photo_unavailable");
+  });
+
+  it("takes no online order the operator has not set up payments for", async () => {
+    onlineConfigured.value = false;
+    try {
+      createOrder.mockClear();
+      const app = await buildApp();
+      const res = await app.inject({
+        method: "POST",
+        url: "/g/demo/print-shop/checkout",
+        payload: { ...body, paymentMode: "stripe_connect" },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error).toBe("online_payment_unavailable");
+      expect(createOrder).not.toHaveBeenCalled();
+    } finally {
+      onlineConfigured.value = true;
+    }
   });
 });
 

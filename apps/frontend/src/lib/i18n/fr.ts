@@ -1966,6 +1966,7 @@ export const fr = {
     statusReady: "✓ Les commandes en ligne peuvent être activées",
     statusSubmitted: "Intégration soumise – Stripe toujours en cours de vérification",
     statusIncomplete: "Intégration incomplète",
+    platformNotReady: "Le paiement en ligne n'est pas entièrement configuré sur cette installation de Lumio (clés Stripe ou webhook Connect manquants). Tant que l'exploitant ne l'a pas complété, seul le paiement sur facture est proposé aux clients.",
     accountId: "Identifiant du compte :",
     chargesLabel: "Encaisser les paiements :",
     payoutsLabel: "Paiements :",

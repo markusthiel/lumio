@@ -1966,6 +1966,7 @@ export const en = {
     statusReady: "✓ Online orders can be enabled",
     statusSubmitted: "Onboarding submitted — Stripe still verifying",
     statusIncomplete: "Onboarding incomplete",
+    platformNotReady: "Online payment is not fully set up on this Lumio installation (Stripe keys or the Connect webhook are missing). Until the operator has completed it, clients are only offered payment by invoice.",
     accountId: "Account ID:",
     chargesLabel: "Collect payments:",
     payoutsLabel: "Payouts:",
