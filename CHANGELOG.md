@@ -49,6 +49,8 @@ One small database migration runs automatically at start.
 
 ### Added
 - Billing: the last payment is refunded at once when an owner requests the deletion of the studio within 14 days after the checkout (for a trial: after the sign-up), once per studio. The paid period ends with it: a studio that is taken back is read-only until a new plan is bought. The owners get a mail with the amount. Disputed payments are not refunded. (#207)
+### Changed
+- Billing: while a subscription is `past_due`, the plan cannot be changed until the open invoice is paid. Choosing a plan leads to that invoice. The Stripe portal opened from Lumio offers no plan change while a subscription of the studio is `past_due` or `unpaid`. Before, this only applied once the studio was read-only, so the credit of a plan change could settle the invoice without a payment. Paying and cancelling at the end of the period stay possible. (#211)
 
 ## [1.1.0] - 2026-12-22
 

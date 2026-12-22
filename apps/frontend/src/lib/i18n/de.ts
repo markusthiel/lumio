@@ -1739,6 +1739,8 @@ export const de: LocaleDict = {
     customDomainCardMany: "{n} Custom-Domains",
     unlimitedCustomDomains: "Unbegrenzte Custom-Domains",
     upToTeamMembers: "bis {n} Team-Mitglieder",
+    payFirstInfo:
+      "Eine Rechnung ist noch offen. Ein Planwechsel ist möglich, sobald sie bezahlt ist; die Planauswahl führt bis dahin zur Rechnung.",
     prorationInfo:
       "Plan-Wechsel wird sofort wirksam. Bei höher dann anteilige Berechnung. Bei niedriger Plan: Guthaben fürs nächste Intervall.",
     preparing: "Wird vorbereitet …",

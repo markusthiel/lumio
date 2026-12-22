@@ -1734,6 +1734,8 @@ export const it: LocaleDict = {
     customDomainCardMany: "{n} domini personalizzati",
     unlimitedCustomDomains: "Domini personalizzati illimitati",
     upToTeamMembers: "fino a {n} membri del team",
+    payFirstInfo:
+      "Una fattura è ancora aperta. Potrai cambiare piano dopo averla pagata; fino ad allora, la scelta di un piano apre la fattura.",
     prorationInfo:
       "Le modifiche al piano hanno effetto immediato. Gli upgrade sono calcolati proporzionalmente; i downgrade generano un credito per il periodo successivo.",
     preparing: "Preparazione …",

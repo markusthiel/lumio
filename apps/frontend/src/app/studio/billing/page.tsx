@@ -16,7 +16,7 @@ import { Button, Card } from "@/components/ui";
 import { useCatalogText } from "@/lib/catalog-i18n";
 import { useErrorText } from "@/lib/error-i18n";
 import { useBillingOnly } from "@/components/studio/BillingOnlyContext";
-import { checkoutWait, isPlanBooked } from "@/lib/billing-only";
+import { checkoutWait, isPlanBooked, mustPayFirst } from "@/lib/billing-only";
 
 /**
  * Plan & Speicher — Studio-Seite zum aktuellen Plan, Verbrauch und
@@ -552,7 +552,7 @@ export default function BillingPage() {
         </div>
         {sub?.hasStripeId && (
           <div className="text-ui-xs text-ink-tertiary mt-3">
-            {t("billing.prorationInfo")}
+            {t(mustPayFirst(sub) ? "billing.payFirstInfo" : "billing.prorationInfo")}
           </div>
         )}
       </Card>
