@@ -75,6 +75,19 @@ auch zum Deaktivieren. Nach `.env`-Änderung: `docker compose up -d api`.
 Jedes Studio hinterlegt eigene Lab-API-Zugangsdaten unter
 Print-Shop → Provider.
 
+## Bestellte Fotos
+
+Eine Bestellung wird vom Original des Fotos gedruckt. Ein Foto in einer
+Druckbestellung lässt sich deshalb weder löschen noch ablehnen. Studio und
+Duplikate-Dialog nennen die betroffenen Fotos. Das Lightroom-Plugin meldet, wie
+viele Fotos nicht entfernt werden konnten, und beim erneuten Veröffentlichen,
+welche erhalten blieben. Große Auswahlen werden in Blöcken zu 500 gelöscht: Ein
+Block mit einem bestellten Foto wird nicht gelöscht, die Blöcke davor schon.
+Verbergen geht immer und ändert nichts an der Bestellung. Wird ein bestelltes
+Foto aus Lightroom erneut veröffentlicht, bleibt die alte Version neben der
+neuen stehen. Bestellbar sind nur Fotos, die fertig verarbeitet und in der
+Galerie sichtbar sind.
+
 ## Einen neuen Provider hinzufügen
 
 1. Eintrag in der Registry (`providers.ts`): `key`, `label`, `market`,

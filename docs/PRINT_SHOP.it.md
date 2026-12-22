@@ -53,6 +53,10 @@ voce DB impostata tramite l'UI del super admin ha la precedenza sulle variabili
 env — anche per la disattivazione. Dopo aver modificato `.env`: `docker compose up -d api`.
 Ogni studio inserisce le proprie credenziali API del laboratorio sotto Print shop → Providers.
 
+## Foto ordinate
+
+Un ordine viene stampato dall'originale della foto, quindi una foto contenuta in un ordine di stampa non può essere eliminata né rifiutata. Lo studio e la finestra dei duplicati indicano le foto interessate. Il plugin di Lightroom indica quante foto non è stato possibile rimuovere e, in caso di ripubblicazione, quali sono state conservate. Le selezioni grandi vengono eliminate a blocchi di 500: un blocco che contiene una foto ordinata non viene eliminato, quelli precedenti sì. Nascondere la foto è sempre possibile e non modifica l'ordine. Se una foto ordinata viene ripubblicata da Lightroom, la versione precedente resta accanto a quella nuova. Si possono ordinare solo le foto elaborate e visibili nella galleria.
+
 ## Aggiungere un nuovo provider
 
 1. Una voce nel registry (`providers.ts`): `key`, `label`, `market`, `credentialFields`, `categories`, inizialmente `stage: "planned"` con `new NotImplementedAdapter("<key>")`.
