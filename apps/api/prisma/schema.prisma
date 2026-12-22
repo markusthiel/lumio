@@ -49,6 +49,10 @@ model Tenant {
   status      String   @default("active") // active | suspended | archived
   customDomain String? @unique
 
+  // Set while the billing run (30 days read-only) suspended the studio. A
+  // new subscription lifts only that suspension, never one by a super admin.
+  billingSuspendedAt DateTime?
+
   // Timestamp wann der Tenant archiviert wurde. Wird beim Archive-
   // Endpoint gesetzt, beim Unsuspend NICHT zurückgesetzt (archive ist
   // einseitig — Unsuspend funktioniert nur aus 'suspended', nicht aus
@@ -454,6 +458,9 @@ model Gallery {
   
   mode            String   @default("collaboration") // collaboration | presentation
   status          String   @default("draft")          // draft | live | archived
+  // Set when the billing run archived the gallery, not the studio itself.
+  // A new subscription puts exactly these galleries back online.
+  billingArchivedAt DateTime?
   // Art der Galerie (#104):
   //   "standard"   = hat eigene Dateien (File.galleryId)
   //   "collection" = Sammelgalerie, hat KEINE eigenen Dateien, sondern

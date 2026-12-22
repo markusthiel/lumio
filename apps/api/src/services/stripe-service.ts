@@ -18,7 +18,7 @@
  */
 import { prisma } from "../db.js";
 import { config } from "../config.js";
-import { logger } from "../logger.js";
+import { liftBillingRestrictions } from "./billing-archive.js";
 import { getStripe } from "./stripe-client.js";
 import type Stripe from "stripe";
 
@@ -86,142 +86,6 @@ export async function findTenantByStripeCustomerId(
     where: { stripeCustomerId: customerId },
     select: { id: true },
   });
-}
-
-/** Stripe-Subscription-Object → DB-Update.
- *
- * Wird sowohl vom Webhook-Worker aufgerufen (customer.subscription.created
- * oder .updated) als auch beim Initial-Checkout-Complete. Idempotent:
- * doppelte Aufrufe mit gleichem State sind no-op. */
-export async function syncSubscriptionFromStripe(
-  tenantId: string,
-  sub: Stripe.Subscription
-): Promise<void> {
-  // Items aufdröseln: ein Subscription kann mehrere Items haben
-  // (z.B. Plan + Storage-Pack). Wir matchen via Price-ID auf die
-  // billing_plans-Tabelle.
-  const planItem = sub.items.data.find((item) =>
-    item.price.lookup_key?.startsWith("plan_")
-  );
-  const storageAddonItem = sub.items.data.find((item) =>
-    item.price.lookup_key?.startsWith("storage_pack_")
-  );
-
-  if (!planItem) {
-    throw new Error(
-      `Subscription ${sub.id} hat kein Plan-Item — lookup_keys: ${sub.items.data.map((i) => i.price.lookup_key).join(", ")}`
-    );
-  }
-
-  // Plan in DB nachschlagen via Stripe-Price-ID
-  const plan = await prisma.billingPlan.findFirst({
-    where: {
-      OR: [
-        { stripePriceIdMonthly: planItem.price.id },
-        { stripePriceIdYearly: planItem.price.id },
-      ],
-    },
-  });
-  if (!plan) {
-    throw new Error(
-      `Plan für Stripe-Price ${planItem.price.id} nicht in DB gefunden — Bootstrap-Script gelaufen?`
-    );
-  }
-
-  // Storage-Pack-Quantity (kann 0 sein wenn keiner gekauft)
-  const storageAddonGib =
-    storageAddonItem && storageAddonItem.quantity
-      ? storageAddonItem.quantity * 50 // 50 GiB pro Pack
-      : 0;
-
-  const billingInterval =
-    planItem.price.id === plan.stripePriceIdYearly ? "yearly" : "monthly";
-
-  // Stripe API 2025-08-27+: current_period_start/end leben auf den
-  // Subscription-Items, nicht mehr auf der Subscription selbst.
-  // Wir lesen primär vom Item, fallback auf die Sub.
-  type WithPeriod = {
-    current_period_start?: number;
-    current_period_end?: number;
-  };
-  const planItemAny = planItem as WithPeriod;
-  const subAny = sub as Stripe.Subscription & WithPeriod;
-  const periodStartTs =
-    planItemAny.current_period_start ??
-    subAny.current_period_start ??
-    sub.start_date ??
-    null;
-  const periodEndTs =
-    planItemAny.current_period_end ??
-    subAny.current_period_end ??
-    sub.trial_end ??
-    null;
-  if (!periodStartTs || !periodEndTs) {
-    throw new Error(
-      `Subscription ${sub.id} hat keine current_period_*-Werte — ` +
-        `Sub-Keys: ${Object.keys(sub).slice(0, 20).join(",")}, ` +
-        `Item-Keys: ${Object.keys(planItem).slice(0, 20).join(",")}`
-    );
-  }
-  const currentPeriodStart = new Date(periodStartTs * 1000);
-  const currentPeriodEnd = new Date(periodEndTs * 1000);
-
-  await prisma.billingSubscription.upsert({
-    where: { tenantId },
-    update: {
-      planId: plan.id,
-      status: sub.status,
-      billingInterval,
-      // Sobald ein echtes Stripe-Abo synchronisiert wird, ist es kein
-      // manuell zugewiesenes Gratis-Abo mehr — comped zurücksetzen, damit
-      // der jetzt zahlende Tenant wieder in die MRR zählt. (Greift z.B.
-      // wenn ein comped-Partner über sein Studio einen Plan bucht.)
-      comped: false,
-      stripeSubscriptionId: sub.id,
-      stripePlanItemId: planItem.id,
-      stripeStorageAddonItemId: storageAddonItem?.id ?? null,
-      storageAddonGib,
-      currentPeriodStart,
-      currentPeriodEnd,
-      cancelAtPeriodEnd: sub.cancel_at_period_end,
-      trialEndsAt: sub.trial_end ? new Date(sub.trial_end * 1000) : null,
-      // readOnlySince beim Recovery zurücksetzen
-      ...(sub.status === "active" || sub.status === "trialing"
-        ? { readOnlySince: null }
-        : {}),
-    },
-    create: {
-      tenantId,
-      planId: plan.id,
-      status: sub.status,
-      billingInterval,
-      stripeSubscriptionId: sub.id,
-      stripePlanItemId: planItem.id,
-      stripeStorageAddonItemId: storageAddonItem?.id ?? null,
-      storageAddonGib,
-      currentPeriodStart,
-      currentPeriodEnd,
-      cancelAtPeriodEnd: sub.cancel_at_period_end,
-      trialEndsAt: sub.trial_end ? new Date(sub.trial_end * 1000) : null,
-    },
-  });
-
-  // Reaktivierung aus dem Archiv: wenn wieder ein aktives/trial-Abo
-  // besteht, Archiv-Flags leeren und Renditions neu erzeugen. No-op,
-  // wenn der Tenant nie archiviert war.
-  if (sub.status === "active" || sub.status === "trialing") {
-    try {
-      const { clearArchiveOnReactivation } = await import(
-        "./billing-archive.js"
-      );
-      await clearArchiveOnReactivation(tenantId);
-    } catch (err) {
-      logger.warn(
-        { err, tenantId },
-        "stripe: clearArchiveOnReactivation failed (non-fatal)"
-      );
-    }
-  }
 }
 
 /** Subscriptions in these states can never charge again. */
@@ -530,19 +394,18 @@ export async function endTrialNow(
     });
     // Optimistischer Sync: trialEndsAt leeren, Status übernehmen. Der
     // Webhook (_sync_subscription / invoice.*) setzt currentPeriodEnd +
-    // finalen Status idempotent nach. readOnlySince beim Übergang in
-    // active/trialing zurücksetzen (Recovery), analog zum Webhook.
+    // finalen Status idempotent nach.
     await prisma.billingSubscription.update({
       where: { tenantId },
       data: {
         status: updated.status,
         trialEndsAt: null,
         cancelAtPeriodEnd: updated.cancel_at_period_end,
-        ...(updated.status === "active" || updated.status === "trialing"
-          ? { readOnlySince: null }
-          : {}),
       },
     });
+    if (updated.status === "active" || updated.status === "trialing") {
+      await liftBillingRestrictions(tenantId);
+    }
     return { ok: true, status: updated.status };
   } catch (err) {
     const stripeErr = err as { statusCode?: number; message?: string };

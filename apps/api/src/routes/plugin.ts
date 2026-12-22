@@ -188,7 +188,10 @@ export async function registerPluginRoutes(app: FastifyInstance) {
             ? { description: body.description }
             : {}),
           ...(body.mode !== undefined ? { mode: body.mode } : {}),
-          ...(body.status !== undefined ? { status: body.status } : {}),
+          // From now on it is the studio's own choice, not billing's.
+          ...(body.status !== undefined
+            ? { status: body.status, billingArchivedAt: null }
+            : {}),
         },
         select: {
           id: true,

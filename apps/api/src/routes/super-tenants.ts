@@ -74,7 +74,7 @@ import { enqueueTenantStorageCleanup } from "../services/storage-cleanup.js";
 import { createExport, createRecoveryExport } from "../services/export-service.js";
 import { presignGet } from "../services/storage.js";
 import { cancelDeletion } from "../services/tenant-deletion.js";
-import { clearArchiveOnReactivation, restartReadOnlyPhase } from "../services/billing-archive.js";
+import { liftBillingRestrictions, restartReadOnlyPhase } from "../services/billing-archive.js";
 import { computeCurrentMrr, listRecentSnapshots } from "../services/mrr.js";
 import { FEATURE_FLAG_DEFS, setFeatureFlag } from "../services/feature-flags.js";
 import {
@@ -673,7 +673,9 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       }
       const updated = await prisma.tenant.update({
         where: { id: t.id },
-        data: { status: "suspended" },
+        // By hand, also if billing had suspended it before: a payment no
+        // longer lifts it.
+        data: { status: "suspended", billingSuspendedAt: null },
       });
       await logEvent({
         tenantId: t.id,
@@ -710,7 +712,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       await restartReadOnlyPhase(t.id);
       const updated = await prisma.tenant.update({
         where: { id: t.id },
-        data: { status: "active" },
+        data: { status: "active", billingSuspendedAt: null },
       });
       await logEvent({
         tenantId: t.id,
@@ -3517,9 +3519,9 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         update: data,
       });
 
-      // Falls der Tenant zuvor kalt-archiviert war: Flags leeren und
-      // Renditions neu erzeugen. No-op, wenn nicht archiviert.
-      await clearArchiveOnReactivation(tenant.id);
+      // Undo what billing did while the studio had no plan: suspension,
+      // archived galleries, archive. A manual suspension stays.
+      await liftBillingRestrictions(tenant.id);
 
       await logEvent({
         tenantId: tenant.id,

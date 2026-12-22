@@ -342,8 +342,7 @@ describe("purgeArchivedTenant vs. reactivation", () => {
   });
 
   /** What a new subscription does (Stripe sync or super-admin plan
-   *  assignment): readOnlySince is cleared first, then the archive flags
-   *  (clearArchiveOnReactivation). */
+   *  assignment); older versions left the archive flags set. */
   function reactivate(opts: { clearArchiveFlags: boolean }) {
     db.sub!.readOnlySince = null;
     if (opts.clearArchiveFlags) {
@@ -380,8 +379,8 @@ describe("purgeArchivedTenant vs. reactivation", () => {
   });
 
   it("does not purge a studio whose archive belongs to an earlier read-only phase", async () => {
-    // Reactivated through Stripe (the worker sync clears readOnlySince but
-    // not the archive flags), then the subscription lapsed again: the old
+    // Reactivated through Stripe by an older version (which cleared
+    // readOnlySince but not the archive flags), then the subscription lapsed again: the old
     // archive date and purge date must not delete it right away.
     db.sub!.readOnlySince = new Date(Date.now() - 10 * 86_400_000);
     const r = await purgeArchivedTenant(TENANT);

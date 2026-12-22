@@ -575,10 +575,9 @@ async function notifyAllOwners(
  * prefix + cascade + audit + mail) is deleteTenantCompletely, shared with
  * executeHardDeletion.
  *
- * Reactivation clears BillingSubscription.readOnlySince. The super-admin
- * plan assignment then also clears the archive flags
- * (clearArchiveOnReactivation); the worker's Stripe sync does not, so a
- * studio reactivated through Stripe keeps archivedSince/purgeScheduledFor.
+ * Reactivation clears BillingSubscription.readOnlySince and the archive
+ * flags together. Studios reactivated by an older version may still carry
+ * the flags of an earlier archive.
  * The purge therefore also requires archivedSince >= readOnlySince: the
  * archive must belong to the current read-only phase, otherwise a studio
  * whose subscription lapses again would be deleted on the old date.

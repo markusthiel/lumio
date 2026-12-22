@@ -25,7 +25,7 @@ vi.mock("../db.js", () => ({
   },
 }));
 vi.mock("../services/billing-archive.js", () => ({
-  clearArchiveOnReactivation: vi.fn(),
+  liftBillingRestrictions: vi.fn(),
   restartReadOnlyPhase: async () => void m.calls.push("restart"),
 }));
 vi.mock("../services/tenant-deletion.js", () => ({ cancelDeletion: vi.fn() }));
@@ -54,9 +54,16 @@ beforeEach(() => {
   m.tenantFindUnique.mockResolvedValue({ id: TENANT, status: "suspended" });
 });
 
+describe("suspend", () => {
+  it("counts as a suspension by hand, also for a studio billing had suspended", async () => {
+    await post("suspend");
+    expect(m.calls).toEqual([{ status: "suspended", billingSuspendedAt: null }]);
+  });
+});
+
 describe("unsuspend", () => {
   it("restarts the read-only clock first", async () => {
     await post("unsuspend");
-    expect(m.calls).toEqual(["restart", expect.objectContaining({ status: "active" })]);
+    expect(m.calls).toEqual(["restart", { status: "active", billingSuspendedAt: null }]);
   });
 });

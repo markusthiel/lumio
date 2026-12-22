@@ -12,10 +12,10 @@ Dieser Worker holt die Jobs aus dem Stream, lookups den Row in der DB,
 und verarbeitet je nach Event-Type:
 
   - customer.subscription.created/updated/deleted
-      -> billing_subscriptions upsert (Mirror von stripe-service.ts
-         syncSubscriptionFromStripe)
+      -> billing_subscriptions upsert; an active subscription also lifts
+         what billing had restricted (_reactivate)
   - invoice.paid
-      -> Subscription auf 'active', readOnlySince=null
+      -> lifts the restrictions
   - invoice.payment_failed
       -> Subscription auf 'past_due'
   - checkout.session.completed
@@ -79,6 +79,94 @@ def _find_tenant_by_customer(
         (customer_id,),
     ).fetchone()
     return str(row["id"]) if row else None
+
+
+# Which task rebuilds the previews of a file, by files.kind: the same tasks
+# consumer.py starts for the jobs of enqueueRegeneration in the API's
+# services/billing-archive.ts. Files the studio has hidden are rebuilt as well
+# and stay hidden (db.mark_file_ready).
+_RENDITION_TASKS = {
+    "video": "tasks.process_video.transcode",
+    "raw": "tasks.process_raw.generate_raw_preview",
+    "pdf": "tasks.process_pdf.generate_pdf_renditions",
+}
+
+
+def _reactivate(conn: psycopg.Connection, tenant_id: str) -> None:
+    """The studio pays again: undoes everything billing did to it while it
+    did not, and nothing else. A suspension by a super admin, a pending
+    deletion and galleries the studio archived itself stay as they are.
+    Same rules as liftBillingRestrictions in the API's
+    services/billing-archive.ts. No-op for a studio without restrictions.
+
+    The preview jobs are sent before the commit: if that fails, the archive
+    flag stays and the whole step is repeated."""
+    row = conn.execute(
+        'SELECT "archivedSince" FROM billing_subscriptions '
+        'WHERE "tenantId" = %s FOR UPDATE',
+        (tenant_id,),
+    ).fetchone()
+    if not row:
+        return
+    conn.execute(
+        'UPDATE billing_subscriptions '
+        'SET "readOnlySince" = NULL, "archivedSince" = NULL, '
+        '    "purgeScheduledFor" = NULL, "archiveNoticeMailedAt" = NULL, '
+        '    "purgeReminderMailedAt" = NULL, "reclaimGraceAt" = NULL, '
+        '    "updatedAt" = NOW() '
+        'WHERE "tenantId" = %s '
+        '  AND ("readOnlySince" IS NOT NULL OR "archivedSince" IS NOT NULL)',
+        (tenant_id,),
+    )
+    unsuspended = conn.execute(
+        "UPDATE tenants SET status = 'active', "
+        '"billingSuspendedAt" = NULL, "updatedAt" = NOW() '
+        "WHERE id = %s AND status = 'suspended' "
+        'AND "billingSuspendedAt" IS NOT NULL RETURNING id',
+        (tenant_id,),
+    ).fetchall()
+    conn.execute(
+        'UPDATE tenants SET "stripeCancelFailedAt" = NULL, "stripeCancelError" = NULL '
+        "WHERE id = %s AND status = 'active' AND \"stripeCancelFailedAt\" IS NOT NULL",
+        (tenant_id,),
+    )
+    galleries = conn.execute(
+        "UPDATE galleries SET status = 'live', "
+        '"billingArchivedAt" = NULL, "updatedAt" = NOW() '
+        "WHERE \"tenantId\" = %s AND status = 'archived' "
+        'AND "billingArchivedAt" IS NOT NULL RETURNING id',
+        (tenant_id,),
+    ).fetchall()
+    files = []
+    if row["archivedSince"]:
+        files = conn.execute(
+            "SELECT f.id, f.kind FROM files f "
+            'JOIN galleries g ON g.id = f."galleryId" '
+            "WHERE g.\"tenantId\" = %s AND f.status IN ('ready', 'failed', 'hidden')",
+            (tenant_id,),
+        ).fetchall()
+        for file in files:
+            app.send_task(
+                _RENDITION_TASKS.get(
+                    file["kind"], "tasks.process_file.generate_renditions"
+                ),
+                args=[str(file["id"])],
+            )
+    if not (unsuspended or galleries or row["archivedSince"]):
+        return
+    details = {
+        "unsuspended": bool(unsuspended),
+        "galleriesRestored": len(galleries),
+        "filesQueued": len(files),
+    }
+    conn.execute(
+        'INSERT INTO events ("tenantId", "actorType", "actorId", action, '
+        '"targetType", "targetId", payload) '
+        "VALUES (%s, 'system', 'billing', 'tenant.reactivated_by_billing', "
+        "'tenant', %s, %s::jsonb)",
+        (tenant_id, tenant_id, json.dumps(details)),
+    )
+    log.info("billing.tenant_reactivated", tenant_id=tenant_id, **details)
 
 
 def _sync_subscription(
@@ -161,7 +249,6 @@ def _sync_subscription(
     storage_item_id = storage_item["id"] if storage_item else None
     cancel_at_period_end = bool(sub.get("cancel_at_period_end"))
     status = sub["status"]
-    reset_readonly = status in ("active", "trialing")
 
     conn.execute(
         '''
@@ -187,7 +274,6 @@ def _sync_subscription(
           "currentPeriodEnd" = EXCLUDED."currentPeriodEnd",
           "cancelAtPeriodEnd" = EXCLUDED."cancelAtPeriodEnd",
           "trialEndsAt" = EXCLUDED."trialEndsAt",
-          "readOnlySince" = CASE WHEN %s THEN NULL ELSE billing_subscriptions."readOnlySince" END,
           "updatedAt" = NOW()
         ''',
         (
@@ -195,9 +281,10 @@ def _sync_subscription(
             sub["id"], plan_item["id"], storage_item_id,
             storage_addon_gib, period_start, period_end,
             cancel_at_period_end, trial_end,
-            reset_readonly,
         ),
     )
+    if status in ("active", "trialing"):
+        _reactivate(conn, tenant_id)
 
     log.info(
         "stripe.subscription_synced",
@@ -256,12 +343,13 @@ def _handle_invoice_paid(
     if not tenant_id:
         return None
 
-    conn.execute(
-        'UPDATE billing_subscriptions '
-        'SET "readOnlySince" = NULL, "updatedAt" = NOW() '
-        'WHERE "tenantId" = %s AND status IN (%s, %s)',
+    paid = conn.execute(
+        'SELECT 1 AS found FROM billing_subscriptions '
+        'WHERE "tenantId" = %s AND status IN (%s, %s) FOR UPDATE',
         (tenant_id, "past_due", "unpaid"),
-    )
+    ).fetchone()
+    if paid:
+        _reactivate(conn, tenant_id)
     log.info(
         "stripe.invoice_paid",
         tenant_id=tenant_id,
@@ -755,18 +843,23 @@ def enforce_limits() -> dict:
           past_due-Webhook kommt eh.)
 
       2. Tenants mit readOnlySince < NOW() - 30 days
-         -> Galerien archivieren (status='archived')
+         -> Galerien archivieren (status='archived', billingArchivedAt)
          (Customer-URLs zeigen dann 'Galerie nicht verfügbar')
 
       3. Tenants mit readOnlySince < NOW() - 30 days
-         -> tenant.status='suspended'
-         (Studio-Login geht weiter, aber alle Schreibvorgänge sind
-          geblockt. Customer-Subdomain antwortet 404.)
+         -> tenant.status='suspended', billingSuspendedAt
+         (Customer-Subdomain antwortet 404, no studio login.)
+
+      4. Studios that pay but still carry restrictions from before
+         -> _reactivate
+
+      Steps 2 and 3 skip studios waiting for their deletion: their galleries
+      are offline anyway, and the owner may still take the studio back.
 
     Idempotent. Wird häufig laufen aber tut nur etwas wenn Schwellen
     überschritten sind.
     """
-    counts = {"to_readonly": 0, "to_archived": 0, "to_suspended": 0}
+    counts = {"to_readonly": 0, "to_archived": 0, "to_suspended": 0, "reactivated": 0}
 
     with get_conn() as conn:
         # 1) Trial abgelaufen ohne Subscription → read-only
@@ -819,36 +912,42 @@ def enforce_limits() -> dict:
                 tenant_id=str(row["tenantId"]),
             )
 
-        # 2) Read-only > 30 Tage → Galerien archivieren
+        # 2) + 3) Read-only > 30 days. The subscription rows are locked first,
+        # so a payment being recorded right now is waited for and wins.
+        due = [
+            row["tenantId"]
+            for row in conn.execute(
+                '''
+                SELECT bs."tenantId"
+                FROM billing_subscriptions bs
+                JOIN tenants t ON t.id = bs."tenantId"
+                WHERE bs."readOnlySince" < NOW() - INTERVAL '30 days'
+                  AND t.status <> 'pending_deletion'
+                FOR UPDATE OF bs
+                '''
+            ).fetchall()
+        ]
+
         # Wir lockern das auf: nur ACTIVE Galerien (nicht schon archived/draft)
         result = conn.execute(
             '''
-            UPDATE galleries g
-            SET status = %s, "updatedAt" = NOW()
-            FROM billing_subscriptions bs
-            WHERE g."tenantId" = bs."tenantId"
-              AND bs."readOnlySince" IS NOT NULL
-              AND bs."readOnlySince" < NOW() - INTERVAL '30 days'
-              AND g.status = %s
-            RETURNING g.id
+            UPDATE galleries
+            SET status = 'archived', "billingArchivedAt" = NOW(), "updatedAt" = NOW()
+            WHERE "tenantId" = ANY(%s) AND status = 'live'
+            RETURNING id
             ''',
-            ("archived", "live"),
+            (due,),
         ).fetchall()
         counts["to_archived"] = len(result)
 
-        # 3) Tenants im read-only > 30 Tage → suspended
         result = conn.execute(
             '''
-            UPDATE tenants t
-            SET status = %s, "updatedAt" = NOW()
-            FROM billing_subscriptions bs
-            WHERE t.id = bs."tenantId"
-              AND bs."readOnlySince" IS NOT NULL
-              AND bs."readOnlySince" < NOW() - INTERVAL '30 days'
-              AND t.status = %s
-            RETURNING t.id
+            UPDATE tenants
+            SET status = 'suspended', "billingSuspendedAt" = NOW(), "updatedAt" = NOW()
+            WHERE id = ANY(%s) AND status = 'active'
+            RETURNING id
             ''',
-            ("suspended", "active"),
+            (due,),
         ).fetchall()
         counts["to_suspended"] = len(result)
         for row in result:
@@ -856,6 +955,28 @@ def enforce_limits() -> dict:
                 "billing.tenant_suspended_inactive",
                 tenant_id=str(row["id"]),
             )
+
+        # 4) Paying, but still restricted: reactivated before all of this was
+        # undone together, or a step of it failed.
+        restricted = conn.execute(
+            '''
+            SELECT bs."tenantId"
+            FROM billing_subscriptions bs
+            JOIN tenants t ON t.id = bs."tenantId"
+            WHERE bs."readOnlySince" IS NULL
+              AND bs.status IN ('active', 'trialing')
+              AND (bs."archivedSince" IS NOT NULL
+                   OR (t.status = 'suspended' AND t."billingSuspendedAt" IS NOT NULL))
+            '''
+        ).fetchall()
+        for row in restricted:
+            tenant_id = str(row["tenantId"])
+            try:
+                with conn.transaction():
+                    _reactivate(conn, tenant_id)
+                counts["reactivated"] += 1
+            except Exception:
+                log.exception("billing.reactivation_failed", tenant_id=tenant_id)
 
     log.info("billing.enforce_limits", **counts)
     return {"status": "ok", **counts}

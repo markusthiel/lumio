@@ -94,9 +94,11 @@ class FakeConn:
         if sql.startswith("UPDATE tenant_stripe_connect"):
             s["connect"]["chargesEnabled"] = params[1]
             return Result([1])
-        if "billing_subscriptions" in sql or "UPDATE tenants" in sql:
+        if any(t in sql for t in ("billing_subscriptions", "UPDATE tenants", "UPDATE galleries")):
+            if sql.startswith("SELECT"):
+                return Result([{"archivedSince": None}])
             s["subscription_writes"].append(sql)
-            return Result([1])
+            return Result([])
         if sql.startswith("SELECT id FROM tenants"):
             return Result([{"id": "t1"}])
         if sql.startswith("UPDATE stripe_webhook_events"):
@@ -233,7 +235,7 @@ def test_connected_accounts_cannot_touch_subscriptions(conn, sent, event_type, o
     assert run(conn, event_type, obj)["status"] == "processed"
     assert conn.state["subscription_writes"] == []
     run(conn, event_type, obj, account=None)
-    assert len(conn.state["subscription_writes"]) == 1
+    assert conn.state["subscription_writes"] != []
 
 
 def test_account_updated_syncs_the_connect_status(conn, sent):

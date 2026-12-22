@@ -14,10 +14,9 @@
  *   4) sendPurgeReminders(): ~30 Tage vor purgeScheduledFor eine Erinnerung.
  *   5) purgeDueArchives(): purgeScheduledFor erreicht → endgültige Löschung.
  *
- * Reaktivierung (neues Abo) → clearArchiveOnReactivation(): Flags leeren und
+ * Reaktivierung (neues Abo) → liftBillingRestrictions(): Flags leeren und
  * Renditions neu erzeugen (Worker, über die normale Verarbeitungs-Pipeline).
- * The worker's Stripe sync only clears readOnlySince; clearStaleArchives()
- * catches up on the rest in the next sweeper run.
+ * clearStaleArchives() catches up on flags an older version left behind.
  */
 import type { Prisma } from "@prisma/client";
 
@@ -25,6 +24,7 @@ import { prisma } from "../db.js";
 import { logger } from "../logger.js";
 import { config } from "../config.js";
 import { deleteObject } from "./storage.js";
+import { withTimeout } from "./storage-cleanup.js";
 import { enqueue, Queues } from "./queue.js";
 import {
   sendMail,
@@ -40,20 +40,11 @@ const REMINDER_LEAD_DAYS = 30;
 const MAX_SUBS_PER_TICK = 25;
 // Renditions pro Tenant und Tick — verteilt große Studios über mehrere Ticks.
 const RENDITION_DROP_BATCH = 1000;
-
-/**
- * The archive belongs to the current read-only phase. A studio that was
- * reactivated and still has its old archive flags is not archived.
- */
-function currentlyArchived() {
-  return {
-    archivedSince: {
-      not: null,
-      gte: prisma.billingSubscription.fields.readOnlySince,
-    },
-    readOnlySince: { not: null },
-  } satisfies Prisma.BillingSubscriptionWhereInput;
-}
+// Renditions per transaction, see dropRenditionChunk.
+const RENDITION_DROP_CHUNK = 100;
+const RENDITION_DROP_TX_MS = 60_000;
+// The Redis client waits for ever while Redis is down.
+const REGEN_ENQUEUE_TIMEOUT_MS = 5_000;
 
 // The billing run (enforce_limits in the worker) suspends a studio after this
 // time in read-only.
@@ -68,6 +59,20 @@ const NO_ARCHIVE = {
   purgeReminderMailedAt: null,
   reclaimGraceAt: null,
 };
+
+/**
+ * The archive belongs to the current read-only phase. A studio that was
+ * reactivated and still has its old archive flags is not archived.
+ */
+function currentlyArchived() {
+  return {
+    archivedSince: {
+      not: null,
+      gte: prisma.billingSubscription.fields.readOnlySince,
+    },
+    readOnlySince: { not: null },
+  } satisfies Prisma.BillingSubscriptionWhereInput;
+}
 
 function addMonths(d: Date, months: number): Date {
   const r = new Date(d);
@@ -120,14 +125,21 @@ export async function markDueArchives(): Promise<void> {
         s.readOnlySince!,
         config.BILLING_PURGE_AFTER_MONTHS
       );
-      await prisma.billingSubscription.update({
-        where: { tenantId: s.tenantId },
+      // Conditional: a studio that paid since the list was read stays online.
+      const { count } = await prisma.billingSubscription.updateMany({
+        where: {
+          tenantId: s.tenantId,
+          readOnlySince: s.readOnlySince,
+          archivedSince: null,
+          tenant: { status: "active" },
+        },
         data: {
           archivedSince: now,
           purgeScheduledFor: purgeAt,
           archiveNoticeMailedAt: now,
         },
       });
+      if (count === 0) continue;
       for (const o of s.tenant.users) {
         const tpl = tmplBillingArchived({
           locale: normalizeLocale(o.locale),
@@ -171,30 +183,18 @@ export async function dropArchivedDerivatives(): Promise<void> {
 
   for (const s of subs) {
     try {
-      const rends = await prisma.rendition.findMany({
-        where: { file: { gallery: { tenantId: s.tenantId } } },
-        select: { id: true, storageKey: true },
-        take: RENDITION_DROP_BATCH,
-      });
-      if (rends.length === 0) continue;
-
-      for (const r of rends) {
-        try {
-          await deleteObject(r.storageKey);
-        } catch (err) {
-          logger.warn(
-            { err, key: r.storageKey, tenantId: s.tenantId },
-            "billing-archive: rendition s3 delete failed (continuing)"
-          );
-        }
+      let dropped = 0;
+      while (dropped < RENDITION_DROP_BATCH) {
+        const n = await dropRenditionChunk(s.tenantId);
+        dropped += n;
+        if (n < RENDITION_DROP_CHUNK) break;
       }
-      await prisma.rendition.deleteMany({
-        where: { id: { in: rends.map((r) => r.id) } },
-      });
-      logger.info(
-        { tenantId: s.tenantId, dropped: rends.length },
-        "billing-archive: dropped rendition batch"
-      );
+      if (dropped > 0) {
+        logger.info(
+          { tenantId: s.tenantId, dropped },
+          "billing-archive: dropped rendition batch"
+        );
+      }
     } catch (err) {
       logger.warn(
         { err, tenantId: s.tenantId },
@@ -202,6 +202,51 @@ export async function dropArchivedDerivatives(): Promise<void> {
       );
     }
   }
+}
+
+/**
+ * Drops up to RENDITION_DROP_CHUNK renditions while holding the lock on the
+ * subscription row. A reactivation waits for that lock, so it either comes
+ * first and nothing is dropped, or it starts rebuilding the previews after
+ * this chunk is gone, and no fresh preview is deleted. Returns the number of
+ * dropped renditions, 0 if the studio is no longer archived.
+ */
+async function dropRenditionChunk(tenantId: string): Promise<number> {
+  return prisma.$transaction(
+    async (tx) => {
+      const archived = await tx.$queryRaw<unknown[]>`
+        SELECT 1 FROM "billing_subscriptions"
+        WHERE "tenantId" = ${tenantId}::uuid
+          AND "readOnlySince" IS NOT NULL
+          AND "archivedSince" >= "readOnlySince"
+        FOR UPDATE`;
+      if (archived.length === 0) return 0;
+
+      const rends = await tx.rendition.findMany({
+        where: { file: { gallery: { tenantId } } },
+        select: { id: true, storageKey: true },
+        take: RENDITION_DROP_CHUNK,
+      });
+      // Well before the transaction (and with it the lock) times out.
+      const stopAt = Date.now() + RENDITION_DROP_TX_MS / 2;
+      const dropped: string[] = [];
+      for (const r of rends) {
+        if (Date.now() > stopAt) break;
+        try {
+          await deleteObject(r.storageKey);
+        } catch (err) {
+          logger.warn(
+            { err, key: r.storageKey, tenantId },
+            "billing-archive: rendition s3 delete failed (continuing)"
+          );
+        }
+        dropped.push(r.id);
+      }
+      await tx.rendition.deleteMany({ where: { id: { in: dropped } } });
+      return dropped.length;
+    },
+    { timeout: RENDITION_DROP_TX_MS, maxWait: 10_000 }
+  );
 }
 
 /** Stufe 4 — Erinnerung ~30 Tage vor der endgültigen Löschung. */
@@ -267,8 +312,8 @@ export async function purgeDueArchives(): Promise<void> {
       // Same condition as purgeArchivedTenant's delete: a subscription
       // that is active again (readOnlySince cleared) is never purged, and
       // the archive must belong to the current read-only phase (a studio
-      // reactivated through Stripe keeps its old archive flags; after a new
-      // lapse the old purge date must not apply).
+      // reactivated by an older version may keep its old archive flags; after
+      // a new lapse the old purge date must not apply).
       ...currentlyArchived(),
       purgeScheduledFor: { not: null, lte: new Date() },
       tenant: { status: "active" },
@@ -309,7 +354,7 @@ export async function clearStaleArchives(): Promise<void> {
   } satisfies Prisma.BillingSubscriptionWhereInput;
   const subs = await prisma.billingSubscription.findMany({
     where: stale,
-    select: { tenantId: true, readOnlySince: true },
+    select: { tenantId: true, readOnlySince: true, archivedSince: true },
     take: MAX_SUBS_PER_TICK,
   });
   for (const s of subs) {
@@ -324,7 +369,16 @@ export async function clearStaleArchives(): Promise<void> {
         },
       });
       const dueAgain = s.readOnlySince !== null && s.readOnlySince <= archiveThreshold();
-      if (count === 1 && !dueAgain) await restoreAfterArchive(s.tenantId);
+      if (count === 1 && !dueAgain) {
+        await restoreAfterArchive(s.tenantId).catch(async (err) => {
+          // Queue down: put the flag back, so the next run tries again.
+          await prisma.billingSubscription.updateMany({
+            where: { tenantId: s.tenantId, archivedSince: null },
+            data: { archivedSince: s.archivedSince },
+          });
+          throw err;
+        });
+      }
     } catch (err) {
       logger.warn(
         { err, tenantId: s.tenantId },
@@ -335,28 +389,61 @@ export async function clearStaleArchives(): Promise<void> {
 }
 
 /**
- * Reaktivierung: wird beim Recovery (neues/aktives Abo) aufgerufen. Wenn das
- * Studio archiviert war, Flags leeren und die Renditions neu erzeugen. No-op,
- * wenn nie archiviert wurde.
+ * The studio has an active plan again: undoes everything billing did to it
+ * while it had none, and nothing else. Lifts read-only, a suspension by the
+ * billing run (never one by a super admin) and the archive, puts the
+ * galleries back online that billing had archived (never those the studio
+ * archived itself) and rebuilds dropped previews. No-op for a studio without
+ * restrictions.
+ *
+ * Used by the API for plans it activates itself; Stripe events are handled
+ * by _reactivate in the worker's tasks/billing.py with the same rules.
  */
-export async function clearArchiveOnReactivation(
-  tenantId: string
-): Promise<void> {
+export async function liftBillingRestrictions(tenantId: string): Promise<void> {
+  // Subscription first: the same lock order as the billing run and the purge.
+  // Without readOnlySince nothing drops previews or purges any more.
+  await prisma.$transaction([
+    prisma.billingSubscription.updateMany({
+      where: { tenantId },
+      data: { readOnlySince: null, reclaimGraceAt: null },
+    }),
+    prisma.tenant.updateMany({
+      where: { id: tenantId, status: "suspended", billingSuspendedAt: { not: null } },
+      data: { status: "active", billingSuspendedAt: null },
+    }),
+    prisma.tenant.updateMany({
+      where: { id: tenantId, status: "active", stripeCancelFailedAt: { not: null } },
+      data: { stripeCancelFailedAt: null, stripeCancelError: null },
+    }),
+    prisma.gallery.updateMany({
+      where: { tenantId, status: "archived", billingArchivedAt: { not: null } },
+      data: { status: "live", billingArchivedAt: null },
+    }),
+  ]);
   const sub = await prisma.billingSubscription.findUnique({
     where: { tenantId },
     select: { archivedSince: true },
   });
   if (!sub?.archivedSince) return;
 
-  await prisma.billingSubscription.update({
-    where: { tenantId },
+  // The flag goes last: if the queue fails or the process dies, the billing
+  // run (enforce_limits) finds a paying studio with the flag and repeats this.
+  try {
+    await restoreAfterArchive(tenantId);
+  } catch (err) {
+    logger.error(
+      { err, tenantId },
+      "billing-archive: regeneration not queued, the billing run will repeat it"
+    );
+    return;
+  }
+  await prisma.billingSubscription.updateMany({
+    where: { tenantId, readOnlySince: null },
     data: NO_ARCHIVE,
   });
-
-  await restoreAfterArchive(tenantId);
 }
 
-/** After the archive flags are cleared: renditions again, and a log entry. */
+/** Renditions again, and a log entry. Throws when the queue is down. */
 async function restoreAfterArchive(tenantId: string): Promise<void> {
   const queued = await enqueueRegeneration(tenantId);
   await logEvent({
@@ -382,19 +469,29 @@ async function restoreAfterArchive(tenantId: string): Promise<void> {
  * deletion gets less, see deadlinesAfterDeletionCancel.
  *
  * Call this BEFORE the tenant is set to active, so no sweep sees an active
- * tenant with the old date. No-op for studios that are not read-only.
+ * tenant with the old date. No-op for studios that are not read-only. Throws
+ * when the previews cannot be queued; the studio then stays suspended.
  */
 export async function restartReadOnlyPhase(tenantId: string): Promise<void> {
+  const now = new Date();
+  const { count } = await prisma.billingSubscription.updateMany({
+    where: { tenantId, readOnlySince: { not: null } },
+    data: { readOnlySince: now, reclaimGraceAt: null },
+  });
+  if (count === 0) return;
   const sub = await prisma.billingSubscription.findUnique({
     where: { tenantId },
     select: { archivedSince: true },
   });
-  const { count } = await prisma.billingSubscription.updateMany({
-    where: { tenantId, readOnlySince: { not: null } },
-    data: { readOnlySince: new Date(), ...NO_ARCHIVE },
-  });
+  if (!sub?.archivedSince) return;
   // The archive had deleted the previews of galleries that are online again.
-  if (count > 0 && sub?.archivedSince) await enqueueRegeneration(tenantId);
+  // Its flag is older than readOnlySince now, so nothing acts on it, and it
+  // goes last: if the queue fails, the caller can simply repeat this.
+  await enqueueRegeneration(tenantId);
+  await prisma.billingSubscription.updateMany({
+    where: { tenantId, readOnlySince: { not: null } },
+    data: NO_ARCHIVE,
+  });
 }
 
 interface Deadlines {
@@ -455,6 +552,9 @@ export function deadlinesAfterDeletionCancel(
  * Live-Uploads). Originale liegen noch im Bucket — der Worker erzeugt
  * Thumbs/Vorschauen/Web daraus neu. Auch versteckte Files: ihre Renditions
  * wurden ebenfalls gelöscht. Der Worker lässt sie versteckt.
+ *
+ * Throws when the queue does not take a job, so the caller keeps the archive
+ * flag and everything is queued again later.
  */
 async function enqueueRegeneration(tenantId: string): Promise<number> {
   const files = await prisma.file.findMany({
@@ -466,8 +566,8 @@ async function enqueueRegeneration(tenantId: string): Promise<number> {
     const isRaw = f.kind === "raw";
     const isVideo = f.kind === "video";
     const isPdf = f.kind === "pdf";
-    try {
-      await enqueue(Queues.BACKFILL, {
+    await withTimeout(
+      enqueue(Queues.BACKFILL, {
         type: isVideo
           ? "process_video"
           : isRaw
@@ -478,14 +578,10 @@ async function enqueueRegeneration(tenantId: string): Promise<number> {
         fileId: f.id,
         tenantId,
         galleryId: f.galleryId,
-      });
-      n++;
-    } catch (err) {
-      logger.warn(
-        { err, fileId: f.id, tenantId },
-        "billing-archive: regen enqueue failed"
-      );
-    }
+      }),
+      REGEN_ENQUEUE_TIMEOUT_MS
+    );
+    n++;
   }
   return n;
 }

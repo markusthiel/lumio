@@ -19,7 +19,7 @@ vi.mock("../db.js", () => ({
     billingSubscription: {
       findUnique: async () => (db.sub ? { ...db.sub } : null),
       updateMany: async ({ where, data }: { where: Record<string, unknown>; data: object }) => {
-        expect(where).toEqual({ tenantId: TENANT, readOnlySince: { not: null } });
+        expect(where).toMatchObject({ tenantId: TENANT, readOnlySince: { not: null } });
         if (!db.sub?.readOnlySince) return { count: 0 };
         Object.assign(db.sub, data);
         return { count: 1 };
@@ -63,6 +63,20 @@ describe("restartReadOnlyPhase", () => {
     });
     // The archive had dropped the previews; the galleries are back online.
     expect(enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails and stays repeatable when the queue is down", async () => {
+    db.sub = { readOnlySince: OLD, archivedSince: OLD };
+    enqueue.mockRejectedValueOnce(new Error("no redis"));
+    await expect(restartReadOnlyPhase(TENANT)).rejects.toThrow("no redis");
+    // Still marked, but no longer part of the current phase: nothing is
+    // dropped or purged on the old dates.
+    expect(db.sub.archivedSince).toBe(OLD);
+    expect((db.sub.readOnlySince as Date) > OLD).toBe(true);
+
+    await restartReadOnlyPhase(TENANT);
+    expect(db.sub.archivedSince).toBeNull();
+    expect(enqueue).toHaveBeenCalledTimes(2);
   });
 
   it("does not regenerate previews that were never dropped", async () => {
