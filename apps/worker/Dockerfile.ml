@@ -87,9 +87,9 @@ RUN install -d -o lumio -g lumio /tmp/lumio_models
 
 COPY apps/worker /app
 
-# Health-Check identisch zum Standard-Worker
+# Healthy while Celery runs. The pattern must match the command in entrypoint.sh.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD ps aux | grep -v grep | grep -q "celery worker" || exit 1
+    CMD ps aux | grep -v grep | grep -q "celery -A app worker" || exit 1
 
 # WICHTIG: gleiches Startskript wie das Standard-Worker-Image. Das
 # entrypoint.sh startet Celery UND den Stream-Consumer parallel.

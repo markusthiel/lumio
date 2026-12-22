@@ -41,6 +41,9 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 - **Worker: a file that kills its worker process was processed again without end.** After three such attempts the file is marked as failed. Deploys and restarts do not count.
 - **Worker with AI tagging ran as root in its container.** It now gives up root before the worker starts and cannot get it back.
 
+### Fixed
+- The worker container with AI tagging was always shown as `unhealthy`, because its health check looked for a process name that does not exist. Only the display was wrong.
+
 ## [0.121.0] - 2026-12-22
 
 Security release. A pull is enough: one database migration runs automatically at start, no `.env` change. Update the main server **and** the worker nodes together (older workers do not keep the hidden status and do not create watermarked versions). Please read the heads-up about 1.0.0.
