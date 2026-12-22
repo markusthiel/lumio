@@ -91,6 +91,10 @@ export const fi = {
     invalidCustomDomain:
       "Tämä ei ole kelvollinen verkkotunnus. Kirjoita se ilman http://-alkua ja polkua, esim. kuvat.example.fi.",
     emailTaken: "Tämä sähköpostiosoite on jo käytössä tässä studiossa.",
+    fileHasPrintOrders:
+      "Nämä kuvat kuuluvat tulostustilaukseen, ja ne on säilytettävä: {files}. Poista ne valinnasta ja yritä uudelleen.",
+    fileNotPending:
+      "Tämä lataus ei enää odota hyväksyntää. Lataa sivu uudelleen.",
     galleryHasPrintOrders:
       "Tällä gallerialla on tulostustilauksia, eikä sitä voi poistaa.",
     galleryNotArchived: "Arkistoi galleria ennen sen pysyvää poistamista.",
@@ -116,6 +120,8 @@ export const fi = {
     invalidEAddress: "Sähköisen laskun osoite ei ole kelvollinen. Tarkista se.",
     invalidPhone: "Puhelinnumero on liian lyhyt. Tarkista se.",
     phoneRequired: "Toimitusta varten tarvitaan puhelinnumero.",
+    photoUnavailable:
+      "Ostoskorissasi oleva kuva ei ole enää saatavilla tässä galleriassa. Poista se ostoskorista.",
     taxCodeRequired: "Verotunniste vaaditaan.",
     validationFailed: "Joitakin tietoja puuttuu tai ne ovat virheellisiä. Tarkista lomake ja yritä uudelleen.",
     invalidToken: "Koodi ei ole oikein.",

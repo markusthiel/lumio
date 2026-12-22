@@ -805,7 +805,7 @@ mc mirror /backup/lumio/storage/ lumio/lumio-bucket/
 
 ### Identify orphaned S3 objects
 
-Orphaned = sits in the bucket, but no DB entry references it. Can happen if files were deleted but the cleanup job didn't run.
+Orphaned = sits in the bucket, but no DB entry references it. Can happen if a file was deleted but storage refused or was unreachable: the API then logs `files.storage_orphaned` with the affected keys (`docker compose logs api | grep files.storage_orphaned`).
 
 Built-in cleanup doesn't exist yet (roadmap). Manual detection:
 

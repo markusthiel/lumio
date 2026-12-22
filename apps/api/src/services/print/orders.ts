@@ -6,12 +6,15 @@
  *   - Studio-Routes (Status-Updates vom Fotograf)
  *   - Webhook-Handler (payment_intent.succeeded → status='paid')
  */
+import type { Prisma } from "@prisma/client";
+
 import { galleryFilesWhere } from "../../lib/gallery-files.js";
 import { prisma } from "../../db.js";
 import { logger } from "../../logger.js";
 import { sendMail } from "../mail.js";
 import { resolveUnitPriceForQuantity, type PriceTierInput } from "./pricing-tiers.js";
 import {
+  CheckoutValidationError,
   normalizeCheckoutCustomer,
   requirePhoneForDelivery,
   type CheckoutAddressInput,
@@ -180,6 +183,41 @@ export function resolveCartItemPricing(
   });
 }
 
+const photoUnavailable = () =>
+  new CheckoutValidationError(
+    "photo_unavailable",
+    "A photo in the cart is no longer available in this gallery."
+  );
+
+/**
+ * Locks the photos of a new order until its transaction ends and makes sure
+ * they can still be ordered (ready and visible).
+ *
+ * Delete and reject remove the original. Both lock the row FOR UPDATE, so one
+ * that runs at the same time either finishes first, then the photo is no
+ * longer orderable and this throws, or it waits for the order, finds it and
+ * refuses. So an order never loses its original.
+ *
+ * FOR KEY SHARE is the weakest lock that conflicts with those two. Orders of
+ * the same photo do not wait for each other, and neither do updates that keep
+ * the original (reorder, hide, processing); a stronger lock would deadlock
+ * with updates of many rows. Sorted, like the lock in deleteFiles().
+ */
+async function lockOrderableFiles(
+  tx: Prisma.TransactionClient,
+  fileIds: string[]
+): Promise<void> {
+  const ids = [...new Set(fileIds)];
+  const locked = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT "id" FROM "files"
+    WHERE "id" = ANY(${ids}::uuid[])
+      AND "status" = 'ready'
+      AND "publicVisibility" = 'visible'
+    ORDER BY "id"
+    FOR KEY SHARE`;
+  if (locked.length !== ids.length) throw photoUnavailable();
+}
+
 export async function priceCart(opts: {
   tenantId: string;
   galleryId: string;
@@ -226,18 +264,22 @@ export async function priceCart(opts: {
     throw new Error("Eine Variante ist nicht (mehr) verfuegbar");
   }
 
-  // Files verifizieren — muessen in der Galerie liegen + tenant-owned
+  // Files verifizieren — muessen in der Galerie liegen + tenant-owned.
+  // Only photos the visitor can see: ready and visible. createOrder() checks
+  // this again under a lock, see lockOrderableFiles().
   const fileIds = opts.items.map((i) => i.fileId);
   const files = await prisma.file.findMany({
     where: {
       id: { in: fileIds },
       // auch Dateien, auf die eine Sammelgalerie verweist (#104)
       ...galleryFilesWhere(opts.galleryId),
+      status: "ready",
+      publicVisibility: "visible",
     },
     select: { id: true },
   });
   if (files.length !== new Set(fileIds).size) {
-    throw new Error("Ein Bild ist nicht in dieser Galerie verfuegbar");
+    throw photoUnavailable();
   }
 
   // Subtotal pro Item (Staffelpreis-Aufloesung: siehe resolveCartItemPricing)
@@ -394,70 +436,76 @@ export async function createOrder(input: CheckoutInput): Promise<{
   const orderNumber = generateOrderNumber();
   const confirmation = newConfirmationToken();
 
-  const order = await prisma.printOrder.create({
-    data: {
-      orderNumber,
-      confirmationTokenHash: confirmation.hash,
-      tenantId: input.tenantId,
-      galleryId: input.galleryId,
-      guestEmail: input.guestEmail.toLowerCase().trim(),
-      guestName: customer.guestName,
-      guestFirstName: customer.guestFirstName,
-      guestLastName: customer.guestLastName,
-      guestPhone: customer.guestPhone,
-      guestTaxCode: customer.guestTaxCode,
-      customerAddress: customer.customerAddress as never,
-      shippingAddress: shippingAddress as never,
-      billingAddress: customer.billingAddress as never,
-      invoiceRequested: customer.invoiceRequested,
-      invoiceKind: customer.invoiceKind,
-      invoiceName: customer.invoiceName,
-      invoiceVatNumber: customer.invoiceVatNumber,
-      invoiceTaxCode: customer.invoiceTaxCode,
-      invoiceEAddress: customer.invoiceEAddress,
-      paymentMode: input.paymentMode,
-      subtotalCents: totals.subtotalCents,
-      shippingCents: totals.shippingCents,
-      taxCents: totals.taxCents,
-      totalCents: totals.totalCents,
-      applicationFeeCents: totals.applicationFeeCents,
-      currency: totals.currency,
-      status: "pending_payment",
-      providerKey,
-      shippingMethodId: input.shippingMethodId,
-      isPickupDelivery: totals.isPickupDelivery,
-      guestNote: input.guestNote ?? null,
-      items: {
-        create: totals.items.map((i) => ({
-          printProductVariantId: i.variantId,
-          fileId: i.fileId,
-          crop: (i.crop ?? null) as never,
-          quantity: i.quantity,
-          unitPriceCents: i.unitPriceCents,
-          totalPriceCents: i.totalPriceCents,
-          finishOptionId: i.finishOptionId,
-          finishOptionName: i.finishOptionName,
-          finishOptionSku: i.finishOptionSku,
-        })),
+  const order = await prisma.$transaction(async (tx) => {
+    await lockOrderableFiles(
+      tx,
+      totals.items.map((i) => i.fileId)
+    );
+    return tx.printOrder.create({
+      data: {
+        orderNumber,
+        confirmationTokenHash: confirmation.hash,
+        tenantId: input.tenantId,
+        galleryId: input.galleryId,
+        guestEmail: input.guestEmail.toLowerCase().trim(),
+        guestName: customer.guestName,
+        guestFirstName: customer.guestFirstName,
+        guestLastName: customer.guestLastName,
+        guestPhone: customer.guestPhone,
+        guestTaxCode: customer.guestTaxCode,
+        customerAddress: customer.customerAddress as never,
+        shippingAddress: shippingAddress as never,
+        billingAddress: customer.billingAddress as never,
+        invoiceRequested: customer.invoiceRequested,
+        invoiceKind: customer.invoiceKind,
+        invoiceName: customer.invoiceName,
+        invoiceVatNumber: customer.invoiceVatNumber,
+        invoiceTaxCode: customer.invoiceTaxCode,
+        invoiceEAddress: customer.invoiceEAddress,
+        paymentMode: input.paymentMode,
+        subtotalCents: totals.subtotalCents,
+        shippingCents: totals.shippingCents,
+        taxCents: totals.taxCents,
+        totalCents: totals.totalCents,
+        applicationFeeCents: totals.applicationFeeCents,
+        currency: totals.currency,
+        status: "pending_payment",
+        providerKey,
+        shippingMethodId: input.shippingMethodId,
+        isPickupDelivery: totals.isPickupDelivery,
+        guestNote: input.guestNote ?? null,
+        items: {
+          create: totals.items.map((i) => ({
+            printProductVariantId: i.variantId,
+            fileId: i.fileId,
+            crop: (i.crop ?? null) as never,
+            quantity: i.quantity,
+            unitPriceCents: i.unitPriceCents,
+            totalPriceCents: i.totalPriceCents,
+            finishOptionId: i.finishOptionId,
+            finishOptionName: i.finishOptionName,
+            finishOptionSku: i.finishOptionSku,
+          })),
+        },
+        events: {
+          create: [
+            {
+              eventType: "created",
+              actor: "guest",
+              data: { paymentMode: input.paymentMode } as never,
+            },
+            // Audit marker only (shown in the order timeline); nothing reads
+            // it to decide whether to send. The mail below is sent once
+            // because createOrder() is the only path that creates an order.
+            {
+              eventType: "mails_sent_created",
+              actor: "system",
+              data: {} as never,
+            },
+          ],
+        },
       },
-      events: {
-        create: [
-          {
-            eventType: "created",
-            actor: "guest",
-            data: { paymentMode: input.paymentMode } as never,
-          },
-          // Audit marker only (shown in the order timeline); nothing reads
-          // it to decide whether to send. The mail below is sent once
-          // because createOrder() is the only path that creates an order.
-          {
-            eventType: "mails_sent_created",
-            actor: "system",
-            data: {} as never,
-          },
-        ],
-      },
-    },
+    });
   });
 
   // Order received: tell the customer (and the studio, for an offline

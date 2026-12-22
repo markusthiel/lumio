@@ -9,8 +9,8 @@ import { hashConfirmationToken } from "./confirmation-token.js";
 
 const printOrderCreate = vi.hoisted(() => vi.fn());
 
-vi.mock("../../db.js", () => ({
-  prisma: {
+vi.mock("../../db.js", () => {
+  const prisma = {
     tenantPrintShopConfig: {
       findUnique: vi.fn().mockResolvedValue({
         enabled: true,
@@ -49,8 +49,12 @@ vi.mock("../../db.js", () => ({
       // sendOrderMails() runs in the background; nothing to send here.
       findUnique: vi.fn().mockResolvedValue(null),
     },
-  },
-}));
+    // Locks the ordered photos.
+    $queryRaw: vi.fn().mockResolvedValue([{ id: "f1" }]),
+    $transaction: (fn: (tx: unknown) => Promise<unknown>) => fn(prisma),
+  };
+  return { prisma };
+});
 vi.mock("./shop.js", () => ({ getInvoiceSettings: vi.fn().mockResolvedValue({}) }));
 vi.mock("./customer-data.js", () => ({
   normalizeCheckoutCustomer: () => ({

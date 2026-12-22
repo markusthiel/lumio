@@ -281,6 +281,13 @@ function M.deleteGalleryFile(galleryId, fileId)
     )
 end
 
+-- The server refuses to delete a photo that is part of a print order (409
+-- file_has_print_orders, the only 409 of deleteGalleryFile): the order is
+-- printed from that original. See describeHttpError for the "(HTTP 409)".
+function M.isOrderedPhotoError(err)
+    return tostring(err):find("(HTTP 409)", 1, true) ~= nil
+end
+
 -- ============================================================================
 -- Chapters (Lumio "GallerySection")
 -- ============================================================================

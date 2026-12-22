@@ -128,10 +128,15 @@ Wenn du in LR ein Bild bearbeitest, kannst du es manuell auf
 Beim nächsten Upload-Lauf wird das alte File in Lumio gelöscht und das
 neue hochgeladen.
 
+Ausnahme: Wurde das alte File als Abzug bestellt, behält Lumio es, weil die
+Bestellung davon gedruckt wird. Das neue File kommt daneben in die Galerie,
+und das Plugin weist darauf hin. Das alte kannst du im Studio verbergen.
+
 ### Bilder entfernen
 
 Photo aus der Sammlung entfernen oder Sammlung löschen → Lumio
-löscht die entsprechenden Files automatisch.
+löscht die entsprechenden Files automatisch. Bestellte Fotos bleiben
+erhalten; das Plugin meldet, wie viele es sind.
 
 ### Kapitel (Chapters Gallery als Sammlungs-Set)
 

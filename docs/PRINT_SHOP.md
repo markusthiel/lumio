@@ -53,6 +53,10 @@ entry set via the super admin UI takes precedence over the env variables —
 including for disabling. After changing `.env`: `docker compose up -d api`.
 Each studio enters its own lab API credentials under Print shop → Providers.
 
+## Ordered photos
+
+An order is printed from the original of the photo, so a photo in a print order cannot be deleted or rejected. The studio and the duplicates dialog name the affected photos. The Lightroom plug-in says how many photos could not be removed, and on a re-publish which ones were kept. Larger selections are deleted in batches of 500: a batch that contains an ordered photo is not deleted, the batches before it are. Hiding the photo is always possible and does not affect the order. When an ordered photo is re-published from Lightroom, the previous version stays next to the new one. Only photos that are ready and visible in the gallery can be ordered.
+
 ## Adding a new provider
 
 1. An entry in the registry (`providers.ts`): `key`, `label`, `market`, `credentialFields`, `categories`, initially `stage: "planned"` with `new NotImplementedAdapter("<key>")`.

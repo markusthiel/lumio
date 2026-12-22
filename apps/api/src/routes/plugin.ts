@@ -34,7 +34,7 @@ import { z } from "zod";
 import { prisma } from "../db.js";
 import { generateGallerySlug } from "../services/ids.js";
 import { logEvent } from "../services/audit.js";
-import { deleteObject } from "../services/storage.js";
+import { deleteFiles, fileHasPrintOrders } from "../services/file-deletion.js";
 import { invalidateZipCacheForGallery } from "../services/zip-cache.js";
 import { galleryAccessWhere } from "../lib/gallery-access.js";
 import { FILE_ORDER_BY } from "../services/file-order.js";
@@ -273,6 +273,8 @@ export async function registerPluginRoutes(app: FastifyInstance) {
   // legt dann das neue an. Alternative waere Update-in-place, aber das
   // bricht bei Filename-Aenderungen und macht Watermark-/Rendition-
   // Refresh ungueltig. Delete + Recreate ist sauberer.
+  // 409 file_has_print_orders: the photo was ordered as a print. It stays,
+  // and the plug-in uploads the new version next to it.
   app.delete<{ Params: { id: string; fileId: string } }>(
     "/plugin/galleries/:id/files/:fileId",
     async (req, reply) => {
@@ -288,13 +290,10 @@ export async function registerPluginRoutes(app: FastifyInstance) {
       });
       if (!file) return reply.status(404).send({ error: "not_found" });
 
-      // S3-Cleanup: Original + alle Renditions. Tolerant — wenn ein
-      // Object nicht existiert (z.B. weil Upload nicht durchlief),
-      // weitermachen, der DB-Delete ist wichtiger.
-      const keysToDelete = [file.storageKey, ...file.renditions.map((r) => r.storageKey)];
-      await Promise.allSettled(keysToDelete.map((key) => deleteObject(key)));
-
-      await prisma.file.delete({ where: { id: file.id } });
+      const deletion = await deleteFiles([file]);
+      if (!deletion.ok) {
+        return reply.status(409).send(fileHasPrintOrders(deletion.ordered));
+      }
       await invalidateZipCacheForGallery(gallery.id);
       await logEvent({
         tenantId: req.tenantId!,

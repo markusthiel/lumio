@@ -33,6 +33,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { api } from "@/lib/api";
+import { deleteInChunks, withoutFiles } from "@/lib/delete-in-chunks";
 import { Button } from "@/components/ui/Button";
 import { useT } from "@/lib/i18n";
 import { useErrorText } from "@/lib/error-i18n";
@@ -204,16 +205,21 @@ export function DuplicatesDialog({ galleryId, onClose, onDeleted }: Props) {
     const msg = t("printAdmin.dupDeleteConfirm", { n: ids.length });
     if (!(await confirm({ message: msg }))) return;
     setDeleting(true);
+    setErrorMsg(null);
     try {
       // bulk-action Endpoint hat Limit 500 Files pro Call → chunken
-      const CHUNK = 500;
-      for (let i = 0; i < ids.length; i += CHUNK) {
-        await api.bulkFileAction({
-          galleryId,
-          fileIds: ids.slice(i, i + CHUNK),
-          action: "delete",
-        });
-      }
+      await deleteInChunks(
+        ids,
+        (fileIds) => api.bulkFileAction({ galleryId, fileIds, action: "delete" }),
+        (deleted) => {
+          const left = withoutFiles(groups, deleted);
+          setGroups(left);
+          setGroupCount(left.length);
+          setTotalDuplicates(left.reduce((sum, g) => sum + (g.count - 1), 0));
+          setSelectedToDelete((prev) => new Set([...prev].filter((id) => !deleted.has(id))));
+          onDeleted();
+        }
+      );
       onDeleted();
       onClose();
     } catch (err) {
@@ -317,6 +323,11 @@ export function DuplicatesDialog({ galleryId, onClose, onDeleted }: Props) {
         {/* Footer: Auswahl + Loeschen */}
         {phase === "ready" && groups.length > 0 && (
           <div className="px-6 py-3 border-t border-line-subtle flex items-center justify-between gap-3 flex-wrap">
+            {errorMsg && (
+              <p role="alert" className="w-full text-ui-sm text-semantic-danger">
+                {errorMsg}
+              </p>
+            )}
             <div className="text-ui-sm text-ink-secondary">
               {selectedToDelete.size === 0
                 ? t("dupes.selectHint")

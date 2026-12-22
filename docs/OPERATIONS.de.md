@@ -876,7 +876,9 @@ mc mirror /backup/lumio/storage/ lumio/lumio-bucket/
 ### Verwaiste S3-Objects identifizieren
 
 Verwaist = liegt im Bucket, aber kein DB-Eintrag verweist darauf. Kann
-passieren wenn Files gelöscht wurden aber das Cleanup-Job nicht durchlief.
+passieren, wenn eine Datei gelöscht wurde, der Storage aber ablehnte oder nicht
+erreichbar war: Die API schreibt dann `files.storage_orphaned` mit den
+betroffenen Keys ins Log (`docker compose logs api | grep files.storage_orphaned`).
 
 Eingebautes Cleanup gibt's noch nicht (Roadmap). Manuelle Detection:
 

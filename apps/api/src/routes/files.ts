@@ -28,6 +28,7 @@ import {
   effectiveUploadLimitBytes,
   formatLimit,
 } from "../services/upload-limit.js";
+import { deleteFiles, fileHasPrintOrders } from "../services/file-deletion.js";
 import { invalidateZipCacheForGallery } from "../services/zip-cache.js";
 import {
   originalKey,
@@ -40,7 +41,6 @@ import {
   numberOfParts,
   chunkSizeBytes,
   MULTIPART_THRESHOLD,
-  deleteObject,
 } from "../services/storage.js";
 import { enqueue, Queues } from "../services/queue.js";
 import { publish } from "../services/events.js";
@@ -656,16 +656,10 @@ export async function registerFileRoutes(app: FastifyInstance) {
       return reply.status(404).send({ error: "not_found" });
     }
 
-    await deleteObject(file.storageKey).catch((err) =>
-      app.log.warn({ err, key: file.storageKey }, "s3 delete original failed")
-    );
-    for (const r of file.renditions) {
-      await deleteObject(r.storageKey).catch((err) =>
-        app.log.warn({ err, key: r.storageKey }, "s3 delete rendition failed")
-      );
+    const deletion = await deleteFiles([file]);
+    if (!deletion.ok) {
+      return reply.status(409).send(fileHasPrintOrders(deletion.ordered));
     }
-
-    await prisma.file.delete({ where: { id: file.id } });
     void abortMultipartUpload;
 
     // ZIP-Cache invalidieren — gelöschtes File darf in keinem
@@ -699,7 +693,8 @@ export async function registerFileRoutes(app: FastifyInstance) {
   // Galerie statt pro File (deutlich schneller bei großen Sets).
   //
   // Actions:
-  //   - delete         : S3-Objekte + DB-Rows löschen
+  //   - delete         : DB-Rows + S3-Objekte löschen (409, wenn eine
+  //                      Datei in einer Druckbestellung steckt)
   //   - hide           : status = 'hidden' (für Kunden unsichtbar)
   //   - show           : status = 'ready' (Re-Aktivierung)
   //   - assign_tag     : Tag (tagId) auf alle Files setzen — idempotent
@@ -791,24 +786,12 @@ export async function registerFileRoutes(app: FastifyInstance) {
     }
 
     if (body.action === "delete") {
-      // S3 zuerst, dann DB. Wenn S3 partiell scheitert: DB-Delete läuft
-      // trotzdem (S3-Cleanup-Job räumt Verwaiste später auf).
-      for (const f of files) {
-        await deleteObject(f.storageKey).catch((err) =>
-          app.log.warn({ err, key: f.storageKey }, "bulk: original delete failed")
-        );
-        for (const r of f.renditions) {
-          await deleteObject(r.storageKey).catch((err) =>
-            app.log.warn({ err, key: r.storageKey }, "bulk: rendition delete failed")
-          );
-        }
+      // All or nothing: one photo in a print order refuses the whole call,
+      // the answer names the photos to deselect.
+      const result = await deleteFiles(files);
+      if (!result.ok) {
+        return reply.status(409).send(fileHasPrintOrders(result.ordered));
       }
-      const result = await prisma.file.deleteMany({
-        where: {
-          id: { in: files.map((f) => f.id) },
-          galleryId: gallery.id,
-        },
-      });
       for (const f of files) {
         publish(gallery.id, { type: "file.deleted", fileId: f.id });
       }
