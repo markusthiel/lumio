@@ -477,6 +477,215 @@ def test_past_due_studio_keeps_access(studio):
     assert studio.gallery_status(gallery) == "live"
 
 
+def past_due(studio, days: int) -> None:
+    """The renewal failed `days` days ago and Stripe never ended the subscription."""
+    studio.sub_event("updated", at=ago(days=days + 1), status="active")
+    studio.sub_event("updated", at=ago(days=days), status="past_due",
+                     previous={"status": "active"})
+
+
+@pytest.mark.parametrize(("days", "locked"), [(29, False), (31, True)])
+def test_past_due_ends_in_read_only_after_30_days(studio, days, locked):
+    past_due(studio, days)
+    assert studio.sub["pastDueSince"] == ago(days=days).replace(tzinfo=None)
+    studio.billing.enforce_limits()
+    assert (studio.sub["readOnlySince"] is not None) is locked
+    assert studio.tenant["status"] == "active"  # its own 30 days start now
+
+
+def test_repeated_past_due_events_do_not_restart_the_clock(studio):
+    past_due(studio, 31)
+    studio.sub_event("updated", at=ago(days=10), status="past_due")
+    studio.sub_event("updated", status="past_due", cancel_at_period_end=True)
+    assert studio.sub["pastDueSince"] == ago(days=31).replace(tzinfo=None)
+    studio.billing.enforce_limits()
+    assert studio.sub["readOnlySince"] is not None
+
+
+def test_events_out_of_order_do_not_restart_the_clock(studio):
+    past_due(studio, 31)
+    # Both older than the stored state: they neither leave past_due nor enter it again.
+    studio.sub_event("updated", at=ago(days=32), status="active")
+    studio.sub_event("updated", at=ago(days=33), status="past_due")
+    assert studio.sub["status"] == "past_due"
+    assert studio.sub["pastDueSince"] == ago(days=31).replace(tzinfo=None)
+
+
+@pytest.mark.parametrize("status", ["active", "unpaid", "paused", "canceled"])
+def test_the_clock_ends_with_past_due(studio, status):
+    past_due(studio, 31)
+    studio.sub_event("deleted" if status == "canceled" else "updated", at=ago(days=1),
+                     status=status)
+    assert studio.sub["status"] == status
+    assert studio.sub["pastDueSince"] is None
+
+
+def test_a_new_failure_after_a_payment_starts_a_new_clock(studio):
+    past_due(studio, 40)
+    studio.sub_event("updated", at=ago(days=20), status="active")
+    studio.sub_event("updated", at=ago(days=5), status="past_due")
+    assert studio.sub["pastDueSince"] == ago(days=5).replace(tzinfo=None)
+    studio.billing.enforce_limits()
+    assert studio.sub["readOnlySince"] is None
+
+
+def test_payment_lifts_the_lock_of_a_past_due_studio_and_only_payment(studio):
+    gallery = studio.add_gallery("live")
+    past_due(studio, 65)
+    studio.billing.enforce_limits()
+    studio.set_sub(readOnlySince=ago(days=31))
+    studio.billing.enforce_limits()
+    assert studio.tenant["status"] == "suspended"
+
+    studio.sub_event("updated", at=ago(days=1), status="past_due")
+    assert studio.sub["readOnlySince"] is not None
+    assert studio.tenant["status"] == "suspended"
+    assert studio.gallery_status(gallery) == "archived"
+
+    studio.sub_event("updated", status="active", previous={"status": "past_due"})
+    studio.billing.enforce_limits()
+    assert studio.sub["readOnlySince"] is None
+    assert studio.tenant["status"] == "active"
+    assert studio.gallery_status(gallery) == "live"
+
+
+def test_paid_invoice_gives_a_past_due_studio_time_until_the_status_arrives(studio):
+    """The billing run may come between invoice.paid and the new status."""
+    past_due(studio, 40)
+    studio.billing.enforce_limits()
+    studio.set_sub(readOnlySince=ago(days=5))
+    studio.event("invoice.paid", studio.invoice(), at=ago(days=50))  # an old one
+    assert studio.sub["pastDueSince"] == ago(days=40).replace(tzinfo=None)
+    # Settled without a payment, for example by the credit of a plan change.
+    studio.event("invoice.paid", studio.invoice(amount_paid=0))
+    assert studio.sub["pastDueSince"] == ago(days=40).replace(tzinfo=None)
+    studio.event("invoice.paid", studio.invoice())
+    studio.billing.enforce_limits()
+    assert studio.sub["readOnlySince"] is None
+
+
+def two_subscriptions(studio, days: int, status: str = "past_due") -> None:
+    """The older A pays and has renewed; the stored, newer B stopped paying
+    `days` days ago."""
+    studio.sub_event("created", at=ago(days=days + 9), sub_id="sub_a", created=ago(days=300))
+    studio.sub_event("created", at=ago(days=days + 5), sub_id="sub_b", created=ago(days=days + 5))
+    studio.sub_event("updated", at=ago(days=days), sub_id="sub_b", status=status,
+                     created=ago(days=days + 5), period_end=ago(days=days))
+    studio.sub_event("updated", at=ago(days=days - 1), sub_id="sub_a", created=ago(days=300))
+
+
+def test_short_past_due_does_not_bring_back_the_older_subscription(studio):
+    two_subscriptions(studio, 29)
+    studio.billing.enforce_limits()
+    studio.sub_event("updated", sub_id="sub_a", created=ago(days=300))
+    sub = studio.sub
+    assert sub["stripeSubscriptionId"].startswith("sub_b")
+    assert (sub["status"], sub["readOnlySince"]) == ("past_due", None)
+
+
+@pytest.mark.parametrize("status", ["past_due", "unpaid", "paused"])
+def test_studio_that_pays_for_an_older_subscription_is_never_locked(studio, status):
+    gallery = studio.add_gallery("live")
+    two_subscriptions(studio, 31)
+    if status != "past_due":
+        studio.sub_event("updated", at=ago(days=2), sub_id="sub_b", status=status,
+                         created=ago(days=36), period_end=ago(days=31))
+    studio.billing.enforce_limits()
+    sub = studio.sub
+    assert sub["stripeSubscriptionId"].startswith("sub_a")
+    assert (sub["status"], sub["readOnlySince"], sub["pastDueSince"]) == ("active", None, None)
+
+    # What B does without a payment no longer matters.
+    studio.sub_event("updated", at=ago(days=1), sub_id="sub_b", status="past_due",
+                     created=ago(days=36))
+    studio.billing.enforce_limits()
+    assert studio.sub["status"] == "active"
+    assert studio.gallery_status(gallery) == "live"
+
+    # A ends later: now nothing is paid any more.
+    studio.sub_event("deleted", sub_id="sub_a", status="canceled", created=ago(days=300))
+    studio.set_sub(currentPeriodEnd=ago(minutes=1))
+    studio.billing.enforce_limits()
+    assert studio.sub["status"] == "canceled"
+    assert studio.sub["readOnlySince"] is not None
+
+
+@pytest.mark.parametrize("last", ["canceled", "past_due", "expired"])
+def test_past_due_studio_is_locked_if_the_older_subscription_no_longer_pays(studio, last):
+    two_subscriptions(studio, 31)
+    if last == "expired":  # no renewal, and no event either
+        studio.sql(
+            "UPDATE stripe_webhook_events SET payload = jsonb_set(payload, "
+            "'{data,object,items,data,0,current_period_end}', to_jsonb(%s::bigint)) "
+            "WHERE payload #>> '{data,object,id}' LIKE 'sub_a%%'",
+            int(ago(days=4).timestamp()),
+        )
+    else:
+        studio.sub_event("deleted" if last == "canceled" else "updated", at=ago(days=5),
+                         sub_id="sub_a", status=last, created=ago(days=300))
+    studio.billing.enforce_limits()
+    assert studio.sub["stripeSubscriptionId"].startswith("sub_b")
+    assert studio.sub["readOnlySince"] is not None
+
+
+def locked_although_paid(studio, days: int) -> str:
+    gallery = studio.add_gallery("live")
+    two_subscriptions(studio, 70)
+    studio.sql("UPDATE galleries SET status = 'archived', \"billingArchivedAt\" = NOW() "
+               "WHERE id = %s", gallery)
+    studio.sql("UPDATE tenants SET status = 'suspended', \"billingSuspendedAt\" = NOW() "
+               "WHERE id = %s", studio.id)
+    studio.set_sub(readOnlySince=ago(days=days))
+    return gallery
+
+
+@pytest.mark.parametrize("release", ["event", "run"])
+def test_studio_locked_although_it_pays_is_released(studio, release):
+    gallery = locked_although_paid(studio, 40)
+    if release == "event":
+        studio.sub_event("updated", sub_id="sub_a", created=ago(days=300))
+    else:
+        studio.billing.enforce_limits()
+    assert studio.sub["stripeSubscriptionId"].startswith("sub_a")
+    assert studio.sub["readOnlySince"] is None
+    assert studio.tenant["status"] == "active"
+    assert studio.gallery_status(gallery) == "live"
+
+
+def test_paying_studio_is_not_locked_when_its_subscription_cannot_be_stored(
+    studio, billing, monkeypatch
+):
+    two_subscriptions(studio, 31)
+
+    def fail(*_args):
+        raise RuntimeError("unknown plan")
+
+    monkeypatch.setattr(billing, "_sync_subscription", fail)
+    billing.enforce_limits()
+    assert studio.sub["readOnlySince"] is None
+    studio.set_sub(readOnlySince=ago(days=31))
+    billing.enforce_limits()
+    assert studio.tenant["status"] == "active"
+
+
+def test_billing_run_keeps_the_clock_in_step_with_the_status(studio):
+    """An older worker, or the API, changed the status without the clock."""
+    studio.set_sub(status="past_due", trialEndsAt=None)
+    studio.billing.enforce_limits()
+    assert studio.sub["pastDueSince"] is not None
+    assert studio.sub["readOnlySince"] is None
+    studio.set_sub(status="active", pastDueSince=ago(days=90))
+    studio.billing.enforce_limits()
+    assert studio.sub["pastDueSince"] is None
+    assert studio.sub["readOnlySince"] is None
+
+
+def test_free_plan_is_never_locked_for_being_past_due(studio):
+    studio.set_sub(status="past_due", comped=True, pastDueSince=ago(days=90), trialEndsAt=None)
+    studio.billing.enforce_limits()
+    assert studio.sub["readOnlySince"] is None
+
+
 def test_cancelled_studio_keeps_the_period_it_paid_for(studio):
     end = ahead(days=300)
     studio.sub_event("updated", at=ago(minutes=5), period_end=end)

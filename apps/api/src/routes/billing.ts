@@ -17,7 +17,7 @@
  *   POST   /billing/portal             — Stripe-Customer-Portal-Link
  *   POST   /billing/webhook            — Stripe-Webhook-Empfänger
  */
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type Stripe from "stripe";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -67,6 +67,26 @@ function tenantReturnOrigin(
     ((!!base && (host === base || host.endsWith("." + base))) ||
       (!!customDomain && host === customDomain.toLowerCase()));
   return allowed ? `${proto}://${host}` : config.STRIPE_RETURN_URL_BASE;
+}
+
+/**
+ * The portal configuration for a studio that has to pay first. Answers 502 and
+ * returns null if Stripe refuses it: the default portal may offer plan changes.
+ */
+async function portalWithoutPlanChange(
+  req: FastifyRequest,
+  reply: FastifyReply
+): Promise<string | null> {
+  try {
+    return await suspendedPortalConfiguration();
+  } catch (err) {
+    req.log.error({ err, tenantId: req.tenantId }, "billing.portal_configuration_failed");
+    reply.status(502).send({
+      error: "portal_unavailable",
+      message: "The Stripe portal cannot be opened right now. Please try again later.",
+    });
+    return null;
+  }
 }
 
 export async function registerBillingRoutes(app: FastifyInstance) {
@@ -262,6 +282,7 @@ export async function registerBillingRoutes(app: FastifyInstance) {
         stripeSubscriptionId: true,
         stripePlanItemId: true,
         status: true,
+        readOnlySince: true,
       },
     });
 
@@ -273,22 +294,55 @@ export async function registerBillingRoutes(app: FastifyInstance) {
       !!existing?.stripeSubscriptionId &&
       !!existing.stripePlanItemId &&
       ["active", "trialing", "past_due"].includes(existing.status);
-    if (mustPayFirst) {
-      const running =
-        (await findRunningSubscription(
+    const running = mustPayFirst
+      ? ((await findRunningSubscription(
           req.tenantId,
           customerId,
           existing?.stripeSubscriptionId ?? null
-        )) ?? (runsInOurDb ? "open_invoice" : null);
-      if (running) {
-        return reply.status(409).send({
-          error: running,
-          message:
-            running === "open_invoice"
-              ? "There is an open invoice. Pay it in the Stripe portal to reactivate the studio."
-              : "A plan was already booked and the payment is still being processed.",
-        });
+        )) ?? (runsInOurDb ? "open_invoice" : null))
+      : null;
+    if (running === "payment_processing") {
+      return reply.status(409).send({
+        error: running,
+        message: "A plan was already booked and the payment is still being processed.",
+      });
+    }
+
+    // Locked for being past due: only a payment helps, so this leads to the
+    // open invoice.
+    if (
+      existing?.stripeSubscriptionId &&
+      existing.status === "past_due" &&
+      existing.readOnlySince
+    ) {
+      const stripe = getStripe();
+      const { latest_invoice: invoice } = await stripe.subscriptions.retrieve(
+        existing.stripeSubscriptionId,
+        { expand: ["latest_invoice"] }
+      );
+      if (
+        typeof invoice === "object" &&
+        invoice?.status === "open" &&
+        invoice.hosted_invoice_url
+      ) {
+        return { checkoutUrl: invoice.hosted_invoice_url };
       }
+      const configuration = await portalWithoutPlanChange(req, reply);
+      if (!configuration) return reply;
+      const portal = await stripe.billingPortal.sessions.create({
+        customer: customerId,
+        configuration,
+        return_url: `${returnBase}/studio/billing`,
+      });
+      return { checkoutUrl: portal.url };
+    }
+
+    if (running === "open_invoice") {
+      return reply.status(409).send({
+        error: running,
+        message:
+          "There is an open invoice. Pay it in the Stripe portal to reactivate the studio.",
+      });
     }
 
     if (
@@ -473,18 +527,16 @@ export async function registerBillingRoutes(app: FastifyInstance) {
 
     const stripe = getStripe();
     const returnBase = tenantReturnOrigin(req, tenant.customDomain);
-    // Suspended by billing: a portal without plan changes, or none at all.
-    let configuration: string | undefined;
-    if (s.billingOnly) {
-      try {
-        configuration = await suspendedPortalConfiguration();
-      } catch (err) {
-        req.log.error({ err, tenantId: req.tenantId }, "billing.portal_configuration_failed");
-        return reply.status(502).send({
-          error: "portal_unavailable",
-          message: "The Stripe portal cannot be opened right now. Please try again later.",
-        });
-      }
+    // Suspended or read-only for a missing payment: a portal without plan
+    // changes, or none at all.
+    const subscription = await prisma.billingSubscription.findUnique({
+      where: { tenantId: req.tenantId },
+      select: { readOnlySince: true },
+    });
+    let configuration: string | null = null;
+    if (s.billingOnly || subscription?.readOnlySince) {
+      configuration = await portalWithoutPlanChange(req, reply);
+      if (!configuration) return reply;
     }
     const portalSession = await stripe.billingPortal.sessions.create({
       customer: tenant.stripeCustomerId,

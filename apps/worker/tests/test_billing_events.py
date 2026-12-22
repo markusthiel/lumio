@@ -38,6 +38,7 @@ SUBSCRIPTION = {
     "currentPeriodStart": None,
     "currentPeriodEnd": None,
     "readOnlySince": datetime(1970, 1, 1),
+    "pastDueSince": None,
     "archivedSince": None,
 }
 

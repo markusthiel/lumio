@@ -1310,6 +1310,9 @@ model BillingSubscription {
   // applied to this row. Events arrive in any order; older ones are ignored.
   stripeSubscriptionCreatedAt DateTime?
   stripeStateAt               DateTime?
+  // Since when the status is past_due. After 30 days the studio becomes
+  // read-only, in case Stripe never ends the subscription.
+  pastDueSince                DateTime?
 
   // Subscription-Item-IDs — jedes Stripe-Subscription-Item entspricht
   // einer Price (Plan oder Storage-Pack). Wir tracken sie separat,
