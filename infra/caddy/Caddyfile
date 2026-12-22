@@ -47,6 +47,10 @@
 	admin off
 	servers {
 		trusted_proxies static {$LUMIO_TRUSTED_PROXIES:private_ranges}
+		# Read X-Forwarded-For from the right and stop at the first address
+		# that is not a trusted proxy. Without this Caddy takes the leftmost
+		# entry, which the visitor can set when a proxy appends to the header.
+		trusted_proxies_strict
 	}
 
 	# On-Demand-TLS für Custom-Domains der Kunden (siehe Block
@@ -63,15 +67,31 @@
 	}
 }
 
+# The upstreams get exactly one address in X-Forwarded-For: the one Caddy
+# determined. Caddy's default appends to the incoming list instead, and the API
+# (LUMIO_API_TRUST_PROXY=true) would then use its leftmost, unchecked entry.
+# Every reverse_proxy to the API or the frontend needs this import.
+(lumio_client_address) {
+	header_up X-Forwarded-For {client_ip}
+}
+
 # Gemeinsamer Block-Inhalt für alle App-Blöcke (Hauptdomain, Wildcard,
 # Custom-Domain-Catch-All). Snippets in Caddy v2 werden mit & am Anfang
 # referenziert und mit `import` eingebunden.
 (lumio_app) {
-	reverse_proxy /api/*   api:3001
-	reverse_proxy /health  api:3001
-	reverse_proxy /ws/*    api:3001
+	reverse_proxy /api/* api:3001 {
+		import lumio_client_address
+	}
+	reverse_proxy /health api:3001 {
+		import lumio_client_address
+	}
+	reverse_proxy /ws/* api:3001 {
+		import lumio_client_address
+	}
 
-	reverse_proxy frontend:3000
+	reverse_proxy frontend:3000 {
+		import lumio_client_address
+	}
 
 	encode zstd gzip
 
