@@ -37,6 +37,7 @@ vi.mock("../services/audit.js", () => ({ logEvent: vi.fn() }));
 vi.mock("../services/webhooks.js", () => ({ publishEvent: vi.fn() }));
 vi.mock("../services/events.js", () => ({ publish: vi.fn() }));
 
+import { visitorFilesWhere } from "../lib/gallery-files.js";
 import { registerProofingRoutes } from "./proofing.js";
 
 const F = "ffffffff-ffff-4fff-8fff-ffffffffffff";
@@ -105,6 +106,7 @@ describe("visitor without canSeeOthers", () => {
       id: P,
       fileId: F,
       galleryId: G,
+      file: visitorFilesWhere(G),
       OR: [{ authorIsStudio: true }, { accessId: "a1" }],
     });
     // Same answer as for a foreign or unknown parent.

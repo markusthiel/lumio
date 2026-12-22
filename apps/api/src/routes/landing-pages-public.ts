@@ -27,6 +27,7 @@ import { z } from "zod";
 
 import { config } from "../config.js";
 import { prisma } from "../db.js";
+import { VISITOR_VISIBLE } from "../lib/gallery-files.js";
 import { verifyPassword } from "../services/auth.js";
 import { isFeatureEnabled } from "../services/feature-flags.js";
 import { logEvent } from "../services/audit.js";
@@ -193,8 +194,7 @@ async function visibleGalleries(page: PublicPage) {
       by: ["galleryId"],
       where: {
         galleryId: { in: withPreview.map((r) => r.gallery.id) },
-        status: "ready",
-        publicVisibility: "visible",
+        ...VISITOR_VISIBLE,
       },
       _count: { _all: true },
     });
@@ -204,7 +204,7 @@ async function visibleGalleries(page: PublicPage) {
       by: ["galleryId"],
       where: {
         galleryId: { in: withPreview.map((r) => r.gallery.id) },
-        file: { status: "ready", publicVisibility: "visible" },
+        file: VISITOR_VISIBLE,
       },
       _count: { _all: true },
     });

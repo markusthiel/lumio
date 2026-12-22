@@ -14,6 +14,7 @@
 import { Prisma } from "@prisma/client";
 
 import { prisma } from "../db.js";
+import { VISITOR_VISIBLE } from "../lib/gallery-files.js";
 
 export interface CoverThumb {
   storageKey: string;
@@ -23,12 +24,12 @@ export interface CoverThumb {
 }
 
 /**
- * @param publicOnly  Only consider files a visitor may see (status ready and
- *   publicVisibility visible) when falling back to the first image. Files that
- *   arrived through an upload link and still await approval are hidden, and a
- *   public page must not use one as a cover. The studio list leaves this off:
- *   the studio sees those files anyway. An explicit hero file is honoured in
- *   both cases, it is the studio's own choice (the gallery header does the same).
+ * @param publicOnly  Only consider files a visitor may see (VISITOR_VISIBLE
+ *   in lib/gallery-files.ts), for the hero file as well as for the first
+ *   image. Files that arrived through an upload link and still await approval
+ *   are not visible, nor is a file the studio has hidden, and a public page
+ *   must not use one as a cover. The studio list leaves this off: the studio
+ *   sees those files anyway.
  */
 export async function resolveCoverThumbs(
   galleries: Array<{ id: string; heroFileId: string | null }>,
@@ -40,7 +41,7 @@ export async function resolveCoverThumbs(
 
   // 1) First image per gallery (fallback cover)
   const publicFilter = opts.publicOnly
-    ? Prisma.sql`AND f.status = 'ready' AND f."publicVisibility" = 'visible'`
+    ? Prisma.sql`AND f.status = ${VISITOR_VISIBLE.status} AND f."publicVisibility" = ${VISITOR_VISIBLE.publicVisibility}`
     : Prisma.empty;
   const firstThumbs = await prisma.$queryRaw<
     Array<{
@@ -84,7 +85,11 @@ export async function resolveCoverThumbs(
   }
   if (galleriesByHeroFile.size > 0) {
     const heroThumbs = await prisma.rendition.findMany({
-      where: { fileId: { in: [...galleriesByHeroFile.keys()] }, kind: "thumb" },
+      where: {
+        fileId: { in: [...galleriesByHeroFile.keys()] },
+        kind: "thumb",
+        ...(opts.publicOnly ? { file: VISITOR_VISIBLE } : {}),
+      },
       select: {
         storageKey: true,
         width: true,

@@ -20,6 +20,7 @@
 import { z } from "zod";
 
 import { prisma } from "../db.js";
+import { VISITOR_VISIBLE } from "../lib/gallery-files.js";
 import { galleryIneligibleReason, isGalleryProtected } from "./landing-pages.js";
 
 export const PAGE_HERO_LAYOUTS = ["minimal", "splash", "side_by_side", "centered"] as const;
@@ -160,8 +161,7 @@ export async function resolvePageHeroFile(page: {
   const file = await prisma.file.findFirst({
     where: {
       id: page.heroFileId,
-      status: "ready",
-      publicVisibility: "visible",
+      ...VISITOR_VISIBLE,
       kind: "image",
       gallery: { tenantId: page.tenantId },
     },

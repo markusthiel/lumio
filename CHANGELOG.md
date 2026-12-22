@@ -29,6 +29,12 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Security
+- **Hidden files stayed reachable for visitors who knew their id.** Download, video, selection, comments, chapter covers, the header image and the covers in the customer portal and on landing pages now use one rule: a file must be processed, visible and approved. A hidden photo that is set as header image or chapter cover is no longer shown there.
+
+### Fixed
+- Hiding a file that is still uploading no longer breaks its upload, and showing a file whose processing failed while it was hidden no longer marks it as ready.
+
 ### Changed
 - Development: the smoke test publishes the HTTPS port on 8443, because some CI runners already use port 443. No effect on installations. (#175, thanks to NilsR0711)
 

@@ -7,6 +7,7 @@
  * with, the same rule as the unlock in GET /g/:slug (own wins).
  */
 import { prisma } from "../db.js";
+import { VISITOR_VISIBLE } from "../lib/gallery-files.js";
 import { resolveCoverThumbs } from "./gallery-covers.js";
 import {
   customerGrantWhere,
@@ -139,7 +140,7 @@ async function galleryCards(
     resolveCoverThumbs(allGalleries, { publicOnly: true }),
     prisma.file.groupBy({
       by: ["galleryId"],
-      where: { galleryId: { in: galleryIds }, status: "ready", publicVisibility: "visible" },
+      where: { galleryId: { in: galleryIds }, ...VISITOR_VISIBLE },
       _count: { _all: true },
     }),
     // Sammelgalerien (#104) zählen ihre verknüpften, sichtbaren Dateien.
@@ -147,7 +148,7 @@ async function galleryCards(
       by: ["galleryId"],
       where: {
         galleryId: { in: galleryIds },
-        file: { status: "ready", publicVisibility: "visible" },
+        file: VISITOR_VISIBLE,
       },
       _count: { _all: true },
     }),

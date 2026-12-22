@@ -16,7 +16,7 @@ import type { Prisma } from "@prisma/client";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
-import { galleryFileWhere } from "../lib/gallery-files.js";
+import { galleryFileWhere, visitorFileWhere } from "../lib/gallery-files.js";
 import { prisma } from "../db.js";
 import { loadVisitor } from "./galleries.js";
 import { notifyNewComment, notifySelectionFinished } from "../services/notifier.js";
@@ -108,9 +108,9 @@ export async function registerProofingRoutes(app: FastifyInstance) {
         return reply.status(409).send({ error: "selection_finalized" });
       }
 
-      // File muss zur Galerie gehören
+      // File muss zur Galerie gehören und für den Besucher sichtbar sein
       const file = await prisma.file.findFirst({
-        where: galleryFileWhere(visitor.galleryId, req.params.fileId),
+        where: visitorFileWhere(visitor.galleryId, req.params.fileId),
         select: { id: true },
       });
       if (!file) return reply.status(404).send({ error: "not_found" });
@@ -262,7 +262,7 @@ export async function registerProofingRoutes(app: FastifyInstance) {
       }
 
       const file = await prisma.file.findFirst({
-        where: galleryFileWhere(visitor.galleryId, req.params.fileId),
+        where: visitorFileWhere(visitor.galleryId, req.params.fileId),
         select: { id: true },
       });
       if (!file) return reply.status(404).send({ error: "not_found" });

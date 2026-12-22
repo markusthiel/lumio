@@ -61,9 +61,10 @@ import { FILE_ORDER_BY } from "../services/file-order.js";
 import {
   applyCollectionOrder,
   collectionOrder,
-  galleryFileWhere,
   galleryFilesWhere,
   isCollection,
+  visitorFileWhere,
+  visitorFilesWhere,
 } from "../lib/gallery-files.js";
 import { expandTagIds } from "../services/tag-tree.js";
 
@@ -2183,7 +2184,8 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
     let heroFileUrl: string | null = null;
     if (gallery.heroFileId) {
       const heroFile = await prisma.file.findFirst({
-        where: galleryFileWhere(gallery.id, gallery.heroFileId),
+        // A hero the studio has hidden since is not shown any more.
+        where: visitorFileWhere(gallery.id, gallery.heroFileId),
         select: {
           id: true,
           renditions: {
@@ -2265,7 +2267,7 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
     let coverThumbByFileId = new Map<string, string>();
     if (coverFileIds.length > 0) {
       const covers = await prisma.file.findMany({
-        where: { id: { in: coverFileIds }, galleryId: gallery.id },
+        where: { id: { in: coverFileIds }, ...visitorFilesWhere(gallery.id) },
         select: {
           id: true,
           renditions: {
@@ -2521,14 +2523,10 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
       // Sammelgalerie (#104): verknüpfte Dateien, in Link-Reihenfolge.
       const order = await collectionOrder(visitor.galleryId);
       const fileRows = await prisma.file.findMany({
-        where: {
-          ...galleryFilesWhere(visitor.galleryId),
-          status: "ready",
-          // Pending-Approval-Files (hochgeladen via UploadLink, vom
-          // Studio-User noch nicht freigegeben) bleiben aus der
-          // Customer-Galerie raus. Studio sieht sie weiterhin.
-          publicVisibility: "visible",
-        },
+        // Pending-Approval-Files (hochgeladen via UploadLink, vom
+        // Studio-User noch nicht freigegeben) bleiben aus der
+        // Customer-Galerie raus. Studio sieht sie weiterhin.
+        where: visitorFilesWhere(visitor.galleryId),
         orderBy: FILE_ORDER_BY,
         select: {
           id: true,
@@ -2820,11 +2818,8 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
 
       const file = await prisma.file.findFirst({
         // Auch Dateien, auf die eine Sammelgalerie verweist (#104); nur
-        // freigegebene, wie in der Dateiliste.
-        where: {
-          ...galleryFileWhere(gallery.id, req.params.fileId),
-          publicVisibility: "visible",
-        },
+        // sichtbare, wie in der Dateiliste.
+        where: visitorFileWhere(gallery.id, req.params.fileId),
         select: {
           id: true,
           kind: true,
@@ -2938,11 +2933,8 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
 
       const file = await prisma.file.findFirst({
         // Auch Dateien, auf die eine Sammelgalerie verweist (#104); nur
-        // freigegebene, wie in der Dateiliste.
-        where: {
-          ...galleryFileWhere(gallery.id, req.params.fileId),
-          publicVisibility: "visible",
-        },
+        // sichtbare, wie in der Dateiliste.
+        where: visitorFileWhere(gallery.id, req.params.fileId),
         select: {
           id: true,
           kind: true,

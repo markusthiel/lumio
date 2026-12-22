@@ -18,7 +18,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
-import { galleryFilesWhere } from "../lib/gallery-files.js";
+import { galleryFilesWhere, visitorFilesWhere } from "../lib/gallery-files.js";
 import { prisma } from "../db.js";
 import { contentDisposition } from "../lib/filename.js";
 import { presignGet } from "../services/storage.js";
@@ -169,7 +169,7 @@ export async function registerZipRoutes(app: FastifyInstance) {
         where: {
           accessId: visitor.accessId,
           OR: [{ liked: true }, { status: "pick" }],
-          file: { ...galleryFilesWhere(gallery.id), status: "ready" },
+          file: visitorFilesWhere(gallery.id),
         },
         select: { fileId: true },
       });
@@ -265,15 +265,14 @@ export async function registerZipRoutes(app: FastifyInstance) {
       }
 
       // Permission-Check: alle IDs müssen zu DIESER Galerie gehören
-      // und ready sein. Wer fremde File-IDs einschmuggelt landet hier
+      // und für Besucher sichtbar sein. Wer fremde File-IDs einschmuggelt landet hier
       // — und kriegt sie einfach nicht. Wir filtern statt zu
       // rejecten, weil der Client zwischen "stale localStorage mit
       // gelöschtem File" und "Angriff" nicht unterscheiden kann.
       const valid = await prisma.file.findMany({
         where: {
           id: { in: body.data.fileIds },
-          ...galleryFilesWhere(gallery.id),
-          status: "ready",
+          ...visitorFilesWhere(gallery.id),
         },
         select: { id: true },
       });
@@ -387,9 +386,7 @@ export async function registerZipRoutes(app: FastifyInstance) {
       // (Upload-Link-Uploads ohne Studio-Freigabe) draussen bleiben.
       const files = await prisma.file.findMany({
         where: {
-          ...galleryFilesWhere(gallery.id),
-          status: "ready",
-          publicVisibility: "visible",
+          ...visitorFilesWhere(gallery.id),
           AND: body.data.tagIds.map((tagId) => ({
             tags: { some: { tagId } },
           })),
