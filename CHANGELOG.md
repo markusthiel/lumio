@@ -30,15 +30,15 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 ## [Unreleased]
 
 ### Security
-- **Galleries with a watermark could show the unmarked images.** Only files that were ready at the moment the watermark was switched on got a marked version; for all others the clean 2560 px image was delivered. Every image, RAW and PDF is now marked after processing, also when only a collection linking it has the watermark on, and a missing marked version is never replaced by the clean image: the gallery says that the image is being prepared.
-- **PDFs with several pages were delivered without a watermark**, except for one page. Every page is marked now.
-- **Share links without the download right showed unmarked images** when the gallery itself allows downloads.
-- **A watermark logo saved as a CMYK JPEG left no visible mark.** Greyscale, black and white and 16-bit logos made marking fail. All of them work now, and a logo that cannot be read is replaced by the text watermark. A watermark text of only spaces falls back to the studio name.
+- **Galleries with a watermark could show the unmarked images.** Only files that were ready at the moment the watermark was switched on got a marked version; for all others the clean 2560 px image was delivered. Every image, RAW and PDF is now marked after processing, also when only a collection linking it has the watermark on, and a missing marked version is never replaced by the clean image: the gallery says that the image is being prepared. (#189)
+- **PDFs with several pages were delivered without a watermark**, except for one page. Every page is marked now. (#189)
+- **Share links without the download right showed unmarked images** when the gallery itself allows downloads. (#189)
+- **A watermark logo saved as a CMYK JPEG left no visible mark.** Greyscale, black and white and 16-bit logos made marking fail. All of them work now, and a logo that cannot be read is replaced by the text watermark. A watermark text of only spaces falls back to the studio name. (#189)
 
 ### Fixed
-- **After reactivating an archived studio, RAW files, PDFs and hidden files did not get their previews back.** Hidden files stay hidden while they are processed.
-- Switching the watermark on also marks the hidden files of the gallery.
-- The watermark setting now says that videos are not marked.
+- **After reactivating an archived studio, RAW files, PDFs and hidden files did not get their previews back.** Hidden files stay hidden while they are processed. (#189)
+- Switching the watermark on also marks the hidden files of the gallery. (#189)
+- The watermark setting now says that videos are not marked. (#189)
 
 ### ⚠️ Upgrade notes
 - **Galleries with a watermark show "This image is being prepared" at first.** This affects visitors without the download right, for images that have no marked version yet; thumbnails, videos and downloads are not affected. The worker looks for these images every hour and marks them one after the other in the background, which can take hours for many thousand images. To speed up one gallery, switch its watermark off and on again: that uses all worker slots.
