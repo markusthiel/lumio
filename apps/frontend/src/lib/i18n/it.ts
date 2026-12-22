@@ -3010,6 +3010,8 @@ export const it: LocaleDict = {
     add: "Aggiungi passkey",
     addError: "Impossibile aggiungere la passkey.",
     heading: "Passkey",
+    removePrompt:
+      "Rimuovere la passkey «{label}»? Inserisci la tua password attuale per confermare.",
     unsupported:
       "Questo browser non supporta l'accesso tramite WebAuthn o passkey. Dovrebbe funzionare su una versione recente di Chrome, Safari o Firefox.",
       labelPrompt:

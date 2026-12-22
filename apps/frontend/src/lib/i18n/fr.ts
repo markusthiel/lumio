@@ -3000,6 +3000,8 @@ export const fr = {
     add: "Ajouter un mot de passe",
     addError: "Passkey n'a pas pu être ajouté.",
       heading: "Passkeys",
+    removePrompt:
+      "Supprimer la passkey « {label} » ? Saisissez votre mot de passe actuel pour confirmer.",
     unsupported:
       "Ce navigateur ne prend pas en charge WebAuthn ou la connexion par mot de passe. Cela devrait fonctionner sur une version actuelle de Chrome, Safari ou Firefox.",
       labelPrompt:

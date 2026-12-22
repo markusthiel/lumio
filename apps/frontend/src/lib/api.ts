@@ -1202,8 +1202,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ challenge, challengeId, response }),
     }),
-  deleteWebauthnCredential: (id: string) =>
-    request<{ ok: true }>(`/auth/webauthn/${id}`, { method: "DELETE" }),
+  deleteWebauthnCredential: (id: string, currentPassword: string) =>
+    request<{ ok: true }>(`/auth/webauthn/${id}`, {
+      method: "DELETE",
+      body: JSON.stringify({ currentPassword }),
+    }),
 
   // API-Tokens (Plugins/CLI)
   listApiTokens: () =>

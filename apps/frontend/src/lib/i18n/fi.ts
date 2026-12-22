@@ -3002,6 +3002,8 @@ export const fi = {
     add: "Lisää passkey",
     addError: "Passkeyn lisääminen epäonnistui.",
       heading: "Passkeyt",
+    removePrompt:
+      "Poistetaanko passkey ”{label}”? Vahvista antamalla nykyinen salasanasi.",
     unsupported:
       "Tämä selain ei tue WebAuthnia eikä passkey-kirjautumista. Sen pitäisi toimia Chromen, Safarin tai Firefoxin nykyisessä versiossa.",
       labelPrompt:

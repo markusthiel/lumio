@@ -3014,6 +3014,8 @@ export const de: LocaleDict = {
     add: "Passkey hinzufügen",
     addError: "Passkey konnte nicht hinzugefügt werden.",
       heading: "Passkeys",
+    removePrompt:
+      "Passkey „{label}“ entfernen? Gib zur Bestätigung dein aktuelles Passwort ein.",
     unsupported:
       "Dieser Browser unterstützt keine WebAuthn-/Passkey-Anmeldung. Auf einem aktuellen Chrome, Safari oder Firefox sollte es funktionieren.",
       labelPrompt:

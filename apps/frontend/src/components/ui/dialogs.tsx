@@ -48,6 +48,8 @@ export interface PromptOptions extends Omit<ConfirmOptions, "destructive"> {
   /** Vorbelegung des Eingabefeldes. */
   defaultValue?: string;
   placeholder?: string;
+  /** Hide the input, for asking for the current password. */
+  password?: boolean;
   /** Leere Eingabe ablehnen. Default: true. */
   required?: boolean;
 }
@@ -182,7 +184,8 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
 
           {state.kind === "prompt" && (
             <input
-              type="text"
+              type={state.opts.password ? "password" : "text"}
+              autoComplete={state.opts.password ? "current-password" : undefined}
               value={state.value}
               placeholder={state.opts.placeholder}
               onChange={(e) =>

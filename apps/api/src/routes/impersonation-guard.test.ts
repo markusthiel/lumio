@@ -61,7 +61,7 @@ vi.mock("../services/auth.js", () => ({
   createSession: vi.fn(),
   deleteSession: vi.fn(),
   hashPassword: vi.fn().mockResolvedValue("hash"),
-  verifyPassword: vi.fn(),
+  verifyPassword: vi.fn().mockResolvedValue(true),
 }));
 vi.mock("../bootstrap.js", () => ({
   getDefaultTenantId: vi.fn().mockResolvedValue(""),
@@ -143,7 +143,7 @@ const guarded: Array<{ name: string; method: "POST" | "PATCH" | "DELETE"; url: s
   { name: "TOTP disable", method: "POST", url: "/auth/totp/disable", payload: { token: "123456" }, untouched: () => [totp.disableTotp] },
   { name: "passkey register start", method: "POST", url: "/auth/webauthn/register/start", untouched: () => [webauthn.startRegistration] },
   { name: "passkey register finish", method: "POST", url: "/auth/webauthn/register/finish", payload: { response: {}, label: "Key" }, untouched: () => [webauthn.finishRegistration] },
-  { name: "passkey delete", method: "DELETE", url: "/auth/webauthn/c1", untouched: () => [webauthn.deleteCredential] },
+  { name: "passkey delete", method: "DELETE", url: "/auth/webauthn/c1", payload: { currentPassword: "pw" }, untouched: () => [webauthn.deleteCredential] },
   { name: "team invite", method: "POST", url: "/team", payload: { email: "new@x.de", name: "New", role: "owner" }, untouched: () => [prisma.user.create, createSetupToken] },
   { name: "team resend invite", method: "POST", url: "/team/u2/resend", untouched: () => [createSetupToken] },
   { name: "team role change", method: "PATCH", url: "/team/u2", payload: { role: "owner" }, untouched: () => [prisma.user.update] },
@@ -170,7 +170,10 @@ describe("impersonation guard", () => {
       ...data,
     }));
     prisma.tenant.findUnique.mockResolvedValue({ id: "t1", name: "Studio", status: "active" });
-    prisma.user.findUnique.mockResolvedValue(null);
+    // Looked up by address: nobody has it yet. By id: the user itself.
+    prisma.user.findUnique.mockImplementation(async ({ where }) =>
+      where.id ? { id: where.id, passwordHash: "hash" } : null
+    );
     prisma.user.create.mockResolvedValue({ id: "u3", email: "new@x.de", name: "New", role: "owner", status: "invited" });
     createSetupToken.mockResolvedValue({ token: "setup" });
     createApiToken.mockResolvedValue({ plaintext: "lumio_x", record: { id: "tok", name: "LR", createdAt: new Date(0) } });

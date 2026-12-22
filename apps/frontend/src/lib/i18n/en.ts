@@ -3000,6 +3000,8 @@ export const en = {
     add: "Add passkey",
     addError: "Passkey could not be added.",
       heading: "Passkeys",
+    removePrompt:
+      "Remove the passkey “{label}”? Enter your current password to confirm.",
     unsupported:
       "This browser does not support WebAuthn or passkey sign-in. It should work on a current version of Chrome, Safari or Firefox.",
       labelPrompt:

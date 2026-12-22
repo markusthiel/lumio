@@ -615,10 +615,31 @@ export async function registerAuthRoutes(app: FastifyInstance) {
     return { credentials };
   });
 
+  // Takes away a second factor, so a session alone is not enough. The
+  // password and not a code: with only a passkey set up, a stolen session
+  // could enrol TOTP or a passkey of its own and confirm with that.
+  const deletePasskeySchema = z.object({
+    currentPassword: z.string().min(1).max(500),
+  });
+
   app.delete<{ Params: { id: string } }>(
     "/auth/webauthn/:id",
+    {
+      config: { rateLimit: { max: 10, timeWindow: "5 minutes" } },
+    },
     async (req, reply) => {
       const s = req.requireNotImpersonated();
+      const body = deletePasskeySchema.parse(req.body);
+      const u = await prisma.user.findUnique({
+        where: { id: s.user.id },
+        select: { passwordHash: true },
+      });
+      if (!u || !(await verifyPassword(u.passwordHash, body.currentPassword))) {
+        return reply.status(401).send({
+          error: "wrong_current_password",
+          message: "The current password is not correct.",
+        });
+      }
       const ok = await webauthnDeleteCredential(s.user.id, req.params.id);
       if (!ok) return reply.status(404).send({ error: "not_found" });
       await logEvent({
