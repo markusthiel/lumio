@@ -28,6 +28,27 @@ export function galleryFileWhere(galleryId: string, fileId: string): Prisma.File
   return { id: fileId, ...galleryFilesWhere(galleryId) };
 }
 
+/**
+ * What a visitor may see of a gallery's files: processed, not hidden by the
+ * studio (status "hidden"), and not a guest upload that awaits approval or
+ * was rejected (publicVisibility). Every route that reads or returns a file
+ * for a visitor filters by this, on its own or through the two helpers below.
+ */
+export const VISITOR_VISIBLE = {
+  status: "ready",
+  publicVisibility: "visible",
+} as const satisfies Prisma.FileWhereInput;
+
+/** The files of a gallery (or collection) that its visitors may see. */
+export function visitorFilesWhere(galleryId: string): Prisma.FileWhereInput {
+  return { ...galleryFilesWhere(galleryId), ...VISITOR_VISIBLE };
+}
+
+/** File `fileId`, if visitors of this gallery (or collection) may see it. */
+export function visitorFileWhere(galleryId: string, fileId: string): Prisma.FileWhereInput {
+  return { id: fileId, ...visitorFilesWhere(galleryId) };
+}
+
 export const COLLECTION = "collection";
 
 export function isCollection(g: { kind?: string | null } | null | undefined): boolean {

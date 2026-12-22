@@ -15,7 +15,7 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 
-import { galleryFileWhere } from "../lib/gallery-files.js";
+import { visitorFileWhere } from "../lib/gallery-files.js";
 import { prisma } from "../db.js";
 import { getS3Client, getBucket } from "../services/storage.js";
 import { loadVisitor } from "./galleries.js";
@@ -82,10 +82,8 @@ async function streamHls(
   // File muss zur Galerie gehören und ein Video sein
   const file = await prisma.file.findFirst({
     where: {
-      ...galleryFileWhere(visitor.galleryId, fileId),
+      ...visitorFileWhere(visitor.galleryId, fileId),
       kind: "video",
-      status: "ready",
-      publicVisibility: "visible",
     },
     include: {
       gallery: { select: { tenantId: true } },
@@ -110,9 +108,11 @@ async function streamHls(
       "Content-Type",
       isManifest ? "application/vnd.apple.mpegurl" : "video/MP2T"
     );
+    // private: a shared cache would hand the video to visitors who have not
+    // unlocked the gallery, and keep it after access has ended.
     reply.header(
       "Cache-Control",
-      isManifest ? "public, max-age=10" : "public, max-age=31536000, immutable"
+      isManifest ? "private, max-age=10" : "private, max-age=31536000, immutable"
     );
     if (result.ContentLength) {
       reply.header("Content-Length", String(result.ContentLength));

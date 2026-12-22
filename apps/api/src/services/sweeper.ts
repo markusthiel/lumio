@@ -46,6 +46,7 @@ import { logger } from "../logger.js";
 import { config } from "../config.js";
 import { unsubscribeUrl } from "./marketing-token.js";
 import {
+  clearStaleArchives,
   markDueArchives,
   dropArchivedDerivatives,
   sendPurgeReminders,
@@ -93,7 +94,8 @@ async function runOnce() {
     // Billing-Archiv-Lifecycle (nur SaaS): Read-only → Archiv → Löschung.
     ...(config.BILLING_ENABLED
       ? [
-          markDueArchives(),
+          // Old flags of reactivated studios first, then the due ones.
+          clearStaleArchives().then(markDueArchives),
           dropArchivedDerivatives(),
           sendPurgeReminders(),
           purgeDueArchives(),

@@ -65,6 +65,71 @@ declare module "fastify" {
   }
 }
 
+/** What identifies the caller of a request. */
+export type Credentials = Pick<FastifyRequest, "cookies" | "headers" | "ip">;
+
+/**
+ * The valid session behind the cookie or bearer token, or null. Looks at the
+ * current state every time, so long-lived connections (routes/ws.ts) can ask
+ * again whether the caller still has access.
+ */
+export async function resolveSession(req: Credentials): Promise<SessionContext | null> {
+  // 1a) Session aus Cookie auflösen
+  const token = req.cookies?.[SESSION_COOKIE];
+  if (token) {
+    const session = await validateSession(token);
+    if (session) return session;
+  }
+
+  // 1b) Bearer-Token (Plugin/CLI) — wenn kein Cookie-Session da ist.
+  //     Cookie hat Priorität, weil Browser-Sessions die Norm sind. Plugins
+  //     schicken nur Authorization, nie Cookies.
+  const authHeader = req.headers.authorization;
+  if (authHeader?.startsWith("Bearer ")) {
+    const bearer = authHeader.slice("Bearer ".length).trim();
+    const result = await validateApiToken(bearer);
+    if (result) {
+      // User-Daten holen, damit req.session dieselbe Shape hat wie bei
+      // Cookie-Auth. SessionContext erwartet {user, session} — bei
+      // Bearer-Tokens haben wir keine 'session'-Row, also bauen wir
+      // eine pseudo aus dem ApiToken-Eintrag.
+      // Load the tenant status with the user: a token must follow the
+      // same rule as cookie sessions (validateSession), so suspended or
+      // archived tenants lose access, pending_deletion keeps it.
+      const row = await prisma.user.findUnique({
+        where: { id: result.userId },
+        include: { tenant: { select: { status: true } } },
+      });
+      if (
+        row &&
+        row.status === "active" &&
+        isTenantOperational(row.tenant.status)
+      ) {
+        const { tenant: _tenant, ...user } = row;
+        // Pseudo-Session-Objekt, damit req.session dieselbe Shape hat
+        // wie bei Cookie-Login. Wir haben keine echte sessions-Row,
+        // nutzen die Token-ID stattdessen — die Felder werden in
+        // den Routen entweder gar nicht oder nur als Anzeige verwendet.
+        return {
+          user,
+          session: {
+            id: result.tokenId,
+            userId: user.id,
+            tokenHash: "",
+            expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+            ipAddress: req.ip,
+            userAgent: req.headers["user-agent"] ?? null,
+            impersonatedBySuperAdminId: null,
+            createdAt: new Date(),
+          },
+          isImpersonated: false,
+        };
+      }
+    }
+  }
+  return null;
+}
+
 async function plugin(app: FastifyInstance) {
   app.decorateRequest("session", null);
   app.decorateRequest("tenantId", "");
@@ -93,60 +158,8 @@ async function plugin(app: FastifyInstance) {
   });
 
   app.addHook("preHandler", async (req: FastifyRequest, _reply: FastifyReply) => {
-    // 1a) Session aus Cookie auflösen
-    const token = req.cookies?.[SESSION_COOKIE];
-    if (token) {
-      req.session = await validateSession(token);
-    }
-
-    // 1b) Bearer-Token (Plugin/CLI) — wenn kein Cookie-Session da ist.
-    //     Cookie hat Priorität, weil Browser-Sessions die Norm sind. Plugins
-    //     schicken nur Authorization, nie Cookies.
-    if (!req.session) {
-      const authHeader = req.headers.authorization;
-      if (authHeader?.startsWith("Bearer ")) {
-        const bearer = authHeader.slice("Bearer ".length).trim();
-        const result = await validateApiToken(bearer);
-        if (result) {
-          // User-Daten holen, damit req.session dieselbe Shape hat wie bei
-          // Cookie-Auth. SessionContext erwartet {user, session} — bei
-          // Bearer-Tokens haben wir keine 'session'-Row, also bauen wir
-          // eine pseudo aus dem ApiToken-Eintrag.
-          // Load the tenant status with the user: a token must follow the
-          // same rule as cookie sessions (validateSession), so suspended or
-          // archived tenants lose access, pending_deletion keeps it.
-          const row = await prisma.user.findUnique({
-            where: { id: result.userId },
-            include: { tenant: { select: { status: true } } },
-          });
-          if (
-            row &&
-            row.status === "active" &&
-            isTenantOperational(row.tenant.status)
-          ) {
-            const { tenant: _tenant, ...user } = row;
-            // Pseudo-Session-Objekt, damit req.session dieselbe Shape hat
-            // wie bei Cookie-Login. Wir haben keine echte sessions-Row,
-            // nutzen die Token-ID stattdessen — die Felder werden in
-            // den Routen entweder gar nicht oder nur als Anzeige verwendet.
-            req.session = {
-              user,
-              session: {
-                id: result.tokenId,
-                userId: user.id,
-                tokenHash: "",
-                expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
-                ipAddress: req.ip,
-                userAgent: req.headers["user-agent"] ?? null,
-                impersonatedBySuperAdminId: null,
-                createdAt: new Date(),
-              },
-              isImpersonated: false,
-            };
-          }
-        }
-      }
-    }
+    // 1. Session aus Cookie oder Bearer-Token
+    req.session = await resolveSession(req);
 
     // 2. Tenant auflösen
     req.tenantId = await resolveTenant(req);

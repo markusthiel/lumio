@@ -64,6 +64,10 @@ def mark_file_ready(
     intermediate row with ready=true but hash=NULL (for sha256 that would
     incorrectly count as "unhashed" in dup detection).
 
+    A file the studio has hidden stays hidden ('hidden' takes the place of
+    'ready'), here and in mark_file_failed: otherwise reprocessing would
+    show it to customers.
+
     original_md5 (+ optional original_size, the original master's byte
     size -- a cheap pre-filter for Selection-Import, see
     ImportSelectionTask.lua) get NO dedicated column, instead landing
@@ -95,7 +99,8 @@ def mark_file_ready(
             conn.execute(
                 """
                 UPDATE files
-                SET status = 'ready', width = %s, height = %s,
+                SET status = CASE WHEN status = 'hidden' THEN status ELSE 'ready' END,
+                    width = %s, height = %s,
                     sha256 = COALESCE(%s, sha256),
                     exif = jsonb_set(
                         COALESCE(exif, '{}'::jsonb),
@@ -114,7 +119,8 @@ def mark_file_ready(
             conn.execute(
                 """
                 UPDATE files
-                SET status = 'ready', width = %s, height = %s,
+                SET status = CASE WHEN status = 'hidden' THEN status ELSE 'ready' END,
+                    width = %s, height = %s,
                     sha256 = COALESCE(%s, sha256),
                     "updatedAt" = NOW()
                 WHERE id = %s
@@ -175,7 +181,8 @@ def mark_file_failed(file_id: str, message: str) -> None:
         conn.execute(
             """
             UPDATE files
-            SET status = 'failed', "errorMessage" = %s, "updatedAt" = NOW()
+            SET status = CASE WHEN status = 'hidden' THEN status ELSE 'failed' END,
+                "errorMessage" = %s, "updatedAt" = NOW()
             WHERE id = %s
             """,
             (message[:500], file_id),

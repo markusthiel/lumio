@@ -110,6 +110,27 @@ export function visitorCookieName(galleryId: string): string {
   return `${VISITOR_COOKIE_PREFIX}${galleryId.replace(/-/g, "")}`;
 }
 
+/**
+ * Signature in the header image URL that a locked gallery hands out for its
+ * link preview (WhatsApp, Slack …): such services fetch the image without a
+ * cookie. Bound to the gallery and the image; no expiry, because the preview
+ * metadata is cached and a link may be shared much later.
+ */
+export function heroPreviewSignature(galleryId: string, storageKey: string): string {
+  return sign(`hero-preview:${galleryId}:${storageKey}`);
+}
+
+export function isHeroPreviewSignature(
+  value: unknown,
+  galleryId: string,
+  storageKey: string
+): boolean {
+  if (typeof value !== "string") return false;
+  const expected = Buffer.from(heroPreviewSignature(galleryId, storageKey));
+  const given = Buffer.from(value);
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
 // ---------------------------------------------------------------------------
 // Landing pages
 // ---------------------------------------------------------------------------

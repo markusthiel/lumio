@@ -123,6 +123,7 @@ describe("GET /g/:slug/assets/:kind", () => {
       id: GALLERY,
       tenantId: "t1",
       status: "live",
+      publicAccess: true,
       eventLogoUrl: null,
       eventLogoSize: null,
       heroUrl: null,

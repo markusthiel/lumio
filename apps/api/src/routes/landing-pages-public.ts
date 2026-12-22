@@ -25,12 +25,13 @@ import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 
-import { config } from "../config.js";
 import { prisma } from "../db.js";
+import { VISITOR_VISIBLE } from "../lib/gallery-files.js";
 import { verifyPassword } from "../services/auth.js";
 import { isFeatureEnabled } from "../services/feature-flags.js";
 import { logEvent } from "../services/audit.js";
 import { presignGet } from "../services/storage.js";
+import { isStudioArchived } from "../services/studio-archive.js";
 import { isTenantPubliclyVisible } from "../services/tenant.js";
 import { resolveGalleryBranding, resolvePageFaviconUrl } from "../services/branding.js";
 import { resolveCoverThumbs } from "../services/gallery-covers.js";
@@ -99,12 +100,8 @@ async function offlineReason(
   if (!isTenantPubliclyVisible(page.tenant.status)) {
     return { status: 503, error: "tenant_unavailable" };
   }
-  if (config.BILLING_ENABLED) {
-    const sub = await prisma.billingSubscription.findUnique({
-      where: { tenantId: page.tenantId },
-      select: { archivedSince: true },
-    });
-    if (sub?.archivedSince) return { status: 503, error: "page_archived" };
+  if (await isStudioArchived(page.tenantId)) {
+    return { status: 503, error: "page_archived" };
   }
   return null;
 }
@@ -193,8 +190,7 @@ async function visibleGalleries(page: PublicPage) {
       by: ["galleryId"],
       where: {
         galleryId: { in: withPreview.map((r) => r.gallery.id) },
-        status: "ready",
-        publicVisibility: "visible",
+        ...VISITOR_VISIBLE,
       },
       _count: { _all: true },
     });
@@ -204,7 +200,7 @@ async function visibleGalleries(page: PublicPage) {
       by: ["galleryId"],
       where: {
         galleryId: { in: withPreview.map((r) => r.gallery.id) },
-        file: { status: "ready", publicVisibility: "visible" },
+        file: VISITOR_VISIBLE,
       },
       _count: { _all: true },
     });

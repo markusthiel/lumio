@@ -915,24 +915,37 @@ export async function registerFileRoutes(app: FastifyInstance) {
       return { affected: result.count };
     }
 
-    // hide / show — nur Status flippen
-    const newStatus = body.action === "hide" ? "hidden" : "ready";
-    const result = await prisma.file.updateMany({
-      where: {
-        id: { in: files.map((f) => f.id) },
-        galleryId: gallery.id,
-        // Bei 'show' nur dort, wo's auch versteckt war, damit wir nicht
-        // 'failed' oder 'pending' auf 'ready' fälschen
-        ...(body.action === "show" ? { status: "hidden" } : {}),
-      },
-      data: { status: newStatus },
-    });
-    for (const f of files) {
-      publish(gallery.id, {
-        type: "file.status",
-        fileId: f.id,
-        status: newStatus,
+    // hide / show: "hidden" takes the place of the file's status.
+    //  - hide: not while the upload is still running (completing it needs
+    //    the status "uploading"), and a failed file is not shown anyway.
+    //    A file that is still being processed can be hidden; the worker
+    //    keeps the status.
+    //  - show: only what was hidden. If processing failed meanwhile (an
+    //    error and no rendition), the file goes back to "failed", so
+    //    customers do not get a file that was refused.
+    const from = body.action === "hide" ? ["processing", "ready", "hidden"] : ["hidden"];
+    const statusAfter = (f: (typeof files)[number]) =>
+      body.action === "hide"
+        ? ("hidden" as const)
+        : f.errorMessage && f.renditions.length === 0
+        ? ("failed" as const)
+        : ("ready" as const);
+    const targets = files.filter((f) => from.includes(f.status));
+    const result = { count: 0 };
+    for (const status of new Set(targets.map(statusAfter))) {
+      const group = targets.filter((f) => statusAfter(f) === status);
+      const { count } = await prisma.file.updateMany({
+        where: {
+          id: { in: group.map((f) => f.id) },
+          galleryId: gallery.id,
+          status: { in: from },
+        },
+        data: { status },
       });
+      result.count += count;
+      for (const f of group) {
+        publish(gallery.id, { type: "file.status", fileId: f.id, status });
+      }
     }
     // hide entfernt die Files aus dem Customer-View und damit aus
     // künftigen ZIPs; show fügt sie wieder rein. Beide Richtungen

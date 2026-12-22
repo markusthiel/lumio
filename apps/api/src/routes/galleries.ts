@@ -28,6 +28,7 @@ import { resolveCoverThumbs } from "../services/gallery-covers.js";
 import { presignGet, presignPut, getObjectStream } from "../services/storage.js";
 import { setServedFileHeaders } from "../services/served-content-type.js";
 import { verifyPassword, hashPassword } from "../services/auth.js";
+import { isStudioArchived } from "../services/studio-archive.js";
 import { isTenantPubliclyVisible } from "../services/tenant.js";
 import { enqueue, Queues } from "../services/queue.js";
 import { enqueueGalleryStorageCleanup } from "../services/storage-cleanup.js";
@@ -47,6 +48,8 @@ import { galleryAccessWhere, canAccessGallery, canDeleteGallery } from "../lib/g
 import { isGalleryAssetRef, servableGalleryAsset } from "../lib/gallery-asset-key.js";
 import {
   createVisitorToken,
+  heroPreviewSignature,
+  isHeroPreviewSignature,
   passwordFingerprint,
   verifyVisitorToken,
   visitorCookieName,
@@ -61,9 +64,10 @@ import { FILE_ORDER_BY } from "../services/file-order.js";
 import {
   applyCollectionOrder,
   collectionOrder,
-  galleryFileWhere,
   galleryFilesWhere,
   isCollection,
+  visitorFileWhere,
+  visitorFilesWhere,
 } from "../lib/gallery-files.js";
 import { expandTagIds } from "../services/tag-tree.js";
 
@@ -322,6 +326,7 @@ export async function loadVisitor(
   const gallery = await resolveGalleryBySlug(req, req.params.slug, {
     select: {
       id: true,
+      tenantId: true,
       status: true,
       expiresAt: true,
       passwordHash: true,
@@ -335,6 +340,7 @@ export async function loadVisitor(
   // Proofing, HLS, Print-Shop) sind damit ebenfalls dicht.
   if (!isTenantPubliclyVisible(gallery.tenant.status)) return null;
   if (gallery.expiresAt && gallery.expiresAt < new Date()) return null;
+  if (await isStudioArchived(gallery.tenantId)) return null;
 
   const cookieName = visitorCookieName(gallery.id);
   const cookie = req.cookies?.[cookieName];
@@ -388,6 +394,35 @@ export async function loadVisitor(
   if (!gallery.publicAccess) return null;
   return { galleryId: gallery.id, accessId: null };
 }
+
+/** Whether the request comes from a signed-in studio user who may open the
+ *  gallery in the studio. */
+async function studioCanOpen(
+  req: FastifyRequest,
+  gallery: { id: string; tenantId: string }
+): Promise<boolean> {
+  if (req.session?.user.tenantId !== gallery.tenantId) return false;
+  const own = await prisma.gallery.findFirst({
+    where: { id: gallery.id, tenantId: gallery.tenantId, ...galleryAccessWhere(req.session) },
+    select: { id: true },
+  });
+  return own !== null;
+}
+
+/** What GET /g/:slug answers for a locked gallery instead of its settings:
+ *  the unlock screen does not use them. */
+const LOCKED_GALLERY_SETTINGS = {
+  downloadEnabled: false,
+  downloadOriginalsEnabled: false,
+  downloadWebEnabled: false,
+  watermarkEnabled: false,
+  commentsEnabled: false,
+  ratingsEnabled: false,
+  customerTagFilterEnabled: false,
+  customerLabelToggleEnabled: false,
+  selectionLimit: null,
+  selectionReopenAllowed: false,
+};
 
 /** Parst ein ISO-Datum oder gibt undefined zurück bei Invalid-Date.
  *  Wird für die optionalen ?since/?until-Filter-Parameter benutzt. */
@@ -1995,6 +2030,9 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
   // GET /g/:slug — Kunden-Sicht, Meta + Gate-Info
   // -------------------------------------------------------------------------
   // Liefert nur das Minimum: Titel, Branding, ob Passwort/Token nötig.
+  // While the gallery is locked, chapters, welcome text, slideshow music and
+  // settings are left out. Title, description and header image stay: the unlock
+  // screen and the link preview (g/[slug]/layout.tsx) use them.
   // Files kommen erst nach /unlock + gültigem Visitor-Cookie.
   app.get<{
     Params: { slug: string };
@@ -2055,14 +2093,8 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
     }
     // Billing-Archiv: ein archiviertes Studio (Abo lange inaktiv) nimmt
     // seine Galerien offline, bis wieder ein Abo besteht.
-    if (config.BILLING_ENABLED) {
-      const sub = await prisma.billingSubscription.findUnique({
-        where: { tenantId: gallery.tenantId },
-        select: { archivedSince: true },
-      });
-      if (sub?.archivedSince) {
-        return reply.status(503).send({ error: "gallery_archived" });
-      }
+    if (await isStudioArchived(gallery.tenantId)) {
+      return reply.status(503).send({ error: "gallery_archived" });
     }
     if (gallery.expiresAt && gallery.expiresAt < new Date()) {
       return reply.status(410).send({ error: "expired" });
@@ -2181,6 +2213,10 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
       }
     }
 
+    // The same rule as loadVisitor(): a public gallery without a password is
+    // open without a cookie, although `unlocked` is still false then.
+    const contentOpen = unlocked || (gallery.publicAccess && !gallery.passwordHash);
+
     const branding = await resolveGalleryBranding({
       galleryBrandingId: gallery.brandingId,
       tenantId: gallery.tenantId,
@@ -2198,7 +2234,8 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
     let heroFileUrl: string | null = null;
     if (gallery.heroFileId) {
       const heroFile = await prisma.file.findFirst({
-        where: galleryFileWhere(gallery.id, gallery.heroFileId),
+        // A hero the studio has hidden since is not shown any more.
+        where: visitorFileWhere(gallery.id, gallery.heroFileId),
         select: {
           id: true,
           renditions: {
@@ -2246,13 +2283,18 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
       gallery.id,
       gallery.slideshowAudioUrl
     );
+    // The asset route serves the header image to unlocked visitors only. The
+    // link preview is fetched without a cookie, so a locked gallery gets a
+    // signed URL.
     const heroUploadUrl = heroKey
-      ? `/api/v1/g/${gallery.slug}/assets/hero${cacheBust(heroKey)}`
+      ? `/api/v1/g/${gallery.slug}/assets/hero${cacheBust(heroKey)}${
+          contentOpen ? "" : `&preview=${heroPreviewSignature(gallery.id, heroKey)}`
+        }`
       : null;
     const eventLogoPublicUrl = eventLogoKey
       ? `/api/v1/g/${gallery.slug}/assets/logo${cacheBust(eventLogoKey)}`
       : null;
-    const slideshowAudioPublicUrl = slideshowAudioKey
+    const slideshowAudioPublicUrl = contentOpen && slideshowAudioKey
       ? `/api/v1/g/${gallery.slug}/assets/audio${cacheBust(slideshowAudioKey)}`
       : null;
 
@@ -2261,17 +2303,19 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
     // dann den klassischen Hauptraster-Modus. Cover-File-Thumb wird
     // mit signiertem URL durchgereicht, damit das Customer-View
     // Section-Header mit Bildern rendern kann.
-    const sectionRows = await prisma.gallerySection.findMany({
-      where: { galleryId: gallery.id },
-      orderBy: { sortIndex: "asc" },
-      select: {
-        id: true,
-        title: true,
-        description: true,
-        coverFileId: true,
-        sortIndex: true,
-      },
-    });
+    const sectionRows = contentOpen
+      ? await prisma.gallerySection.findMany({
+          where: { galleryId: gallery.id },
+          orderBy: { sortIndex: "asc" },
+          select: {
+            id: true,
+            title: true,
+            description: true,
+            coverFileId: true,
+            sortIndex: true,
+          },
+        })
+      : [];
     // Cover-Thumb-URLs für alle Cover-File-IDs vorab in einer
     // Query holen, dann pro Section zuordnen — vermeidet N+1.
     const coverFileIds = sectionRows
@@ -2280,7 +2324,7 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
     let coverThumbByFileId = new Map<string, string>();
     if (coverFileIds.length > 0) {
       const covers = await prisma.file.findMany({
-        where: { id: { in: coverFileIds }, galleryId: gallery.id },
+        where: { id: { in: coverFileIds }, ...visitorFilesWhere(gallery.id) },
         select: {
           id: true,
           renditions: {
@@ -2363,7 +2407,7 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
           backgroundColor: gallery.heroBackgroundColor,
           eventLogoUrl: eventLogoPublicUrl,
           eventLogoSize: gallery.eventLogoSize,
-          welcomeMarkdown: gallery.welcomeMarkdown,
+          welcomeMarkdown: contentOpen ? gallery.welcomeMarkdown : null,
         },
         // Footer + Galerie-Farben überschreiben Branding-Werte nur
         // für diese Galerie. null bedeutet "kein Override → Branding
@@ -2381,6 +2425,7 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
         slideshowTransition: gallery.slideshowTransition,
         slideshowAudioUrl: slideshowAudioPublicUrl,
         sections,
+        ...(contentOpen ? {} : LOCKED_GALLERY_SETTINGS),
       },
     };
   });
@@ -2414,6 +2459,9 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
       }
       if (!isTenantPubliclyVisible(gallery.tenant.status)) {
         return reply.status(503).send({ error: "tenant_unavailable" });
+      }
+      if (await isStudioArchived(gallery.tenantId)) {
+        return reply.status(503).send({ error: "gallery_archived" });
       }
       if (gallery.expiresAt && gallery.expiresAt < new Date()) {
         return reply.status(410).send({ error: "expired" });
@@ -2536,14 +2584,10 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
       // Sammelgalerie (#104): verknüpfte Dateien, in Link-Reihenfolge.
       const order = await collectionOrder(visitor.galleryId);
       const fileRows = await prisma.file.findMany({
-        where: {
-          ...galleryFilesWhere(visitor.galleryId),
-          status: "ready",
-          // Pending-Approval-Files (hochgeladen via UploadLink, vom
-          // Studio-User noch nicht freigegeben) bleiben aus der
-          // Customer-Galerie raus. Studio sieht sie weiterhin.
-          publicVisibility: "visible",
-        },
+        // Pending-Approval-Files (hochgeladen via UploadLink, vom
+        // Studio-User noch nicht freigegeben) bleiben aus der
+        // Customer-Galerie raus. Studio sieht sie weiterhin.
+        where: visitorFilesWhere(visitor.galleryId),
         orderBy: FILE_ORDER_BY,
         select: {
           id: true,
@@ -2835,11 +2879,8 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
 
       const file = await prisma.file.findFirst({
         // Auch Dateien, auf die eine Sammelgalerie verweist (#104); nur
-        // freigegebene, wie in der Dateiliste.
-        where: {
-          ...galleryFileWhere(gallery.id, req.params.fileId),
-          publicVisibility: "visible",
-        },
+        // sichtbare, wie in der Dateiliste.
+        where: visitorFileWhere(gallery.id, req.params.fileId),
         select: {
           id: true,
           kind: true,
@@ -2953,11 +2994,8 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
 
       const file = await prisma.file.findFirst({
         // Auch Dateien, auf die eine Sammelgalerie verweist (#104); nur
-        // freigegebene, wie in der Dateiliste.
-        where: {
-          ...galleryFileWhere(gallery.id, req.params.fileId),
-          publicVisibility: "visible",
-        },
+        // sichtbare, wie in der Dateiliste.
+        where: visitorFileWhere(gallery.id, req.params.fileId),
         select: {
           id: true,
           kind: true,
@@ -3126,12 +3164,20 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
   // signieren nicht den storageKey direkt zum Public-Cache, damit
   // wir später Asset-Caching/CDN dazwischenschalten können ohne die
   // Customer-URLs zu ändern.
-  app.get<{ Params: { slug: string; kind: "logo" | "hero" | "audio" } }>(
+  //
+  // The logo is part of the unlock screen. Header image and music need an
+  // unlocked gallery; the header image also opens with the signature that
+  // GET /g/:slug puts into the preview URL.
+  app.get<{
+    Params: { slug: string; kind: "logo" | "hero" | "audio" };
+    Querystring: { preview?: string };
+  }>(
     "/g/:slug/assets/:kind",
     async (req, reply) => {
       const gallery = await resolveGalleryBySlug(req, req.params.slug, {
         select: {
           status: true,
+          expiresAt: true,
           eventLogoUrl: true,
           eventLogoSize: true,
           heroUrl: true,
@@ -3146,6 +3192,15 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
       }
       if (!isTenantPubliclyVisible(gallery.tenant.status)) {
         return reply.status(503).send({ error: "tenant_unavailable" });
+      }
+      // The header editor in the studio shows the assets through this route,
+      // whatever visitors may see.
+      const forStudio = await studioCanOpen(req, gallery);
+      if (!forStudio && (await isStudioArchived(gallery.tenantId))) {
+        return reply.status(503).send({ error: "gallery_archived" });
+      }
+      if (!forStudio && gallery.expiresAt && gallery.expiresAt < new Date()) {
+        return reply.status(410).send({ error: "expired" });
       }
 
       const key =
@@ -3163,6 +3218,13 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
       if (!isGalleryAssetRef(gallery.tenantId, gallery.id, key)) {
         return reply.status(404).send({ error: "not_found" });
       }
+      const open =
+        forStudio ||
+        req.params.kind === "logo" ||
+        (req.params.kind === "hero" &&
+          isHeroPreviewSignature(req.query.preview, gallery.id, key)) ||
+        (await loadVisitor(req)) !== null;
+      if (!open) return reply.status(401).send({ error: "unlock_required" });
 
       const url = await presignGet({
         key,
