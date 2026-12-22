@@ -15,6 +15,7 @@ vi.mock("./queue.js", () => ({
 
 import {
   CLEANUP_ENQUEUE_TIMEOUT_MS,
+  enqueueExpiredZipCleanup,
   enqueueGalleryStorageCleanup,
   enqueueTenantStorageCleanup,
 } from "./storage-cleanup.js";
@@ -64,6 +65,16 @@ describe("enqueueGalleryStorageCleanup", () => {
     await expect(enqueueGalleryStorageCleanup(TENANT, "")).rejects.toThrow(/invalid gallery id/);
     await expect(enqueueGalleryStorageCleanup("", GALLERY)).rejects.toThrow(/invalid tenant id/);
     expect(enqueue).not.toHaveBeenCalled();
+  });
+});
+
+describe("enqueueExpiredZipCleanup", () => {
+  it("tells the worker how long handed-out links stay valid", async () => {
+    await enqueueExpiredZipCleanup();
+    expect(enqueue).toHaveBeenCalledWith("lumio:jobs:cleanup", {
+      type: "cleanup_expired_zips",
+      keepSeconds: 24 * 60 * 60,
+    });
   });
 });
 

@@ -24,6 +24,7 @@
  * the tenant/gallery row still exists.
  */
 import { enqueue, Queues } from "./queue.js";
+import { ZIP_LINK_MAX_TTL_SECONDS } from "./zip-link-ttl.js";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -72,6 +73,17 @@ export async function enqueueGalleryStorageCleanup(
   assertUuid(galleryId, "gallery");
   await withTimeout(
     enqueue(Queues.CLEANUP, { type: "cleanup_gallery", tenantId, galleryId }),
+    CLEANUP_ENQUEUE_TIMEOUT_MS
+  );
+}
+
+/** Queue removal of expired and invalidated ZIP downloads of all galleries. */
+export async function enqueueExpiredZipCleanup(): Promise<void> {
+  await withTimeout(
+    enqueue(Queues.CLEANUP, {
+      type: "cleanup_expired_zips",
+      keepSeconds: ZIP_LINK_MAX_TTL_SECONDS,
+    }),
     CLEANUP_ENQUEUE_TIMEOUT_MS
   );
 }

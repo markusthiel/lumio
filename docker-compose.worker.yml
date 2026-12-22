@@ -37,6 +37,9 @@ services:
       - S3_FORCE_PATH_STYLE=${S3_FORCE_PATH_STYLE:-true}
       # Auf einer 12-vCPU-Maschine ruhig hoch. Faustregel: ~ Anzahl Kerne.
       - WORKER_CONCURRENCY=${WORKER_CONCURRENCY:-10}
+      # ZIP builds ("io" below) run in slots of their own, in addition to
+      # WORKER_CONCURRENCY. See entrypoint.sh.
+      - WORKER_ZIP_CONCURRENCY=${WORKER_ZIP_CONCURRENCY:-2}
       # Use the same values as on the main server: every worker on the same
       # Redis must agree on the task time limit (it sets the visibility
       # timeout after which unacknowledged tasks are redelivered).

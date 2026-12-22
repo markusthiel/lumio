@@ -44,6 +44,7 @@ import {
 } from "../services/customer-auth.js";
 import { checkActiveGalleriesLimit, checkFeatureAvailable } from "../services/usage.js";
 import { publishEvent } from "../services/webhooks.js";
+import { galleriesShowingFiles, invalidateZipCacheForGallery } from "../services/zip-cache.js";
 import { galleryAccessWhere, canAccessGallery, canDeleteGallery } from "../lib/gallery-access.js";
 import { isGalleryAssetRef, servableGalleryAsset } from "../lib/gallery-asset-key.js";
 import {
@@ -1436,7 +1437,14 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
         });
       }
 
+      // Collections showing files of this gallery keep their own ZIPs; the
+      // links to its files disappear with the delete.
+      const zipGalleries = await galleriesShowingFiles(existing.id);
       await prisma.gallery.delete({ where: { id: existing.id } });
+      await invalidateZipCacheForGallery(zipGalleries, {
+        log: app.log,
+        reason: "gallery_deleted",
+      });
 
       await logEvent({
         tenantId,

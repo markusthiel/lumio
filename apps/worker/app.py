@@ -132,9 +132,15 @@ app.conf.update(
     task_routes={
         "tasks.process_raw.*": {"queue": "heavy"},
         "tasks.process_video.*": {"queue": "heavy"},
+        # "io" holds the jobs that build large ZIPs. They run for minutes to
+        # hours, so entrypoint.sh gives this queue worker slots of its own;
+        # nothing short belongs here. Keep the name: worker nodes with a
+        # fixed WORKER_QUEUES serve only the queues they know.
         "tasks.build_zip.*": {"queue": "io"},
+        "tasks.export_zip.*": {"queue": "io"},
+        "tasks.recover_deleted.*": {"queue": "io"},
         "tasks.billing.*": {"queue": "default"},
-        "tasks.webhook_delivery.*": {"queue": "io"},
+        "tasks.webhook_delivery.*": {"queue": "default"},
         # Auto-Tagging laeuft nur auf CLIP-faehigen Workern. Eigene Queue
         # 'ml', damit in Multi-Node-Setups reine Celery-Nodes (ohne CLIP)
         # diese Tasks NICHT ziehen — sonst bekaemen dort verarbeitete

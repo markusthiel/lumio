@@ -79,6 +79,10 @@ export function ZipDownloadButton({
     setError(null);
     setBuilding(true);
     setParts(null);
+    // A repeated request usually returns the same id (the row is reused).
+    // Clearing it first makes the polling effect below start again.
+    setZipId(null);
+    setStatus(null);
     try {
       const res =
         kind === "all"
@@ -240,8 +244,8 @@ export function ZipDownloadButton({
     );
   }
 
-  if (status === "failed") {
-    return (
+  const button =
+    status === "failed" ? (
       <button
         onClick={start}
         className="text-ui-sm h-8 px-3 rounded border border-red-400/50 text-red-200 hover:bg-red-500/10 transition-colors duration-motion"
@@ -249,17 +253,29 @@ export function ZipDownloadButton({
       >
         ⚠ {t("gallery.zipRetry")}
       </button>
+    ) : (
+      <button
+        onClick={start}
+        disabled={disabled}
+        className={`text-ui-sm h-8 px-3 rounded disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-motion ${idleClass}`}
+        title={error ?? undefined}
+      >
+        {label}
+      </button>
     );
-  }
+  if (!error) return button;
 
+  // The reason as text, not only as a tooltip: touch devices show none.
   return (
-    <button
-      onClick={start}
-      disabled={disabled}
-      className={`text-ui-sm h-8 px-3 rounded disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-motion ${idleClass}`}
-      title={error ?? undefined}
-    >
-      {label}
-    </button>
+    <div className="flex flex-col items-start gap-1">
+      {button}
+      <span
+        role="alert"
+        className="text-xs max-w-xs"
+        style={{ color: "rgb(220 38 38)" }}
+      >
+        {error}
+      </span>
+    </div>
   );
 }

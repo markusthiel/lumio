@@ -45,7 +45,7 @@ import {
   findOrderedFiles,
   type StoredFile,
 } from "../services/file-deletion.js";
-import { invalidateZipCacheForGallery } from "../services/zip-cache.js";
+import { galleriesShowingFiles, invalidateZipCacheForGallery } from "../services/zip-cache.js";
 import {
   originalKey,
   presignPut,
@@ -580,7 +580,8 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
 
       // ZIP-Cache invalidieren — File ist jetzt im Customer-View und
       // damit in künftigen ZIPs enthalten.
-      await invalidateZipCacheForGallery(gallery.id, {
+      const zipGalleries = await galleriesShowingFiles(gallery.id, [file.id]);
+      await invalidateZipCacheForGallery(zipGalleries, {
         log: app.log,
         reason: "file_approved",
       });
@@ -666,7 +667,8 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
 
       // Cache einmal invalidieren statt N-mal — alle ids gehören
       // zur selben Galerie, also reicht ein Aufruf am Ende.
-      await invalidateZipCacheForGallery(gallery.id, {
+      const zipGalleries = await galleriesShowingFiles(gallery.id, ids);
+      await invalidateZipCacheForGallery(zipGalleries, {
         log: app.log,
         reason: `bulk_approve_${ids.length}`,
       });
@@ -731,7 +733,8 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
       // ZIP-Cache invalidieren — File ist jetzt rejected, S3-Objekte
       // sind weg, alte ZIPs die das File enthielten oder einen
       // dangling storageKey hätten sind ungültig.
-      await invalidateZipCacheForGallery(gallery.id, {
+      const zipGalleries = await galleriesShowingFiles(gallery.id, [file.id]);
+      await invalidateZipCacheForGallery(zipGalleries, {
         log: app.log,
         reason: "file_rejected",
       });
@@ -805,7 +808,8 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
       }
 
       if (rejectedIds.length > 0) {
-        await invalidateZipCacheForGallery(gallery.id, {
+        const zipGalleries = await galleriesShowingFiles(gallery.id, rejectedIds);
+        await invalidateZipCacheForGallery(zipGalleries, {
           log: app.log,
           reason: `bulk_reject_${rejectedIds.length}`,
         });

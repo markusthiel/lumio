@@ -807,6 +807,9 @@ model ZipDownload {
   // gepickten), hashen wir die fileId-Liste, um Cache-Hits zu erkennen.
   // NULL = "alle Files der Galerie".
   fileIdsHash String?
+  // Keyed hash of the share link or client address that asked for this ZIP,
+  // for the cap per requester (services/zip.ts). Null = not counted.
+  requesterHash String?
   fileCount   Int
 
   // "original" oder "web" — bestimmt, welche Bytes in die ZIP gepackt
@@ -814,7 +817,11 @@ model ZipDownload {
   // bzw. ältere Einträge ohne explizite Wahl liefern Originals.
   variant     String   @default("original")
 
-  status      String   @default("pending") // pending | building | ready | failed
+  // "expired" = invalidated, the content of the gallery changed.
+  status      String   @default("pending") // pending | building | ready | failed | expired
+  // Set by the worker run that builds the ZIP. Only the run whose token is
+  // still here may publish its result (see apps/worker/tasks/build_zip.py).
+  buildToken  String?
   // Einzel-ZIP: storageKey/sizeBytes gesetzt, partCount = 0 (Normalfall,
   // rückwärtskompatibel). Mehrteilig: partCount >= 2, storageKey = NULL,
   // sizeBytes = Gesamtgröße, die einzelnen ZIPs hängen in zip_download_parts.

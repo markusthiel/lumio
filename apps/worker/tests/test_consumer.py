@@ -99,3 +99,11 @@ def test_minute_sweep_also_retries_stripe_events(monkeypatch):
     consumer._trigger_webhook_sweep()
 
     assert sent == ["tasks.webhook_delivery.sweep", "tasks.billing.retry_stripe_events"]
+def test_expired_zip_cleanup_is_dispatched(monkeypatch):
+    import consumer
+    sent: list[tuple] = []
+    monkeypatch.setattr(consumer.app, "send_task",
+                        lambda name, args=None: sent.append((name, args)))
+    consumer._dispatch("lumio:jobs:cleanup",
+                       {"type": "cleanup_expired_zips", "keepSeconds": 86400})
+    assert sent == [("tasks.cleanup_storage.cleanup_expired_zips", [86400])]

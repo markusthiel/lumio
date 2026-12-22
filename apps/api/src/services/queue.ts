@@ -146,10 +146,16 @@ export interface BackfillJob {
 }
 
 export interface CleanupJob {
-  type: "cleanup_gallery" | "cleanup_tenant" | "cleanup_expired_exports";
+  type:
+    | "cleanup_gallery"
+    | "cleanup_tenant"
+    | "cleanup_expired_exports"
+    | "cleanup_expired_zips";
   tenantId?: string;
   /** Nur bei cleanup_gallery. */
   galleryId?: string;
+  /** Only for cleanup_expired_zips: how long links to a ZIP stay valid. */
+  keepSeconds?: number;
 }
 
 export interface ExportJob {

@@ -201,6 +201,10 @@ export const en = {
       "The server ran out of space while building the archive. The operator has been notified via the log.",
     zipBuildFailed:
       "The download could not be prepared. Please try again; if it keeps failing, contact the studio.",
+    tooManyZipRequests:
+      "Many downloads are being prepared right now. Please try again in a few minutes.",
+    zipOutdated:
+      "The gallery changed while this download was being prepared. Please start it again.",
     exportBuildFailed:
       "This gallery archive could not be created. The other galleries are unaffected.",
     imageTooLarge:

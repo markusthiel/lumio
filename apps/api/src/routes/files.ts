@@ -29,7 +29,7 @@ import {
   formatLimit,
 } from "../services/upload-limit.js";
 import { deleteFiles, fileHasPrintOrders } from "../services/file-deletion.js";
-import { invalidateZipCacheForGallery } from "../services/zip-cache.js";
+import { galleriesShowingFiles, invalidateZipCacheForGallery } from "../services/zip-cache.js";
 import {
   originalKey,
   presignPut,
@@ -656,6 +656,8 @@ export async function registerFileRoutes(app: FastifyInstance) {
       return reply.status(404).send({ error: "not_found" });
     }
 
+    // Before the delete: it also removes the collection links.
+    const zipGalleries = await galleriesShowingFiles(file.galleryId, [file.id]);
     const deletion = await deleteFiles([file]);
     if (!deletion.ok) {
       return reply.status(409).send(fileHasPrintOrders(deletion.ordered));
@@ -666,7 +668,7 @@ export async function registerFileRoutes(app: FastifyInstance) {
     // existierenden ZIP mehr referenziert sein, sonst würde der
     // Worker beim nächsten Re-Build mit NoSuchKey skippen oder ein
     // alter ZIP-Cache würde den toten storageKey enthalten.
-    await invalidateZipCacheForGallery(file.galleryId, {
+    await invalidateZipCacheForGallery(zipGalleries, {
       log: app.log,
       reason: "file_deleted",
     });
@@ -786,6 +788,10 @@ export async function registerFileRoutes(app: FastifyInstance) {
     }
 
     if (body.action === "delete") {
+      const zipGalleries = await galleriesShowingFiles(
+        gallery.id,
+        files.map((f) => f.id)
+      );
       // All or nothing: one photo in a print order refuses the whole call,
       // the answer names the photos to deselect.
       const result = await deleteFiles(files);
@@ -795,7 +801,7 @@ export async function registerFileRoutes(app: FastifyInstance) {
       for (const f of files) {
         publish(gallery.id, { type: "file.deleted", fileId: f.id });
       }
-      await invalidateZipCacheForGallery(gallery.id, {
+      await invalidateZipCacheForGallery(zipGalleries, {
         log: app.log,
         reason: `bulk_delete_${result.count}`,
       });
@@ -950,7 +956,11 @@ export async function registerFileRoutes(app: FastifyInstance) {
     // hide entfernt die Files aus dem Customer-View und damit aus
     // künftigen ZIPs; show fügt sie wieder rein. Beide Richtungen
     // brauchen Cache-Invalidierung.
-    await invalidateZipCacheForGallery(gallery.id, {
+    const zipGalleries = await galleriesShowingFiles(
+      gallery.id,
+      files.map((f) => f.id)
+    );
+    await invalidateZipCacheForGallery(zipGalleries, {
       log: app.log,
       reason: `bulk_${body.action}_${result.count}`,
     });

@@ -6,7 +6,7 @@
  * Key-Layout (deterministisch, damit man Tenants/Galerien gezielt löschen kann):
  *   t/<tenant-uuid>/g/<gallery-uuid>/orig/<file-uuid>/<original-filename>
  *   t/<tenant-uuid>/g/<gallery-uuid>/r/<file-uuid>/<kind>.<ext>
- *   t/<tenant-uuid>/downloads/<gallery-uuid>/<label>_<ts>.zip
+ *   t/<tenant-uuid>/downloads/<gallery-uuid>/<label>_<ts>_<zip-uuid>_<run>.zip
  *
  * Originalnamen werden im Key beibehalten (URL-encoded), damit Download-Header
  * sauber funktioniert und der S3-Browser intuitiv ist.

@@ -925,6 +925,7 @@ Eingebautes Cleanup gibt's noch nicht (Roadmap). Manuelle Detection:
 docker compose exec postgres psql -U lumio lumio -At -c \
   "SELECT \"storageKey\" FROM files
    UNION SELECT \"storageKey\" FROM renditions
+   UNION SELECT \"storageKey\" FROM zip_download_parts
    UNION SELECT \"storageKey\" FROM zip_downloads
    WHERE \"storageKey\" IS NOT NULL" > /tmp/db-keys.txt
 
@@ -943,17 +944,15 @@ ein S3-Object ohne DB-Eintrag.
 
 ### Abgelaufene ZIP-Downloads aufräumen
 
-```sql
-SELECT COUNT(*) FROM zip_downloads
-WHERE "expiresAt" < NOW();
-```
-
-```sql
-DELETE FROM zip_downloads
-WHERE "expiresAt" < NOW() - INTERVAL '7 day';
-```
-
-(S3-Objects bleiben — wenn nicht via Cleanup-Job entfernt. Sprint-2-Item.)
+Nichts zu tun: Die API stößt alle 6 Stunden einen Job an, der abgelaufene
+und durch Änderungen an der Galerie veraltete ZIPs samt S3-Objects entfernt.
+Sie bleiben noch einen Tag liegen (oder `ZIP_DOWNLOAD_TTL_SECONDS`, falls das
+länger ist), damit bereits verschickte Links weiter funktionieren. Die
+vorherige Fassung eines neu gebauten ZIPs bleibt aus demselben Grund 7 Tage
+länger liegen. Im
+Worker-Log steht dann `cleanup_expired_zips.complete`. Zeilen in
+`zip_downloads` nicht von Hand löschen: Über sie findet der Job die
+S3-Objects einer Galerie.
 
 ### File komplett löschen (Studio + S3)
 

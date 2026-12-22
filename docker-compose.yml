@@ -246,10 +246,11 @@ services:
       - S3_SECRET_KEY=${S3_SECRET_KEY}
       - S3_FORCE_PATH_STYLE=${S3_FORCE_PATH_STYLE:-true}
       - WORKER_CONCURRENCY=${WORKER_CONCURRENCY:-4}
-      # Slots der Fast-Lane (Bild-Renditions, ZIPs). Siehe entrypoint.sh:
-      # ohne explizites WORKER_QUEUES laufen zwei Lanes, damit Videos/ML
-      # die Bildverarbeitung nicht blockieren.
+      # Slots der Fast-Lane (Bild-Renditions) and of the ZIP lane. Siehe
+      # entrypoint.sh: ohne explizites WORKER_QUEUES laufen drei Lanes,
+      # damit Videos/ML und ZIPs die Bildverarbeitung nicht blockieren.
       - WORKER_FAST_CONCURRENCY=${WORKER_FAST_CONCURRENCY:-2}
+      - WORKER_ZIP_CONCURRENCY=${WORKER_ZIP_CONCURRENCY:-2}
       # Upper bound per task and per ffmpeg encode run, in seconds (see
       # .env.example). Raise both for very long videos.
       - WORKER_TASK_TIME_LIMIT_S=${WORKER_TASK_TIME_LIMIT_S:-14400}

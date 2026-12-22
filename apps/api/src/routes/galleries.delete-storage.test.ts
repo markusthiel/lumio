@@ -25,6 +25,8 @@ vi.mock("../db.js", () => ({
     gallery: { findFirst: m.galleryFindFirst, delete: m.galleryDelete },
     printOrder: { count: m.printOrderCount },
     printOrderItem: { count: m.printOrderItemCount },
+    galleryFileLink: { findMany: async () => [] },
+    zipDownload: { updateMany: async () => ({ count: 0 }) },
   },
 }));
 vi.mock("../services/queue.js", () => ({
