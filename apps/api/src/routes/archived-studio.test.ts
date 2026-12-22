@@ -12,6 +12,7 @@ const OWNER = "t-owner";
 const state = vi.hoisted(() => ({
   subs: {} as Record<string, { readOnlySince: Date | null; archivedSince: Date | null }>,
   hostTenant: "",
+  session: null as unknown,
 }));
 
 vi.mock("../config.js", async (importOriginal) => {
@@ -73,7 +74,7 @@ vi.mock("../db.js", () => ({
         state.subs[where.tenantId] ?? null,
     },
     tenant: { findUnique: async () => tenant },
-    gallery: { findUnique: async () => gallery, findMany: async () => [gallery] },
+    gallery: { findUnique: async () => gallery, findFirst: async () => gallery, findMany: async () => [gallery] },
     galleryAccess: { findUnique: async () => null },
     gallerySection: { findMany: async () => [] },
     galleryFileLink: { findMany: async () => [] },
@@ -130,6 +131,7 @@ async function call(method: "GET" | "POST", url: string, payload?: object) {
     // The portal has no other identity than the host's studio.
     req.tenantId = url.includes("/c/") ? OWNER : state.hostTenant;
     (req as unknown as { cookies: Record<string, string> }).cookies = { lumio_customer: "x" };
+    (req as unknown as { session: unknown }).session = state.session;
   });
   await app.register(
     async (api) => {
@@ -171,6 +173,7 @@ const WRITES: Array<[string, string, object]> = [
 beforeEach(() => {
   state.subs = {};
   state.hostTenant = "";
+  state.session = null;
 });
 
 describe.each([
@@ -207,4 +210,10 @@ describe.each([
 it("refuses to unlock a gallery of an archived studio", async () => {
   state.subs[OWNER] = { readOnlySince: ago(90), archivedSince: ago(30) };
   expect((await call("POST", "/g/wedding/unlock", {})).statusCode).toBe(409);
+});
+
+it("keeps the header editor of an archived studio working for the owner", async () => {
+  state.subs[OWNER] = { readOnlySince: ago(90), archivedSince: ago(30) };
+  state.session = { user: { id: "u1", tenantId: OWNER, role: "owner" } };
+  expect((await call("GET", "/g/wedding/assets/logo")).statusCode).toBe(302);
 });

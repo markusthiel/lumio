@@ -395,6 +395,20 @@ export async function loadVisitor(
   return { galleryId: gallery.id, accessId: null };
 }
 
+/** Whether the request comes from a signed-in studio user who may open the
+ *  gallery in the studio. */
+async function studioCanOpen(
+  req: FastifyRequest,
+  gallery: { id: string; tenantId: string }
+): Promise<boolean> {
+  if (req.session?.user.tenantId !== gallery.tenantId) return false;
+  const own = await prisma.gallery.findFirst({
+    where: { id: gallery.id, tenantId: gallery.tenantId, ...galleryAccessWhere(req.session) },
+    select: { id: true },
+  });
+  return own !== null;
+}
+
 /** What GET /g/:slug answers for a locked gallery instead of its settings:
  *  the unlock screen does not use them. */
 const LOCKED_GALLERY_SETTINGS = {
@@ -3164,10 +3178,13 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
       if (!isTenantPubliclyVisible(gallery.tenant.status)) {
         return reply.status(503).send({ error: "tenant_unavailable" });
       }
-      if (await isStudioArchived(gallery.tenantId)) {
+      // The header editor in the studio shows the assets through this route,
+      // whatever visitors may see.
+      const forStudio = await studioCanOpen(req, gallery);
+      if (!forStudio && (await isStudioArchived(gallery.tenantId))) {
         return reply.status(503).send({ error: "gallery_archived" });
       }
-      if (gallery.expiresAt && gallery.expiresAt < new Date()) {
+      if (!forStudio && gallery.expiresAt && gallery.expiresAt < new Date()) {
         return reply.status(410).send({ error: "expired" });
       }
 
@@ -3187,6 +3204,7 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
         return reply.status(404).send({ error: "not_found" });
       }
       const open =
+        forStudio ||
         req.params.kind === "logo" ||
         (req.params.kind === "hero" &&
           isHeroPreviewSignature(req.query.preview, gallery.id, key)) ||

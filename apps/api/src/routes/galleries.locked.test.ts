@@ -10,11 +10,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   gallery: {} as Record<string, unknown>,
   cookies: {} as Record<string, string>,
+  session: null as null | { user: { id: string; tenantId: string; role: string } },
 }));
 const sectionFindMany = vi.hoisted(() => vi.fn());
 
 vi.mock("../db.js", () => ({
   prisma: {
+    gallery: {
+      // The gallery belongs to u-owner's studio t1 and is shared with u-shared.
+      findFirst: async ({ where }: { where: { id: string; tenantId: string; OR?: Array<{ ownerId?: string }> } }) =>
+        where.tenantId === "t1" && (!where.OR || where.OR[0]!.ownerId === "u-shared")
+          ? { id: where.id }
+          : null,
+    },
     tenant: { findUnique: async () => ({ name: "Studio", displayName: null }) },
     file: { findMany: async () => [], findFirst: async () => null },
     gallerySection: { findMany: sectionFindMany },
@@ -49,6 +57,7 @@ async function get(url: string) {
   app.decorateRequest("tenantId", "t1");
   app.addHook("onRequest", async (req) => {
     (req as unknown as { cookies: Record<string, string> }).cookies = state.cookies;
+    (req as unknown as { session: unknown }).session = state.session;
   });
   await registerGalleryRoutes(app);
   const res = await app.inject({ url: url.replace("/api/v1", "") });
@@ -70,6 +79,7 @@ function unlockWithPassword() {
 
 beforeEach(() => {
   state.cookies = {};
+  state.session = null;
   sectionFindMany.mockReset().mockResolvedValue([
     { id: "s1", title: "Ceremony", description: "secret", coverFileId: null, sortIndex: 0 },
   ]);
@@ -184,6 +194,42 @@ describe("open gallery", () => {
     for (const url of [g.header.heroImageUrl, g.header.eventLogoUrl, g.slideshowAudioUrl]) {
       expect((await get(url)).statusCode).toBe(302);
     }
+  });
+});
+
+describe("header editor in the studio", () => {
+  const LIMITS: Array<[string, () => void]> = [
+    ["password", () => Object.assign(state.gallery, { passwordHash: "hash" })],
+    ["share links only", () => Object.assign(state.gallery, { publicAccess: false })],
+    ["expired", () => Object.assign(state.gallery, { expiresAt: new Date(Date.now() - 1000) })],
+  ];
+  const KINDS = ["logo", "hero", "audio"];
+  const user = (id: string, role: string, tenantId = "t1") => ({ user: { id, role, tenantId } });
+
+  describe.each(LIMITS)("%s", (name, limit) => {
+    beforeEach(limit);
+
+    it.each([
+      ["the owner", user("u-owner", "owner")],
+      ["a member it is shared with", user("u-shared", "member")],
+    ])("shows the assets to %s", async (_n, session) => {
+      state.session = session;
+      for (const kind of KINDS) {
+        expect((await get(`/g/wedding/assets/${kind}`)).statusCode, kind).toBe(302);
+      }
+    });
+
+    it.each([
+      ["a member without access", user("u-other", "member")],
+      ["the owner of another studio", user("u-foreign", "owner", "t2")],
+    ])("treats %s like any visitor", async (_n, session) => {
+      state.session = session;
+      for (const kind of ["hero", "audio"]) {
+        expect((await get(`/g/wedding/assets/${kind}`)).statusCode, kind).toBe(
+          name === "expired" ? 410 : 401
+        );
+      }
+    });
   });
 });
 
