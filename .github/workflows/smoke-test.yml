@@ -122,6 +122,25 @@ jobs:
           # Session-Cookie muss über plain-HTTP ankommen (Secure-Flag-Bug 0.49.2)
           grep -q "lumio" /tmp/cookies.txt || { echo "::error::Kein Session-Cookie gesetzt"; exit 1; }
 
+      - name: Gefälschte Besucher-Adresse wird verworfen
+        run: |
+          # Requests from the runner reach Caddy through the Docker gateway,
+          # like IPv6 visitors do. The API must see the gateway, never the
+          # address from the header, also for pages the frontend renders ("/").
+          FAKE=203.0.113.66
+          for path in /health /api/v1/p /; do
+            curl -s -o /dev/null -H "X-Forwarded-For: $FAKE" "http://localhost$path"
+          done
+          sleep 2
+          docker compose logs api --since 1m > /tmp/address.log
+          if grep "$FAKE" /tmp/address.log; then
+            echo "::error::Die API glaubt einer gefälschten Besucher-Adresse"; exit 1
+          fi
+          GW="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' lumio_caddy)"
+          n=$(grep '"url":"/api/v1/p"' /tmp/address.log | grep -c "\"remoteAddress\":\"$GW\"" || true)
+          # One direct request plus at least one from the server-side render.
+          [ "$n" -ge 2 ] || { cat /tmp/address.log; echo "::error::Besucher-Adresse kommt nicht bei der API an"; exit 1; }
+
       - name: Galerie anlegen
         run: |
           code=$(curl -s -o /tmp/gallery.json -w '%{http_code}' -b /tmp/cookies.txt \
