@@ -548,6 +548,26 @@ done
 
 `-At` macht das Output rein (`A` = unaligned, `t` = tuples only).
 
+### Dateien, die der Worker ablehnt oder aufgibt
+
+Zwei Gründe stehen als Code in `files."errorMessage"`; das Studio zeigt sie übersetzt an:
+
+| Code | Bedeutung |
+|---|---|
+| `image_too_large` | Mehr als 250 Megapixel (oder dekodiert über 2 GB), oder ein Videobild größer als 8192 × 8192 Pixel. Wird am Header geprüft, vor dem Dekodieren. RAW-Dateien werden nur abgelehnt, wenn sie kein Vorschaubild enthalten. |
+| `file_processing_crashed` | Der Worker-Prozess ist dreimal an dieser Datei gestorben, meist weil der Speicher nicht reichte. Im Worker-Log nach `redelivery.gave_up` suchen. Deploys und Neustarts zählen nicht. |
+
+Die Grenzen sind Konstanten in `apps/worker/image_limits.py`, `psd.py` und `ffmpeg_input.py`. Ein Bild mit 250 Megapixeln kann weiterhin 2 bis 3 GB Speicher pro Worker-Slot brauchen. Die Compose-Dateien setzen kein Speicherlimit für den Worker; auf einem Host mit weiteren Diensten empfiehlt sich eines, das zu `WORKER_CONCURRENCY` passt.
+
+### Was der RAW-Decoder erreichen kann
+
+RAW-Dateien werden in einem eigenen, kurzlebigen Prozess dekodiert, ohne die Umgebung des Workers und mit Grenzen für Speicher, CPU-Zeit, Dateigröße und offene Dateien. Er kann Datenbank-URL, S3-Schlüssel und Redis-URL nicht aus den Prozessen des Workers lesen. Er läuft aber als derselbe Benutzer im selben Container. Übernimmt ihn eine präparierte Datei, bleiben erreichbar:
+
+- das Netzwerk des Workers, auch Redis, das im Standard-Setup **kein Passwort** hat,
+- die temporären Dateien gleichzeitig laufender Tasks.
+
+Im ML-Image haben auch der Healthcheck und mit `docker compose exec` gestartete Befehle kurzzeitig die Umgebung des Containers; im Standard-Image nur letztere.
+
 ---
 
 ## Worker-Backfills

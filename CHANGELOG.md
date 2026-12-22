@@ -29,6 +29,16 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### ⚠️ Upgrade notes
+- No `.env` change, but the worker image must be rebuilt or pulled on the main server **and** on every worker node.
+- Images over 250 megapixels that worked before (very large panoramas) now fail with a clear message; the original is kept. Files already processed are not affected.
+- The entrypoint of both worker images has changed. Only relevant if you override `entrypoint` yourself, or run the ML image with `cap_drop: ALL` (it now needs `SETPCAP`, which Docker grants by default).
+
+### Security
+- **Worker: RAW files were decoded inside the process that holds the database URL and the S3 keys.** They are now decoded in a separate, short-lived process without the worker's environment and with limits on memory, CPU time, file size and run time. rawpy is updated to 0.28.0 (LibRaw 0.22.2) and Pillow to 13.0.0. What a decoder can still reach is described in `docs/OPERATIONS.md`.
+- **Worker: small files could use up the server's memory.** Only PSDs had a size limit. All images are now checked before decoding: at most 250 megapixels, video frames at most 8192 × 8192 pixels.
+- **Worker: a file that kills its worker process was processed again without end.** After three such attempts the file is marked as failed. Deploys and restarts do not count.
+
 ## [0.121.0] - 2026-12-22
 
 Security release. A pull is enough: one database migration runs automatically at start, no `.env` change. Update the main server **and** the worker nodes together (older workers do not keep the hidden status and do not create watermarked versions). Please read the heads-up about 1.0.0.
