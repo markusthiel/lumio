@@ -194,9 +194,12 @@ Resolution happens in the API in this order:
 - **Sign-up** → tenant + user is created, the trial starts (14 days), no payment
 - **Trial expires** → the user gets a UI banner, the `trial_will_end` webhook (3 days prior) triggers an email
 - **Plan choice** → Stripe Checkout, afterwards the `checkout.session.completed` webhook sets the plan
-- **Payment failed** → `invoice.payment_failed` → the tenant goes into `past_due`, after Stripe's retry logic into `suspended`
-- **Suspended** → tenant login still works (to update the plan), but galleries are read-only
-- **Cancel** → the tenant is marked in `tenants.archived`, not deleted immediately. The hard delete runs as a sweeper after a grace period.
+- **Payment failed** → Stripe sets the subscription to `past_due` and retries. The studio keeps full access while Stripe retries; what happens afterwards (cancel, `unpaid` or stay `past_due`) is set in the Stripe dashboard. With "stay past due" the studio keeps its access for good, so choose cancel or `unpaid`.
+- **Subscription over** (cancelled, `unpaid`, `paused` or expired) → the studio becomes read-only at the end of its period. If the period was never paid, that is 30 days after Stripe gave up at the latest. The owner can still sign in, choose a plan and delete the studio.
+- **30 days read-only** → the galleries go offline and the studio is suspended.
+- **Payment again** → read-only, a suspension by billing and the archive are lifted, the galleries billing took offline come back, and deleted previews are rebuilt. A suspension by a super admin and galleries the studio archived itself stay as they are.
+- **Studio deletion by the owner** → the studio goes offline and is deleted after a grace period; until then the owner can cancel the deletion, also while read-only. The read-only period stands still while the deletion is pending. It is only deleted once Stripe has cancelled all subscriptions Lumio sold to it. If that fails, Lumio tries again every six hours and shows the studio and the error on the super admin dashboard.
+- **Stripe keeps refusing the cancellation** → open the customer in the Stripe dashboard and cancel the subscription there, or restore the API key of the Stripe account it belongs to. The next attempt then succeeds and the studio is deleted.
 
 Concrete implementation in `apps/api/src/services/billing.ts` and `apps/api/src/routes/billing.ts`.
 

@@ -29,6 +29,20 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### ⚠️ Upgrade notes
+Only for installations with Stripe; everyone else has nothing to do. The database migrations run automatically at start. Update the main server **and** the worker nodes.
+- **Check for studios that pay but are still suspended.** Older versions did not lift the suspension after a new payment. The update releases a studio by itself, with the galleries billing took offline, if the database proves that billing suspended it: its galleries were archived in the same moment, and nothing was changed on the studio since. For the others the origin is unknown, because missing audit entries prove nothing. List them with this query, unsuspend them by hand on the super admin page and put their galleries back online in the studio: `SELECT t.slug, t."updatedAt" FROM tenants t JOIN billing_subscriptions b ON b."tenantId" = t.id WHERE t.status = 'suspended' AND t."billingSuspendedAt" IS NULL AND b.status IN ('active', 'trialing');` The same goes for studios that are suspended now and pay later.
+- **Some studios without a paid subscription become read-only after the update:** those whose subscription is `paused` or expired before the first payment. Their 30 days until the galleries go offline start then.
+- **Studio deletions now wait for Stripe.** If a subscription cannot be cancelled, the studio is kept and listed with the error on the super admin dashboard. All subscriptions Lumio sold to the studio are cancelled, not only the one it has stored. Other subscriptions of the same Stripe customer are left alone.
+- Subscriptions that stay `past_due` in Stripe keep the studio usable, as before. In the Stripe dashboard, choose to cancel them or mark them as unpaid after the last retry.
+
+### Fixed
+- Billing: owners can cancel a studio deletion, and request one, while the studio is read-only. The periods until suspension, archive and purge stand still while the deletion is pending; if less than a week is left, the owner gets one week to choose a plan, once.
+- Billing: a studio could be deleted while its Stripe subscription kept charging. It is now only deleted after Stripe has cancelled its subscriptions, with retries and a visible error, and no plan can be bought while a deletion is pending.
+- Billing: a studio that pays again is fully reactivated: suspension, offline galleries, archive and deleted previews, including RAW files, PDFs and hidden files. Hidden files stay hidden. Suspensions by a super admin and galleries the studio archived itself are left alone. Previews of a studio that is active again are no longer deleted.
+- Billing: late, repeated or out-of-order Stripe events, and events of other subscriptions of the same customer, no longer change the current subscription. Before, the end of an old subscription could cancel a new one, and a failed payment reported late could keep an ended studio open for good.
+- Billing: a yearly renewal that was never paid no longer gives access for the whole year, but for at most 30 days after Stripe gave up. A free plan ends when the studio buys one, so cancelling that later takes effect.
+
 ## [1.0.0] - 2026-12-22
 
 First major release. **Not a plain pull for every installation:** please read the upgrade notes below before updating, especially if you run Lumio behind your own proxy, with external S3 or with the S3 keys from `.env.example`. Update the main server and all worker nodes; two database migrations run automatically.
