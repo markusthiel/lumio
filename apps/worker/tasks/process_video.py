@@ -149,8 +149,8 @@ def transcode_video(self, file_id: str) -> dict:
             msg = f"{msg} — {detail[:300]}"
         log.exception("process_video.ffmpeg_failed", file_id=file_id)
         try:
-            mark_file_failed(file_id, msg)
-            _publish_status(file_row["gallery_id"], file_id, "failed")
+            status = mark_file_failed(file_id, msg) or "failed"
+            _publish_status(file_row["gallery_id"], file_id, status)
         except Exception:
             pass
         raise self.retry(exc=err)
@@ -160,8 +160,8 @@ def transcode_video(self, file_id: str) -> dict:
         msg = _timeout_message(err)
         log.error("process_video.timed_out", file_id=file_id, reason=msg)
         try:
-            mark_file_failed(file_id, msg)
-            _publish_status(file_row["gallery_id"], file_id, "failed")
+            status = mark_file_failed(file_id, msg) or "failed"
+            _publish_status(file_row["gallery_id"], file_id, status)
         except Exception:
             # Must not mask the timeout itself.
             log.exception("process_video.mark_failed_failed", file_id=file_id)
@@ -169,8 +169,8 @@ def transcode_video(self, file_id: str) -> dict:
     except Exception as err:
         log.exception("process_video.failed", file_id=file_id)
         try:
-            mark_file_failed(file_id, str(err))
-            _publish_status(file_row["gallery_id"], file_id, "failed")
+            status = mark_file_failed(file_id, str(err)) or "failed"
+            _publish_status(file_row["gallery_id"], file_id, status)
         except Exception:
             pass
         raise self.retry(exc=err)
@@ -324,8 +324,8 @@ def _process(file_row: dict) -> None:
                      file_id=file_id, err=str(err))
 
         # 6) Status auf ready, Dimensions des Source-Videos
-        mark_file_ready(file_id, width, height, sha256=src_sha)
-        _publish_status(gallery_id, file_id, "ready",
+        status = mark_file_ready(file_id, width, height, sha256=src_sha) or "ready"
+        _publish_status(gallery_id, file_id, status,
                         width=width, height=height)
         log.info("process_video.complete", file_id=file_id, sha256=src_sha)
 

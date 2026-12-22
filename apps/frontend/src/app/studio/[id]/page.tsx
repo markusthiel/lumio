@@ -629,10 +629,13 @@ export default function GalleryDetailPage() {
       //   - status=processing/uploading → State spiegeln (passiert i.d.R.
       //                     nicht über WS, weil der Upload-Code das schon
       //                     macht; defensiv für später)
+      //   - status=hidden → wie ready: versteckte Dateien bleiben es auch
+      //                     nach der Verarbeitung
+      const processed = event.status === "ready" || event.status === "hidden";
       setUploads((prev) => {
         const existing = prev[event.fileId];
         if (!existing) return prev;
-        if (event.status === "ready") {
+        if (processed) {
           // Eintrag noch kurz auf "ready" setzen, dann timer entfernt ihn
           return {
             ...prev,
@@ -647,7 +650,7 @@ export default function GalleryDetailPage() {
           },
         };
       });
-      if (event.status === "ready") {
+      if (processed) {
         // Nach 2 s aus der Upload-Liste rauswerfen — File ist jetzt
         // im normalen Galerie-Grid drunter sichtbar, kein doppeltes
         // UI-Element mehr nötig.
@@ -659,7 +662,7 @@ export default function GalleryDetailPage() {
             return next;
           });
         }, 2000);
-        void load();
+        if (event.status === "ready") void load();
       }
     } else if (event.type === "file.deleted") {
       setGallery((g) =>

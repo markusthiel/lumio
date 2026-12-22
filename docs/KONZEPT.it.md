@@ -269,7 +269,7 @@ Per ogni foto generiamo diverse varianti — **con libvips** (tramite `pyvips`),
 | `thumb`            | Vista a griglia nella galleria       | 400 px lato lungo | WebP, qualità 75 |
 | `preview`          | Lightbox / mobile                  | 1600 px       | WebP/AVIF, qual. 82 |
 | `web`              | Lightbox su schermi grandi      | 2560 px       | WebP/AVIF, qual. 85 |
-| `watermarked`      | Quando il download è disattivato         | come `web`     | JPEG + watermark    |
+| `watermarked`      | Sostituisce `preview`/`web` per i visitatori senza diritto di download quando la filigrana è attiva; PDF: per pagina; non per i video | come `web`     | WebP, qual. 85 + watermark |
 | `download` (opz.)  | Variante di download "risoluzione web" | 2048 px       | JPEG, qual. 92      |
 | Originale           | Download completo (RAW o JPEG completo) | invariato   | formato originale      |
 
@@ -487,7 +487,7 @@ Poiché il gruppo target è composto da professionisti con NDA, questo non è un
 - Cookie di sessione **HTTPOnly + SameSite=Strict**.
 - Header **CSP** per il frontend.
 - **Rimozione EXIF** per le renditions web opzionale (dati GPS fuori).
-- **Modo watermark** quando i download sono bloccati — anche l'elemento del browser è protetto da "salva immagine" con `pointer-events` e un overlay CSS (non una vera protezione DRM, ma un ostacolo).
+- **Modo watermark** quando i download sono bloccati, per la galleria o per il link di condivisione: immagini e pagine PDF vengono consegnate solo con la filigrana, e non vengono consegnate affatto finché la versione con filigrana non esiste. Senza filigrana: video, miniature (400 px) e immagine di intestazione. Non una vera protezione DRM, ma un ostacolo.
 - **Audit log** per: login, creazione galleria, link di condivisione generato, file eliminato, download.
 - **Strumenti GDPR**: "elimina automaticamente una galleria dopo X giorni", "esporta tutti i commenti dei clienti", "diritto alla cancellazione" implementabile.
 - **Residenza dei dati**: self-hosted — decidi tu dove vivono i dati (server proprio, Hetzner, AWS Francoforte, Wasabi…).

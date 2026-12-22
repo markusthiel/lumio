@@ -438,7 +438,7 @@ export const de: LocaleDict = {
     downloadVersions_webDesc: "Kunden bekommen nur die kleinere Web-Version (etwa 2560 px JPEG, Videos als MP4), nicht die Originaldateien.",
     settingWatermark: "Wasserzeichen auf Vorschaubildern",
     settingWatermarkDesc:
-      "Wird automatisch generiert. Studio-Watermark-Text in den Studio-Einstellungen festlegen.",
+      "Wird für Bilder und PDFs automatisch generiert; Videos werden nicht markiert. Studio-Watermark-Text in den Studio-Einstellungen festlegen.",
     settingComments: "Kommentare aktivieren",
     settingSelectionLimit: "Auswahllimit",
     settingSelectionLimitDesc:
@@ -996,6 +996,7 @@ export const de: LocaleDict = {
     zipParts: "In {total} Teile aufgeteilt — bitte alle laden:",
     zipPart: "Teil {index}/{total}",
     previewMissing: "Vorschau noch nicht verfügbar.",
+    previewPreparing: "Das Bild wird gerade vorbereitet. Bitte später noch einmal versuchen.",
     // Proofing-Buttons
     markRed: "Rot markieren",
     markRedTitle: "Rot (Taste 1)",
@@ -1131,7 +1132,7 @@ export const de: LocaleDict = {
     noWatermarkImage: "Kein Wasserzeichen-Bild hochgeladen.",
     watermarkHintPre:
       "Eine Änderung wirkt erst, wenn das Wasserzeichen einer Galerie neu generiert wird. Schalte",
-    watermarkHintPost: "aus und wieder an, oder warte auf den nächsten Upload.",
+    watermarkHintPost: "aus und wieder an. Neue Uploads bekommen immer das aktuelle Wasserzeichen.",
       notifTitle: "E-Mail-Benachrichtigungen",
     notifSubtitle:
       "Wähle, worüber dich Lumio per E-Mail informiert. Mails gehen an den Studio-Owner.",

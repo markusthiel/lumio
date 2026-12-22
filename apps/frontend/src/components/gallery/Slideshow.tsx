@@ -232,7 +232,13 @@ export function Slideshow({
         className="fixed inset-0 z-50 bg-black flex items-center justify-center text-white/70"
       >
         <div className="text-center space-y-3">
-          <p>{t("gallery.slideshowNoImages")}</p>
+          <p>
+            {t(
+              files.some((f) => f.watermarkPending)
+                ? "gallery.previewPreparing"
+                : "gallery.slideshowNoImages"
+            )}
+          </p>
           <button
             onClick={onClose}
             className="text-ui-sm px-3 h-8 rounded border border-white/20 hover:bg-white/10 transition-colors duration-motion"

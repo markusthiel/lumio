@@ -26,6 +26,7 @@ import redis
 import structlog
 
 from app import app
+from watermark_queue import queue_sweep
 
 REDIS_URL = os.environ.get("REDIS_URL", "redis://redis:6379")
 CONSUMER_NAME = os.environ.get(
@@ -34,6 +35,9 @@ CONSUMER_NAME = os.environ.get(
 CONSUMER_GROUP = "lumio_workers"
 BLOCK_MS = 5_000  # blockierendes Lesen in 5-Sekunden-Fenstern
 CLAIM_MIN_IDLE_MS = 60_000  # nach 60s als hängend gelten
+# Only a safety net: new files queue their own job, and a sweep that has more
+# to do continues by itself. With many marked files its query takes seconds.
+WATERMARK_SWEEP_INTERVAL_S = 3600
 
 STREAMS = {
     "lumio:jobs:file_processing": "file",
@@ -248,6 +252,7 @@ def run() -> None:
     # lich nur einmal pro Stunde nötig, aber 10-Min-Cadence gibt
     # schnelleren Recovery bei z.B. einem späten Webhook-Eintrag.
     last_billing_enforce = 0.0
+    last_watermark_sweep = 0.0
     while not _stop:
         try:
             streams_arg = {s: ">" for s in STREAMS}
@@ -266,6 +271,9 @@ def run() -> None:
             if now - last_billing_enforce >= 600:
                 _trigger_billing_enforce()
                 last_billing_enforce = now
+            if now - last_watermark_sweep >= WATERMARK_SWEEP_INTERVAL_S:
+                _trigger_watermark_sweep()
+                last_watermark_sweep = now
 
             if not resp:
                 # Idle: auch hängende Messages anderer Consumer claimen
@@ -293,6 +301,14 @@ def _trigger_webhook_sweep() -> None:
         app.send_task("tasks.webhook_delivery.sweep")
     except Exception:
         log.exception("consumer.webhook_sweep_send_failed")
+
+
+def _trigger_watermark_sweep() -> None:
+    """Marks ready files whose watermarked version is missing."""
+    try:
+        queue_sweep()
+    except Exception:
+        log.exception("consumer.watermark_sweep_send_failed")
 
 
 def _trigger_billing_enforce() -> None:

@@ -17,6 +17,7 @@ import pytest
 
 sys.modules.setdefault("pyvips", types.ModuleType("pyvips"))
 sys.modules.setdefault("rawpy", types.ModuleType("rawpy"))
+os.environ.setdefault("DATABASE_URL", "postgres://test:test@localhost/test")
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379")
 
 STREAM = "lumio:jobs:file_processing"
@@ -79,3 +80,11 @@ def test_unusable_message_is_dropped(dispatched, fields):
     consumer._handle(r, STREAM, "3-0", fields)
     assert dispatched == []
     assert [c[0] for c in r.calls] == ["xack", "xdel"]
+
+
+def test_trigger_queues_a_watermark_sweep(monkeypatch):
+    import consumer
+    queued = []
+    monkeypatch.setattr(consumer, "queue_sweep", lambda: queued.append(1))
+    consumer._trigger_watermark_sweep()
+    assert queued == [1]

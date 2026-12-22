@@ -438,7 +438,7 @@ export const it: LocaleDict = {
     downloadVersions_webDesc: "I clienti ricevono solo la versione web più piccola (circa 2560 px JPEG, video in MP4), non i file originali.",
     settingWatermark: "Filigrana sulle anteprime",
     settingWatermarkDesc:
-      "Generata automaticamente. Configura il testo della filigrana nelle impostazioni dello studio.",
+      "Generata automaticamente per immagini e PDF; i video restano senza filigrana. Configura il testo della filigrana nelle impostazioni dello studio.",
     settingComments: "Commenti abilitati",
     settingSelectionLimit: "Limite di selezione",
     settingSelectionLimitDesc:
@@ -995,6 +995,7 @@ export const it: LocaleDict = {
     zipParts: "Diviso in {total} parti — scaricale tutte:",
     zipPart: "Parte {index}/{total}",
     previewMissing: "Anteprima non ancora disponibile.",
+    previewPreparing: "L'immagine è in preparazione. Riprova più tardi.",
     // Pulsanti di verifica
     markRed: "Contrassegna rosso",
     markRedTitle: "Rosso (tasto 1)",
@@ -1128,7 +1129,7 @@ export const it: LocaleDict = {
     noWatermarkImage: "Nessuna immagine di filigrana caricata.",
     watermarkHintPre:
       "Una modifica ha effetto solo quando la filigrana di una galleria viene rigenerata. Disattiva",
-    watermarkHintPost: "e riattivala, oppure attendi il prossimo caricamento.",
+    watermarkHintPost: "e riattivala. I nuovi caricamenti ricevono sempre la filigrana attuale.",
     notifTitle: "Notifiche email",
     notifSubtitle:
       "Scegli di cosa Lumio ti invia email. Le email vengono inviate al proprietario dello studio.",

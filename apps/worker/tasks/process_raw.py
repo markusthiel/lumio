@@ -37,6 +37,7 @@ from exif_meta import extract_all
 from hashing import sha256_file
 from rt import file_status as _publish_status
 from storage import download_to_file, rendition_key, upload_file
+from watermark_queue import queue_watermark
 
 log = structlog.get_logger(__name__)
 
@@ -73,8 +74,8 @@ def generate_raw_preview(self, file_id: str) -> dict:
     except Exception as err:
         log.exception("process_raw.failed", file_id=file_id, err=str(err))
         try:
-            mark_file_failed(file_id, str(err))
-            _publish_status(file_row["gallery_id"], file_id, "failed")
+            status = mark_file_failed(file_id, str(err)) or "failed"
+            _publish_status(file_row["gallery_id"], file_id, status)
         except Exception:
             pass
         raise self.retry(exc=err)
@@ -147,15 +148,19 @@ def _process(file_row: dict) -> None:
         orig_w, orig_h = _read_sensor_size(src_path)
         final_w = orig_w or src_w
         final_h = orig_h or src_h
-        mark_file_ready(file_id, final_w, final_h, sha256=src_sha,
-                        original_md5=original_md5, original_size=original_size)
+        status = mark_file_ready(
+            file_id, final_w, final_h, sha256=src_sha,
+            original_md5=original_md5, original_size=original_size,
+        ) or "ready"
         set_taken_at(file_id, taken_at)
         _store_photo_meta(file_id, meta)
-        _publish_status(gallery_id, file_id, "ready",
+        _publish_status(gallery_id, file_id, status,
                         width=final_w, height=final_h)
         log.info("process_raw.complete",
                  file_id=file_id, width=final_w, height=final_h,
                  sha256=src_sha, original_md5=original_md5, original_size=original_size)
+        queue_watermark(file_id)
+
         # Kick off auto-tagging -- same as process_file. The task itself
         # decides via the feature flag whether it does anything.
         try:

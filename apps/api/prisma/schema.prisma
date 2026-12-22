@@ -1018,6 +1018,11 @@ model File {
   // Processing-Status
   status          String   @default("uploading") // uploading | processing | ready | failed
   errorMessage    String?
+
+  // Watermark: runs started since the last success, and the last start.
+  // Written by the worker only (tasks/process_watermark.py), limits retries.
+  watermarkAttempts    Int       @default(0)
+  watermarkAttemptedAt DateTime?
   
   sortIndex       Int      @default(0)
   

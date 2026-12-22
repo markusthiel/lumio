@@ -269,7 +269,7 @@ Pro Foto generieren wir mehrere Varianten — **mit libvips** (über `pyvips`), 
 | `thumb`            | Grid-Ansicht in der Galerie       | 400 px lange Kante | WebP, Qualität 75 |
 | `preview`          | Lightbox / Mobile                  | 1600 px       | WebP/AVIF, Qual. 82 |
 | `web`              | Lightbox auf großen Displays      | 2560 px       | WebP/AVIF, Qual. 85 |
-| `watermarked`      | Wenn Download deaktiviert         | wie `web`     | JPEG + Watermark    |
+| `watermarked`      | Ersetzt `preview`/`web` für Besucher ohne Download-Recht, wenn das Wasserzeichen an ist; PDFs: pro Seite; nicht für Videos | wie `web`     | WebP, Qual. 85 + Watermark |
 | `download` (opt.)  | "Web-resolution" Download-Variante | 2048 px       | JPEG, Qual. 92      |
 | Original           | Voll-Download (RAW oder full JPEG) | unverändert   | Originalformat      |
 
@@ -487,7 +487,7 @@ Da Zielgruppe Profis mit NDAs sind, ist das kein "Add-on", sondern Kern.
 - **HTTPOnly + SameSite=Strict** Session-Cookies.
 - **CSP** Header für Frontend.
 - **EXIF-Stripping** für Web-Renditions optional (GPS-Daten raus).
-- **Watermark-Mode** wenn Downloads gesperrt sind — auch das Browser-Element wird mit `pointer-events` und einem CSS-Overlay vor "Bild speichern" geschützt (kein echter DRM-Schutz, aber Hürde).
+- **Watermark-Mode** wenn Downloads gesperrt sind, für die Galerie oder für den Freigabe-Link: Bilder und PDF-Seiten werden nur mit Wasserzeichen ausgeliefert, und gar nicht, solange die markierte Version fehlt. Nicht markiert: Videos, Thumbnails (400 px) und das Header-Bild. Kein echter DRM-Schutz, aber Hürde.
 - **Audit-Log** für: Login, Galerie-Erstellung, Share-Link generiert, Datei gelöscht, Download.
 - **DSGVO-Tools**: "Galerie nach X Tagen automatisch löschen", "Alle Kunden-Kommentare exportieren", "Recht auf Löschung" implementierbar.
 - **Datenresidenz**: Self-Hosted — du entscheidest, wo die Daten liegen (eigener Server, Hetzner, AWS Frankfurt, Wasabi…).

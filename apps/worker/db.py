@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from typing import Any
 
@@ -58,7 +58,7 @@ def mark_file_ready(
     sha256: str | None = None,
     original_md5: str | None = None,
     original_size: int | None = None,
-) -> None:
+) -> str | None:
     """Sets status='ready' + final dimensions. When sha256/original_md5
     are given, they are written in the same transaction -- avoids an
     intermediate row with ready=true but hash=NULL (for sha256 that would
@@ -66,7 +66,8 @@ def mark_file_ready(
 
     A file the studio has hidden stays hidden ('hidden' takes the place of
     'ready'), here and in mark_file_failed: otherwise reprocessing would
-    show it to customers.
+    show it to customers. Both return the stored status for the live event
+    (None if the file is gone).
 
     original_md5 (+ optional original_size, the original master's byte
     size -- a cheap pre-filter for Selection-Import, see
@@ -96,7 +97,7 @@ def mark_file_ready(
     exif would be a silent no-op."""
     with get_conn() as conn:
         if original_md5 is not None:
-            conn.execute(
+            row = conn.execute(
                 """
                 UPDATE files
                 SET status = CASE WHEN status = 'hidden' THEN status ELSE 'ready' END,
@@ -112,11 +113,12 @@ def mark_file_ready(
                     ),
                     "updatedAt" = NOW()
                 WHERE id = %s
+                RETURNING status
                 """,
                 (width, height, sha256, original_md5, original_size, file_id),
-            )
+            ).fetchone()
         else:
-            conn.execute(
+            row = conn.execute(
                 """
                 UPDATE files
                 SET status = CASE WHEN status = 'hidden' THEN status ELSE 'ready' END,
@@ -124,9 +126,11 @@ def mark_file_ready(
                     sha256 = COALESCE(%s, sha256),
                     "updatedAt" = NOW()
                 WHERE id = %s
+                RETURNING status
                 """,
                 (width, height, sha256, file_id),
-            )
+            ).fetchone()
+    return row["status"] if row else None
 
 
 def reconcile_original_size(file_id: str, size_bytes: int) -> None:
@@ -176,17 +180,19 @@ def set_taken_at(file_id: str, taken_at) -> None:
         )
 
 
-def mark_file_failed(file_id: str, message: str) -> None:
+def mark_file_failed(file_id: str, message: str) -> str | None:
     with get_conn() as conn:
-        conn.execute(
+        row = conn.execute(
             """
             UPDATE files
             SET status = CASE WHEN status = 'hidden' THEN status ELSE 'failed' END,
                 "errorMessage" = %s, "updatedAt" = NOW()
             WHERE id = %s
+            RETURNING status
             """,
             (message[:500], file_id),
-        )
+        ).fetchone()
+    return row["status"] if row else None
 
 
 def upsert_rendition(
@@ -222,6 +228,156 @@ def upsert_rendition(
             (file_id, kind, page, storage_key, fmt, width, height,
              size_bytes, meta_json),
         )
+
+
+def watermark_wanted(file_id: str) -> bool:
+    """True if the file's own gallery or any collection linking the file has
+    the watermark switched on. The marked version belongs to the file, so one
+    of them is enough."""
+    with get_conn() as conn:
+        row = conn.execute(
+            """
+            SELECT 1
+            FROM galleries g
+            WHERE g."watermarkEnabled"
+              AND (
+                g.id = (SELECT "galleryId" FROM files WHERE id = %s)
+                OR g.id IN (
+                    SELECT "galleryId" FROM gallery_file_links
+                    WHERE "fileId" = %s
+                )
+              )
+            LIMIT 1
+            """,
+            (file_id, file_id),
+        ).fetchone()
+    return row is not None
+
+
+def record_watermark_attempt(file_id: str) -> None:
+    """Counts a started run before the work begins, so a run that kills the
+    worker counts as well."""
+    with get_conn() as conn:
+        conn.execute(
+            """
+            UPDATE files
+            SET "watermarkAttempts" = "watermarkAttempts" + 1,
+                "watermarkAttemptedAt" = NOW()
+            WHERE id = %s
+            """,
+            (file_id,),
+        )
+
+
+def clear_watermark_attempts(file_id: str) -> None:
+    with get_conn() as conn:
+        conn.execute(
+            """
+            UPDATE files
+            SET "watermarkAttempts" = 0, "watermarkAttemptedAt" = NULL
+            WHERE id = %s
+            """,
+            (file_id,),
+        )
+
+
+def watermark_pending(
+    limit: int, max_attempts: int, skip_tenants: Sequence[str]
+) -> list[tuple[str, str]]:
+    """Files that need a marked version and lack it for at least one page,
+    as (file id, tenant id).
+
+    Left out: videos (never marked), files that just became ready (their own
+    job is most likely still queued), files in studios being archived (their
+    renditions are being removed), files tried too often or too recently and
+    the studios in `skip_tenants`. The pause after an attempt grows: 1 h,
+    4 h, 16 h, 64 h.
+
+    With a JPEG logo, marked versions without the "mark" metadata count as
+    missing too: a CMYK logo left the image unmarked before that metadata
+    existed, and only a JPEG can be CMYK."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            WITH wanted AS (
+              SELECT f.id, og."tenantId",
+                     t."watermarkImageKey" ~* '[.]jpe?g$' AS jpeg_logo
+              FROM files f
+              JOIN galleries og ON og.id = f."galleryId"
+              JOIN tenants t ON t.id = og."tenantId"
+              WHERE f.id IN (
+                  SELECT own.id
+                  FROM galleries g
+                  JOIN files own ON own."galleryId" = g.id
+                  WHERE g."watermarkEnabled"
+                  UNION
+                  SELECT l."fileId"
+                  FROM galleries g
+                  JOIN gallery_file_links l ON l."galleryId" = g.id
+                  WHERE g."watermarkEnabled"
+                )
+                AND f.status IN ('ready', 'hidden')
+                AND f.kind <> 'video'
+                AND f."publicVisibility" <> 'rejected'
+                AND f."updatedAt" < NOW() - interval '15 minutes'
+                AND (
+                  f."watermarkAttempts" = 0
+                  OR (
+                    f."watermarkAttempts" < %s
+                    AND f."watermarkAttemptedAt"
+                        < NOW() - interval '1 hour' * power(4, f."watermarkAttempts" - 1)
+                  )
+                )
+                AND og."tenantId" <> ALL(%s::uuid[])
+                AND NOT EXISTS (
+                  SELECT 1 FROM billing_subscriptions b
+                  WHERE b."tenantId" = og."tenantId" AND b."archivedSince" IS NOT NULL
+                )
+            )
+            SELECT w.id, w."tenantId"
+            FROM wanted w
+            WHERE EXISTS (
+              SELECT 1 FROM renditions src
+              WHERE src."fileId" = w.id
+                AND src.kind IN ('web', 'preview')
+                AND NOT EXISTS (
+                  SELECT 1 FROM renditions marked
+                  WHERE marked."fileId" = w.id
+                    AND marked.kind = 'watermarked'
+                    AND marked.page = src.page
+                )
+            )
+            UNION ALL
+            SELECT w.id, w."tenantId"
+            FROM wanted w
+            JOIN renditions marked ON marked."fileId" = w.id
+              AND marked.kind = 'watermarked'
+              AND (marked.metadata -> 'mark') IS NULL
+            WHERE w.jpeg_logo
+              AND EXISTS (
+                SELECT 1 FROM renditions src
+                WHERE src."fileId" = w.id
+                  AND src.kind IN ('web', 'preview')
+                  AND src.page = marked.page
+              )
+            LIMIT %s
+            """,
+            (max_attempts, list(skip_tenants), limit),
+        ).fetchall()
+    return [(str(row["id"]), str(row["tenantId"])) for row in rows]
+
+
+@contextmanager
+def try_lock(name: str) -> Iterator[bool]:
+    """Cluster-wide lock, without waiting. Yields whether it was free.
+    Bound to its own connection, so it is released if the worker dies."""
+    conn = psycopg.connect(DATABASE_URL, autocommit=True, row_factory=dict_row)
+    try:
+        yield conn.execute(
+            "SELECT pg_try_advisory_lock(hashtext(%s)) AS locked", (name,)
+        ).fetchone()["locked"]
+    finally:
+        conn.close()
 
 
 def set_page_count(file_id: str, page_count: int) -> None:

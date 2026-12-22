@@ -48,6 +48,7 @@ import {
   type MarkupDraft,
 } from "@/components/annotation/MarkupComments";
 import { shouldIgnoreShortcut } from "@/lib/keyboard";
+import { lightboxImage } from "@/lib/lightbox-image";
 import { ERROR_MIN_AGE_MS, useRefreshUrls } from "@/lib/presignRefresh";
 import { CheckIcon } from "@/components/ui/CheckIcon";
 import { Modal, DialogActions } from "@/components/ui/Modal";
@@ -2233,6 +2234,7 @@ function Lightbox({
   useEffect(() => {
     setPdfPage(0);
   }, [file.id]);
+  const lightbox = lightboxImage(file, pdfPage);
 
   // Markieren: ein Entwurf (Zeichnung + optionaler Text) pro Bild. Er
   // wird erst mit „Speichern" in der Entwurfskarte der Kommentarleiste
@@ -2772,7 +2774,7 @@ function Lightbox({
               draft={draft}
               onDraftChange={changeDraft}
             />
-          ) : file.previewUrl || file.webUrl ? (
+          ) : lightbox.src ? (
             /* Bild + Annotation-Overlay übereinander, eingebettet in einen
                Zoom-Container (absolute, inset-0) der die volle Hit-Area
                für Wheel/Pinch/Pan stellt — auch im schwarzen Bereich
@@ -2800,14 +2802,7 @@ function Lightbox({
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={
-                    isPdfDoc
-                      ? pdfPages[pdfPage]?.webUrl ??
-                        pdfPages[pdfPage]?.thumbUrl ??
-                        file.webUrl ??
-                        ""
-                      : file.webUrl ?? file.previewUrl ?? ""
-                  }
+                  src={lightbox.src}
                   alt={labelAlt}
                   className={`${mediaMaxH} max-w-full object-contain animate-fade-in block`}
                   draggable={false}
@@ -2866,7 +2861,11 @@ function Lightbox({
             </div>
           ) : (
             <div className="opacity-50 text-ui">
-              {t("gallery.previewMissing")}
+              {t(
+                lightbox.pending
+                  ? "gallery.previewPreparing"
+                  : "gallery.previewMissing"
+              )}
             </div>
           )}
 
@@ -2907,7 +2906,7 @@ function Lightbox({
               und werden nur eingeblendet wenn es ein Bild gibt (nicht
               für Videos). Bei zoom=1 ist nur "+" sichtbar; sobald
               gezoomt wurde, kommen "−" und "Reset" dazu. */}
-          {file.kind !== "video" && (file.previewUrl || file.webUrl) && (
+          {file.kind !== "video" && lightbox.src && (
             <div className="absolute top-3 right-3 z-30 flex items-center gap-1 bg-black/50 backdrop-blur-sm rounded-full p-1">
               {zoom.zoomed && (
                 <span className="text-ui-xs text-white/80 px-2 tabular-nums select-none">
@@ -2992,7 +2991,7 @@ function Lightbox({
               „Fertig". Einheitlich mit dem Video-Markup. */}
           {canWriteComments &&
             file.kind !== "video" &&
-            (file.previewUrl || file.webUrl) && (
+            lightbox.src && (
               <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2">
                 {bottomMode !== "mark" ? (
                   <button
@@ -3142,7 +3141,7 @@ function Lightbox({
                 className="w-full bg-white/5 border border-white/15 rounded p-2 text-ui text-white placeholder:text-white/40 focus:outline-none focus:border-brand-accent transition-colors duration-motion"
               />
               <div className="flex gap-2">
-                {file.kind !== "video" && (file.previewUrl || file.webUrl) && (
+                {file.kind !== "video" && lightbox.src && (
                   <button
                     type="button"
                     onClick={() => {
