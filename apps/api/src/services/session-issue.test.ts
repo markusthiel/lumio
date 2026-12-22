@@ -7,6 +7,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * one created at the same moment is either deleted with them or refused.
  */
 
+vi.hoisted(() => {
+  process.env.BILLING_ENABLED = "true";
+});
 const db = vi.hoisted(() => ({
   tenant: [] as object[],
   user: [] as object[],
@@ -34,7 +37,7 @@ vi.mock("../db.js", () => {
 import { createApiToken } from "./apiToken.js";
 import { createSession } from "./auth.js";
 
-const USER = { status: "active", email: "a@example.com", passwordHash: "h1" };
+const USER = { status: "active", role: "owner", email: "a@example.com", passwordHash: "h1" };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -106,5 +109,39 @@ describe("createApiToken", () => {
     db.tokenCount.mockResolvedValue(1);
     expect(await mint()).not.toBeNull();
     expect(db.tokenCount).toHaveBeenCalledWith({ where: { id: "s1", userId: "u1" } });
+  });
+});
+
+describe("a studio suspended by billing", () => {
+  const session = () => createSession({ userId: "u1" });
+  beforeEach(() => {
+    db.tenant = [{ status: "suspended", billingSuspendedAt: new Date() }];
+  });
+
+  it("gives its owner a session for the billing page", async () => {
+    expect(await session()).toMatchObject({ billingOnly: true });
+  });
+
+  it("gives its owner no API token", async () => {
+    expect(await createApiToken({ userId: "u1", sessionId: "s1", name: "LR" })).toBeNull();
+    expect(db.tokenCreate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["an admin", () => (db.user = [{ ...USER, role: "admin" }]), session],
+    ["a member", () => (db.user = [{ ...USER, role: "member" }]), session],
+    ["the owner, once a super admin suspended by hand",
+      () => (db.tenant = [{ status: "suspended", billingSuspendedAt: null }]), session],
+    ["a super admin impersonating the owner", () => {},
+      () => createSession({ userId: "u1", impersonatedBySuperAdminId: "sa1" })],
+  ])("gives %s no session", async (_name, change, create) => {
+    change();
+    expect(await create()).toBeNull();
+    expect(db.sessionCreate).not.toHaveBeenCalled();
+  });
+
+  it("an operational studio gets a normal session", async () => {
+    db.tenant = [{ status: "active", billingSuspendedAt: null }];
+    expect(await session()).toMatchObject({ billingOnly: false });
   });
 });

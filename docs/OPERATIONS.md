@@ -661,10 +661,12 @@ Works in the super admin via the UI. Via CLI only through the Prisma API — eas
 ### Suspend a tenant
 
 ```sql
-UPDATE tenants SET status = 'suspended' WHERE slug = '<slug>';
+UPDATE tenants SET status = 'suspended', "billingSuspendedAt" = NULL WHERE slug = '<slug>';
 ```
 
 `active` / `suspended` / `archived`. With suspended, neither customers nor studio users get in.
+
+`billingSuspendedAt` is only set when billing suspended the studio for a missing payment. The owner can then sign in to the billing page and pay, which lifts the suspension. With `NULL` the suspension stays until you lift it.
 
 ### Enable a custom subdomain for a tenant
 

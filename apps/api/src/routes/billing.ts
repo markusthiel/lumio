@@ -26,7 +26,12 @@ import { config } from "../config.js";
 import { getTenantUsage } from "../services/usage.js";
 import { PLANS, STORAGE_ADDON, type PlanSlug } from "../services/plans.js";
 import { getStripe, isStripeEnabled } from "../services/stripe-client.js";
-import { ensureStripeCustomer, endTrialNow } from "../services/stripe-service.js";
+import {
+  endTrialNow,
+  ensureStripeCustomer,
+  findRunningSubscription,
+  suspendedPortalConfiguration,
+} from "../services/stripe-service.js";
 import { enqueue, Queues } from "../services/queue.js";
 
 /**
@@ -260,6 +265,32 @@ export async function registerBillingRoutes(app: FastifyInstance) {
       },
     });
 
+    // Has to pay before anything else. Changing the plan charges nothing now,
+    // and the credit of a cheaper plan could even settle the open invoice. A
+    // new checkout next to a running subscription would charge twice.
+    const mustPayFirst = s.billingOnly;
+    const runsInOurDb =
+      !!existing?.stripeSubscriptionId &&
+      !!existing.stripePlanItemId &&
+      ["active", "trialing", "past_due"].includes(existing.status);
+    if (mustPayFirst) {
+      const running =
+        (await findRunningSubscription(
+          req.tenantId,
+          customerId,
+          existing?.stripeSubscriptionId ?? null
+        )) ?? (runsInOurDb ? "open_invoice" : null);
+      if (running) {
+        return reply.status(409).send({
+          error: running,
+          message:
+            running === "open_invoice"
+              ? "There is an open invoice. Pay it in the Stripe portal to reactivate the studio."
+              : "A plan was already booked and the payment is still being processed.",
+        });
+      }
+    }
+
     if (
       existing?.stripeSubscriptionId &&
       existing?.stripePlanItemId &&
@@ -410,7 +441,7 @@ export async function registerBillingRoutes(app: FastifyInstance) {
   // ansehen, Plan wechseln, kündigen. Wir generieren nur den Link mit
   // return_url zurück ins Studio.
   app.post("/billing/portal", async (req, reply) => {
-    req.requireOwner();
+    const s = req.requireOwner();
     if (!req.tenantId) {
       return reply.status(400).send({ error: "no_tenant" });
     }
@@ -442,8 +473,22 @@ export async function registerBillingRoutes(app: FastifyInstance) {
 
     const stripe = getStripe();
     const returnBase = tenantReturnOrigin(req, tenant.customDomain);
+    // Suspended by billing: a portal without plan changes, or none at all.
+    let configuration: string | undefined;
+    if (s.billingOnly) {
+      try {
+        configuration = await suspendedPortalConfiguration();
+      } catch (err) {
+        req.log.error({ err, tenantId: req.tenantId }, "billing.portal_configuration_failed");
+        return reply.status(502).send({
+          error: "portal_unavailable",
+          message: "The Stripe portal cannot be opened right now. Please try again later.",
+        });
+      }
+    }
     const portalSession = await stripe.billingPortal.sessions.create({
       customer: tenant.stripeCustomerId,
+      ...(configuration ? { configuration } : {}),
       return_url: `${returnBase}${returnPath}`,
     });
     return { portalUrl: portalSession.url };

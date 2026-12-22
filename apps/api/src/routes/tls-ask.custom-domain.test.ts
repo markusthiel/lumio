@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * under the base (mueller.<base> with no tenant "mueller") is.
  */
 
+const billingEnabled = vi.hoisted(() => ({ value: false }));
 const tenantFindFirst = vi.hoisted(() => vi.fn());
 const tenantFindUnique = vi.hoisted(() => vi.fn());
 
@@ -22,6 +23,9 @@ vi.mock("../config.js", async (importOriginal) => {
       ...orig.config,
       LUMIO_DOMAIN_BASE: "lumio.example",
       PUBLIC_URL: "https://app.photo-host.de",
+      get BILLING_ENABLED() {
+        return billingEnabled.value;
+      },
     },
   };
 });
@@ -98,5 +102,26 @@ describe("tls-ask and custom domains", () => {
   it("refuses an unknown domain", async () => {
     tenantFindFirst.mockResolvedValue(null);
     expect(await ask("galerie.kunde.de")).toBe(404);
+  });
+});
+
+describe("tls-ask and suspended studios", () => {
+  const statuses = async (billing: boolean) => {
+    billingEnabled.value = billing;
+    await ask("photos.example.com");
+    return tenantFindFirst.mock.calls[0][0].where;
+  };
+
+  it("keeps the certificate of a studio billing suspended: its owner signs in there", async () => {
+    expect((await statuses(true)).OR).toEqual([
+      { status: { in: ["active", "pending_deletion"] } },
+      { status: "suspended", billingSuspendedAt: { not: null } },
+    ]);
+  });
+
+  it("only operational studios without billing", async () => {
+    expect(await statuses(false)).toMatchObject({
+      status: { in: ["active", "pending_deletion"] },
+    });
   });
 });

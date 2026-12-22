@@ -23,6 +23,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "../db.js";
 import { logger } from "../logger.js";
 import { config } from "../config.js";
+import { tenantPublicOrigin } from "./tenant.js";
 import { deleteObject } from "./storage.js";
 import { withTimeout } from "./storage-cleanup.js";
 import { enqueue, Queues } from "./queue.js";
@@ -85,9 +86,13 @@ function archiveThreshold(): Date {
   return new Date(Date.now() - config.BILLING_ARCHIVE_AFTER_DAYS * DAY_MS);
 }
 
-/** Studio-Reaktivierungs-Link für die Mails. */
-function reactivateUrl(): string {
-  return `${config.PUBLIC_URL}/studio/settings/account`;
+/** Link to the billing page for the mails. On the studio's own host, because
+ *  the owner signs in there; that works for a suspended studio too. */
+async function reactivateUrl(tenant: {
+  slug: string;
+  customDomain: string | null;
+}): Promise<string> {
+  return `${await tenantPublicOrigin(tenant)}/studio/billing`;
 }
 
 /**
@@ -108,6 +113,8 @@ export async function markDueArchives(): Promise<void> {
       tenant: {
         select: {
           name: true,
+          slug: true,
+          customDomain: true,
           users: {
             where: { role: "owner" },
             select: { email: true, name: true, locale: true },
@@ -146,7 +153,7 @@ export async function markDueArchives(): Promise<void> {
           displayName: o.name,
           studioName: s.tenant.name,
           purgeDate: purgeAt,
-          reactivateUrl: reactivateUrl(),
+          reactivateUrl: await reactivateUrl(s.tenant),
         });
         await sendMail({ to: o.email, ...tpl });
       }
@@ -266,6 +273,8 @@ export async function sendPurgeReminders(): Promise<void> {
       tenant: {
         select: {
           name: true,
+          slug: true,
+          customDomain: true,
           users: {
             where: { role: "owner" },
             select: { email: true, name: true, locale: true },
@@ -284,7 +293,7 @@ export async function sendPurgeReminders(): Promise<void> {
           displayName: o.name,
           studioName: s.tenant.name,
           purgeDate: s.purgeScheduledFor!,
-          reactivateUrl: reactivateUrl(),
+          reactivateUrl: await reactivateUrl(s.tenant),
         });
         await sendMail({ to: o.email, ...tpl });
       }

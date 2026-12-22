@@ -85,6 +85,7 @@ import {
   tmplDeletionExecuted,
 } from "./mail.js";
 import { config } from "../config.js";
+import { isTenantOperational } from "./tenant.js";
 import { normalizeLocale } from "./mail-i18n.js";
 
 /** Grace period between request and hard delete, in days.
@@ -130,16 +131,22 @@ export async function requestDeletion(opts: {
     now.getTime() + SELF_DELETION_GRACE_DAYS * 24 * 60 * 60 * 1000
   );
 
-  await prisma.tenant.update({
-    where: { id: opts.tenantId },
-    data: {
-      status: "pending_deletion",
-      selfDeletionRequestedAt: now,
-      selfDeletionRequestedById: opts.requestedById,
-      selfDeletionScheduledFor: scheduledFor,
-      selfDeletionReminderMailedAt: null, // falls vorher mal gesetzt
-    },
-  });
+  // Never for a suspended or archived studio, also not if it was suspended a
+  // moment ago: cancelling the deletion would set it to active, which must
+  // take a payment or a super admin.
+  const { count } = isTenantOperational(tenant.status)
+    ? await prisma.tenant.updateMany({
+        where: { id: opts.tenantId, status: tenant.status },
+        data: {
+          status: "pending_deletion",
+          selfDeletionRequestedAt: now,
+          selfDeletionRequestedById: opts.requestedById,
+          selfDeletionScheduledFor: scheduledFor,
+          selfDeletionReminderMailedAt: null, // falls vorher mal gesetzt
+        },
+      })
+    : { count: 0 };
+  if (count === 0) throw new Error(`tenant ${opts.tenantId} is not active`);
 
   // Cancel the Stripe subscription right away: the user must not be
   // charged during the grace period.

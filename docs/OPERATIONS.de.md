@@ -727,11 +727,16 @@ einfachsten via Studio-UI.
 ### Tenant sperren (suspend)
 
 ```sql
-UPDATE tenants SET status = 'suspended' WHERE slug = '<slug>';
+UPDATE tenants SET status = 'suspended', "billingSuspendedAt" = NULL WHERE slug = '<slug>';
 ```
 
 `active` / `suspended` / `archived`. Bei suspended kommen weder Customers
 noch Studio-User rein.
+
+`billingSuspendedAt` ist nur gesetzt, wenn das Billing das Studio wegen einer
+fehlenden Zahlung gesperrt hat. Der Owner kann sich dann auf der Seite
+„Plan & Speicher“ anmelden und bezahlen, was die Sperre aufhebt. Mit `NULL`
+bleibt die Sperre, bis du sie aufhebst.
 
 ### Custom-Subdomain für Tenant aktivieren
 

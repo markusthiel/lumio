@@ -9,6 +9,7 @@ const cfg = vi.hoisted(() => ({
   PUBLIC_URL: "https://app.example.test",
   DEPLOYMENT_MODE: "multi" as "single" | "multi",
   LUMIO_DOMAIN_BASE: undefined as string | undefined,
+  BILLING_ENABLED: true,
 }));
 
 vi.mock("../config.js", () => ({ config: cfg }));
@@ -128,5 +129,19 @@ describe("tenantPublicOrigin", () => {
     expect(
       await origin({ slug: "mueller", customDomain: "mueller.lumio.example" })
     ).toBe("https://mueller.lumio.example");
+  });
+});
+
+describe("sign-in without BILLING_ENABLED", () => {
+  it("lets nobody into a suspended studio, whatever the marker says", async () => {
+    const { signInAccess, maySignInWhere } = await import("./tenant.js");
+    const suspended = { status: "suspended", billingSuspendedAt: new Date() };
+    cfg.BILLING_ENABLED = true;
+    expect(signInAccess("owner", suspended)).toBe("billing_only");
+    cfg.BILLING_ENABLED = false;
+    expect(signInAccess("owner", suspended)).toBe("none");
+    expect(maySignInWhere()).toEqual({
+      tenant: { status: { in: ["active", "pending_deletion"] } },
+    });
   });
 });

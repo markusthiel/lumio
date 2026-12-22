@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   api,
+  ApiError,
   type BillingUsage,
   type BillingPlan,
   type BillingSubscriptionInfo,
@@ -14,6 +15,8 @@ import { useT, useFormat} from "@/lib/i18n";
 import { Button, Card } from "@/components/ui";
 import { useCatalogText } from "@/lib/catalog-i18n";
 import { useErrorText } from "@/lib/error-i18n";
+import { useBillingOnly } from "@/components/studio/BillingOnlyContext";
+import { checkoutWait, isPlanBooked } from "@/lib/billing-only";
 
 /**
  * Plan & Speicher — Studio-Seite zum aktuellen Plan, Verbrauch und
@@ -47,6 +50,10 @@ export default function BillingPage() {
   // Bestätigungs-Modal fürs Trial-Sofort-Beenden. In-Page-Modal, weil
   // window.confirm auf manchen Geräten (iPad) still blockiert wird.
   const [showEndTrial, setShowEndTrial] = useState(false);
+  const router = useRouter();
+  // Suspended by billing: this is the only page the owner can open.
+  const billingOnly = useBillingOnly();
+  const paymentPending = useReactivation(billingOnly);
 
   const load = useCallback(async () => {
     try {
@@ -72,6 +79,11 @@ export default function BillingPage() {
         setInterval(s.billingInterval);
       }
     } catch (e) {
+      // From the link in a mail, without a session.
+      if (e instanceof ApiError && e.status === 401) {
+        router.replace("/login");
+        return;
+      }
       setErr(errText(e, t("common.error")));
     } finally {
       setLoading(false);
@@ -192,7 +204,9 @@ export default function BillingPage() {
     );
   }
 
-  if (err || !usage) {
+  // A failed action must not hide the page: the way out (another plan, the
+  // Stripe portal) is on it.
+  if (!usage) {
     return (
       <>
         <PageHeader breadcrumb={[{ label: t("nav.studio"), href: "/studio" }, { label: t("billing.title") }]} title={t("billing.title")} />
@@ -221,8 +235,35 @@ export default function BillingPage() {
       <PageHeader breadcrumb={[{ label: t("nav.studio"), href: "/studio" }, { label: t("billing.title") }]} title={t("billing.title")} />
       <div className="px-6 sm:px-8 lg:px-12 py-6 max-w-5xl space-y-6">
 
+      {err && (
+        <Card className="p-4 border-semantic-danger/30 bg-semantic-danger/5">
+          <div role="alert" className="text-semantic-danger text-ui-sm">
+            {err}
+          </div>
+        </Card>
+      )}
+
+      {billingOnly && (
+        <Card className="p-5 border-semantic-danger/30 bg-semantic-danger/5">
+          <div role="status">
+            <div className="text-ui-md font-medium text-ink-primary">
+              {t(paymentPending ? "billing.reactivationTitle" : "billing.suspendedTitle")}
+            </div>
+            <div className="text-ui-sm text-ink-secondary mt-1">
+              {t(
+                paymentPending === "slow"
+                  ? "billing.reactivationSlow"
+                  : paymentPending
+                    ? "billing.reactivationInfo"
+                    : "billing.suspendedInfo"
+              )}
+            </div>
+          </div>
+        </Card>
+      )}
+
       {/* Banner: geplante Kündigung — User kann hier rückgängig machen */}
-      {sub?.cancelAtPeriodEnd && sub.currentPeriodEnd && (
+      {!billingOnly && sub?.cancelAtPeriodEnd && sub.currentPeriodEnd && (
         <Card className="p-5 border-amber-300 bg-amber-50">
           <div className="flex items-start justify-between gap-4 flex-wrap">
             <div>
@@ -278,7 +319,7 @@ export default function BillingPage() {
                   {new Date(usage.trialEndsAt).toLocaleDateString(fmt.bcp47)}
                 </div>
               </div>
-              {sub?.status === "trialing" && sub.hasStripeId && (
+              {!billingOnly && sub?.status === "trialing" && sub.hasStripeId && (
                 <div className="flex flex-col items-end gap-1">
                   <Button
                     variant="primary"
@@ -299,7 +340,7 @@ export default function BillingPage() {
       </Card>
 
       {/* Read-only Warnung wenn Karenz Tag 30+ */}
-      {usage.readOnlySince && (
+      {!billingOnly && usage.readOnlySince && (
         <Card className="p-4 border-semantic-danger/30 bg-semantic-danger/5">
           <div className="text-semantic-danger font-medium">{t("billing.readOnlyTitle")}</div>
           <div className="text-ui-sm text-ink-secondary mt-1">
@@ -434,7 +475,8 @@ export default function BillingPage() {
             // „Aktueller Plan" (ohne Button) nur bei echtem Stripe-Abo.
             // Gratis-/Trial-Abo (kein Stripe) → buchbar lassen, damit der
             // Kunde denselben Plan auch zahlend buchen kann.
-            const isPaidCurrent = isCurrent && (sub?.hasStripeId ?? false);
+            // An ended subscription can be bought again.
+            const isPaidCurrent = isCurrent && isPlanBooked(sub);
             const priceCents =
               interval === "yearly" ? p.priceYearlyCents : p.priceMonthlyCents;
             const slug = p.slug as "solo" | "studio" | "pro";
@@ -491,7 +533,7 @@ export default function BillingPage() {
                   ) : (
                     <button
                       onClick={() => handleSelectPlan(slug)}
-                      disabled={busyAction !== null}
+                      disabled={busyAction !== null || paymentPending !== null}
                       className="w-full text-ui-sm h-9 rounded bg-accent text-accent-contrast font-medium hover:opacity-90 disabled:opacity-50 transition-opacity"
                     >
                       {busyAction === `plan:${slug}`
@@ -573,6 +615,35 @@ export default function BillingPage() {
       )}
     </>
   );
+}
+
+/** How long to wait for Stripe to report the payment. */
+const REACTIVATION_POLLS = 40;
+const REACTIVATION_POLL_MS = 3_000;
+
+/**
+ * The owner of a suspended studio comes back from Stripe, but the studio is
+ * only released when Stripe reports the payment, usually seconds later. Asks
+ * for a while and then opens the studio.
+ */
+function useReactivation(billingOnly: boolean): ReturnType<typeof checkoutWait> {
+  const [wait, setWait] = useState<ReturnType<typeof checkoutWait>>(null);
+  useEffect(() => {
+    if (!billingOnly) return;
+    setWait(checkoutWait(window.location.search, false));
+    let left = REACTIVATION_POLLS;
+    const timer = window.setInterval(async () => {
+      if (left-- <= 0) {
+        window.clearInterval(timer);
+        setWait(checkoutWait(window.location.search, true));
+        return;
+      }
+      const me = await api.me().catch(() => null);
+      if (me && !me.billingOnly) window.location.replace("/studio");
+    }, REACTIVATION_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [billingOnly]);
+  return wait;
 }
 
 function StatusBadge({ status }: { status: string }) {

@@ -59,6 +59,14 @@ export const de: LocaleDict = {
 
 
   apiError: {
+    billingSuspended:
+      "Dieses Studio ist wegen einer fehlenden Zahlung gesperrt. Wähle einen Plan, um es zu reaktivieren.",
+    paymentProcessing:
+      "Du hast bereits einen Plan gebucht und die Zahlung wird noch verarbeitet. Du musst nicht noch einmal buchen; dein Studio öffnet sich, sobald die Zahlung bestätigt ist.",
+    portalUnavailable:
+      "Das Stripe-Portal lässt sich gerade nicht öffnen. Bitte versuche es später erneut oder melde dich beim Support.",
+    openInvoice:
+      "Zu deinem Abo gibt es eine offene Rechnung. Bezahle sie im Stripe-Portal („Karte & Rechnungen verwalten“), um dein Studio zu reaktivieren.",
     stripeCancelFailed:
       "Das Stripe-Abo konnte nicht gekündigt werden. Es wurde nichts gelöscht. Bitte versuche es erneut.",
     disposableEmail:
@@ -1649,6 +1657,14 @@ export const de: LocaleDict = {
   },
 
   billing: {
+    suspendedTitle: "Dein Studio ist gesperrt",
+    suspendedInfo:
+      "Es fehlt eine Zahlung, deshalb sind dein Studio und seine Galerien offline. Wähle einen Plan, um es zu reaktivieren. Deine Originaldateien sind noch da.",
+    reactivationSlow:
+      "Deine Zahlung wird noch verarbeitet. Je nach Zahlungsart kann das einige Tage dauern. Du musst nicht noch einmal buchen; dein Studio öffnet sich, sobald die Zahlung bestätigt ist. Dauert es länger, melde dich bitte beim Support.",
+    reactivationTitle: "Danke, dein Studio wird reaktiviert",
+    reactivationInfo:
+      "Wir warten auf die Bestätigung von Stripe. Das dauert meist nur ein paar Sekunden, danach öffnet sich dein Studio von selbst.",
     selfHostedTitle: "Self-hosted — keine Plan-Limits",
     selfHostedInfo:
       "Diese Installation läuft selbst gehostet ohne Abrechnung. Es gelten keine Speicher- oder Feature-Limits — der einzige Rahmen ist dein eigener Server.",

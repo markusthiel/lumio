@@ -25,8 +25,10 @@ import { LegalFooter } from "@/components/LegalFooter";
 import { AppVersion } from "@/components/AppVersion";
 import { useT } from "@/lib/i18n";
 import { api } from "@/lib/api";
+import { billingOnlyRedirect } from "@/lib/billing-only";
 import { GlobalSearchModal } from "@/components/studio/GlobalSearchModal";
 import { SupportModal } from "@/components/studio/SupportModal";
+import { SuspendedShell } from "@/components/studio/SuspendedShell";
 import { StorageBanner } from "@/components/studio/StorageBanner";
 import { SubscriptionBanner } from "@/components/studio/SubscriptionBanner";
 import { PreArchiveBanner } from "@/components/studio/PreArchiveBanner";
@@ -235,6 +237,14 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
     expiresAt: string;
   } | null>(null);
   const [features, setFeatures] = useState<string[]>([]);
+  // Suspended by billing: only the billing page, in a frame of its own.
+  const [billingOnly, setBillingOnly] = useState(false);
+  const pathname = usePathname();
+  const router = useRouter();
+  const suspendedTarget = billingOnly ? billingOnlyRedirect(pathname) : null;
+  useEffect(() => {
+    if (suspendedTarget) router.replace(suspendedTarget);
+  }, [suspendedTarget, router]);
   const [studioLogo, setStudioLogo] = useState<{
     url: string | null;
     lightUrl: string | null;
@@ -254,6 +264,7 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
         setUserEmail(r.user.email ?? null);
         setImpersonation(r.impersonation);
         setFeatures(r.features ?? []);
+        setBillingOnly(r.billingOnly === true);
         applyStudioAccent(r.studioAccent ?? null);
         applyStudioTheme(r.studioTheme ?? "dark");
         setStudioTheme(r.studioTheme ?? "dark");
@@ -311,6 +322,15 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const logoUrl =
+    studioTheme === "light" ? studioLogo.lightUrl ?? studioLogo.url : studioLogo.url;
+
+  if (billingOnly) {
+    return (
+      <SuspendedShell logoUrl={logoUrl}>{suspendedTarget ? null : children}</SuspendedShell>
+    );
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-surface-canvas text-ink-primary">
       {impersonation && <ImpersonationBanner imp={impersonation} />}
@@ -350,22 +370,16 @@ export function StudioShell({ children }: { children: React.ReactNode }) {
             className="flex items-center gap-2 text-ink-primary"
             onClick={() => setMobileOpen(false)}
           >
-            {(() => {
-              const logo =
-                studioTheme === "light"
-                  ? studioLogo.lightUrl ?? studioLogo.url
-                  : studioLogo.url;
-              return logo ? (
-                /* eslint-disable-next-line @next/next/no-img-element */
-                <img
-                  src={logo}
-                  alt={t("studio.studioLogo")}
-                  className="h-7 max-w-[150px] object-contain"
-                />
-              ) : (
-                <Logo variant="full" className="h-6 w-auto text-ink-primary" />
-              );
-            })()}
+            {logoUrl ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={logoUrl}
+                alt={t("studio.studioLogo")}
+                className="h-7 max-w-[150px] object-contain"
+              />
+            ) : (
+              <Logo variant="full" className="h-6 w-auto text-ink-primary" />
+            )}
           </Link>
         </div>
 

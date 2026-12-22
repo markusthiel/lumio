@@ -35,8 +35,15 @@ Only for installations with Stripe; everyone else has nothing to do. The databas
 - **Some studios without a paid subscription become read-only after the update:** those whose subscription is `paused` or expired before the first payment. Their 30 days until the galleries go offline start then.
 - **Studio deletions now wait for Stripe.** If a subscription cannot be cancelled, the studio is kept and listed with the error on the super admin dashboard. All subscriptions Lumio sold to the studio are cancelled, not only the one it has stored. Other subscriptions of the same Stripe customer are left alone.
 - Subscriptions that stay `past_due` in Stripe keep the studio usable, as before. In the Stripe dashboard, choose to cancel them or mark them as unpaid after the last retry.
+- **Restricted Stripe keys:** if `STRIPE_SECRET_KEY` is a restricted key (`rk_...`), it also needs read access to subscriptions and write access to the customer portal including its configurations. Without it, owners of suspended studios cannot book a plan or open the portal. Lumio creates one portal configuration of its own ("Lumio: suspended studios"); your default one stays as it is. Normal secret keys need nothing. (#205)
+
+### Changed
+- Billing: the owner of a studio that billing suspended can sign in again, but only to the billing page, to choose a plan and pay. The studio is reactivated once Stripe confirms the payment. Admins, members, API tokens, the public pages, and studios suspended by a super admin stay locked. Reset mails reach that owner too, and the links in the archive mails now lead to the billing page of the studio. (#205)
+- Billing: after a subscription has ended, the same plan can be booked again on the billing page. It was shown as the current plan, without a button. (#205)
 
 ### Fixed
+- Billing: an invoice settled without a payment, for example by the credit of a plan change, no longer lifts a suspension or the read-only mode by itself. (#205)
+- Billing: a deletion requested in the same moment as a suspension could be cancelled afterwards to get rid of the suspension. (#205)
 - Billing: owners can cancel a studio deletion, and request one, while the studio is read-only. The periods until suspension, archive and purge stand still while the deletion is pending; if less than a week is left, the owner gets one week to choose a plan, once. (#199)
 - Billing: a studio could be deleted while its Stripe subscription kept charging. It is now only deleted after Stripe has cancelled its subscriptions, with retries and a visible error, and no plan can be bought while a deletion is pending. (#199)
 - Billing: a studio that pays again is fully reactivated: suspension, offline galleries, archive and deleted previews, including RAW files, PDFs and hidden files. Hidden files stay hidden. Suspensions by a super admin and galleries the studio archived itself are left alone. Previews of a studio that is active again are no longer deleted. (#199)

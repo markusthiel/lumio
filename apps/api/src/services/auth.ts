@@ -17,7 +17,7 @@ import type { Session, User } from "@prisma/client";
 
 import { prisma } from "../db.js";
 import { lockLoginUser } from "./setupToken.js";
-import { isTenantOperational } from "./tenant.js";
+import { signInAccess } from "./tenant.js";
 
 const SESSION_BYTES = 32;
 const SESSION_TTL_DAYS = 30;
@@ -69,6 +69,9 @@ export interface SessionContext {
   /** True wenn der Login durch einen Super-Admin gemacht wurde (Support-
    *  Modus). Beeinflusst Audit-Logging und Frontend-Banner. */
   isImpersonated: boolean;
+  /** The owner of a studio that billing suspended: only the billing page.
+   *  The auth plugin refuses every other route (plugins/billing-only.ts). */
+  billingOnly: boolean;
 }
 
 /** Erzeugt eine neue Session und liefert das Klartext-Token (geht in den Cookie).
@@ -79,6 +82,10 @@ export interface SessionContext {
  *  Returns null, and creates nothing, if the user or the studio is no longer
  *  active or if `passwordHash` (the hash the login was checked against) is no
  *  longer the current one. The caller answers like a failed login.
+ *
+ *  `billingOnly` is true for the owner of a studio that billing suspended:
+ *  the session reaches only the billing page. A super admin cannot
+ *  impersonate that owner.
  */
 export async function createSession(opts: {
   userId: string;
@@ -86,7 +93,7 @@ export async function createSession(opts: {
   userAgent?: string | null;
   impersonatedBySuperAdminId?: string | null;
   passwordHash?: string;
-}): Promise<{ token: string; session: Session } | null> {
+}): Promise<{ token: string; session: Session; billingOnly: boolean } | null> {
   const token = generateSessionToken();
   const tokenHash = hashToken(token);
   const ttl = opts.impersonatedBySuperAdminId
@@ -95,7 +102,9 @@ export async function createSession(opts: {
   const expiresAt = new Date(Date.now() + ttl);
 
   return prisma.$transaction(async (tx) => {
-    const user = await lockLoginUser(tx, opts.userId);
+    const user = await lockLoginUser(tx, opts.userId, {
+      allowBillingOnly: !opts.impersonatedBySuperAdminId,
+    });
     if (!user) return null;
     if (opts.passwordHash !== undefined && opts.passwordHash !== user.passwordHash) {
       return null;
@@ -122,7 +131,7 @@ export async function createSession(opts: {
       });
     }
 
-    return { token, session };
+    return { token, session, billingOnly: user.billingOnly };
   });
 }
 
@@ -131,16 +140,21 @@ export async function createSession(opts: {
  * Prüft auch dass der Tenant aktiv ist — wenn ein Super-Admin einen
  * Tenant suspendet, sollen bestehende Sessions sofort blind werden.
  * Wir laden den Tenant.status mit, was einen kleinen JOIN mehr ist;
- * macht aber den 'suspend wirkt sofort'-Workflow zuverlässig. */
+ * macht aber den 'suspend wirkt sofort'-Workflow zuverlässig.
+ *
+ * The owner of a studio that billing suspended has no valid session either,
+ * unless the caller passes `allowBillingOnly` and then limits what a session
+ * with `billingOnly` may do. */
 export async function validateSession(
-  token: string
+  token: string,
+  { allowBillingOnly = false } = {}
 ): Promise<SessionContext | null> {
   if (!token) return null;
   const tokenHash = hashToken(token);
 
   const session = await prisma.session.findUnique({
     where: { tokenHash },
-    include: { user: { include: { tenant: { select: { status: true } } } } },
+    include: { user: { include: { tenant: { select: { status: true, billingSuspendedAt: true } } } } },
   });
 
   if (!session) return null;
@@ -152,7 +166,10 @@ export async function validateSession(
   if (session.user.status !== "active") return null;
   // Tenant darf 'active' oder 'pending_deletion' (Karenzphase) sein —
   // suspended/archived (Super-Admin) sperren weiterhin den Zugriff.
-  if (!isTenantOperational(session.user.tenant.status)) return null;
+  const isImpersonated = session.impersonatedBySuperAdminId !== null;
+  const access = signInAccess(session.user.role, session.user.tenant);
+  if (access === "none") return null;
+  if (access === "billing_only" && (!allowBillingOnly || isImpersonated)) return null;
 
   // tenant-Feld entfernen, damit der zurückgegebene User wieder zur
   // SessionContext-Shape (ohne tenant-Eager-Load) passt — die Aufrufer
@@ -161,7 +178,8 @@ export async function validateSession(
   return {
     user: userWithoutTenant,
     session,
-    isImpersonated: session.impersonatedBySuperAdminId !== null,
+    isImpersonated,
+    billingOnly: access === "billing_only",
   };
 }
 

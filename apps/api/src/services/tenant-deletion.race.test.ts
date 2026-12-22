@@ -173,6 +173,7 @@ import {
   cancelDeletion,
   executeHardDeletion,
   purgeArchivedTenant,
+  requestDeletion,
 } from "./tenant-deletion.js";
 
 const PAST = () => new Date(Date.now() - 60_000);
@@ -424,5 +425,25 @@ describe("purgeArchivedTenant vs. reactivation", () => {
     expect(db.calls).toEqual(["lock", "delete"]);
     expect(auditActions()).toContain("tenant.billing_purge_executed");
     expect(m.sendMail).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("requestDeletion", () => {
+  const request = () => requestDeletion({ tenantId: TENANT, requestedById: "u1" });
+
+  // Cancelling a deletion sets the studio to active, so a suspended studio
+  // must never get into the deletion.
+  it("does not touch a studio that was suspended meanwhile", async () => {
+    db.tenant = { id: TENANT, name: "S", status: "active" };
+    db.afterFind = () => (db.tenant!.status = "suspended");
+    await expect(request()).rejects.toThrow("not active");
+    expect(db.tenant).toMatchObject({ status: "suspended" });
+    expect(m.cancelStripe).not.toHaveBeenCalled();
+  });
+
+  it("schedules the deletion of an active studio", async () => {
+    db.tenant = { id: TENANT, name: "S", status: "active" };
+    expect((await request()).status).toBe("scheduled");
+    expect(db.tenant).toMatchObject({ status: "pending_deletion" });
   });
 });

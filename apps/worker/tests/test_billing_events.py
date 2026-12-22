@@ -242,7 +242,10 @@ def test_print_payment_without_account_is_ignored(conn, sent):
             "customer.subscription.deleted",
             {"id": "sub_1", "customer": "cus_1", "status": "canceled"},
         ),
-        ("invoice.paid", {"id": "in_1", "customer": "cus_1", "subscription": "sub_1"}),
+        (
+            "invoice.paid",
+            {"id": "in_1", "customer": "cus_1", "subscription": "sub_1", "amount_paid": 1900},
+        ),
         (
             "checkout.session.completed",
             {"id": "cs_1", "customer": "cus_1", "metadata": {"lumio_tenant_id": "t1"}},

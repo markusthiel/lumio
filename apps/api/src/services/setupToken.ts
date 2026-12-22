@@ -21,7 +21,7 @@ import { Prisma } from "@prisma/client";
 
 import { prisma } from "../db.js";
 import { config } from "../config.js";
-import { isTenantOperational } from "./tenant.js";
+import { signInAccess, type TenantSuspension } from "./tenant.js";
 
 function newToken(): string {
   // 32 bytes base64url = 43 chars, ausreichend Entropie + URL-safe.
@@ -94,6 +94,7 @@ export interface CreateSetupTokenResult {
 /** The parts of a user that decide whether a mailed link may exist. */
 export interface LockedUser {
   status: string;
+  role: string;
   email: string;
   passwordHash: string;
 }
@@ -110,7 +111,7 @@ export async function lockUser(
   userId: string
 ): Promise<LockedUser | null> {
   const rows = await tx.$queryRaw<LockedUser[]>`
-    SELECT status::text AS status, email::text AS email, "passwordHash"
+    SELECT status::text AS status, role::text AS role, email::text AS email, "passwordHash"
     FROM users WHERE id = ${userId}::uuid
     FOR NO KEY UPDATE`;
   return rows[0] ?? null;
@@ -119,18 +120,26 @@ export async function lockUser(
 /** Locks studio and user before a session or an API token is created. Returns
  *  null if the user may not log in (any more). A password change, a disable
  *  or archiving the studio deletes what exists by then, so a login checked
- *  earlier must not add something afterwards. */
+ *  earlier must not add something afterwards.
+ *
+ *  `allowBillingOnly` also accepts the owner of a studio that billing
+ *  suspended. Only for sessions, which are limited to the billing page then
+ *  (plugins/billing-only.ts); never for API tokens. */
 export async function lockLoginUser(
   tx: Prisma.TransactionClient,
-  userId: string
-): Promise<LockedUser | null> {
-  const [tenant] = await tx.$queryRaw<{ status: string }[]>`
-    SELECT status::text AS status FROM tenants
+  userId: string,
+  { allowBillingOnly = false } = {}
+): Promise<(LockedUser & { billingOnly: boolean }) | null> {
+  const [tenant] = await tx.$queryRaw<TenantSuspension[]>`
+    SELECT status::text AS status, "billingSuspendedAt" FROM tenants
     WHERE id = (SELECT "tenantId" FROM users WHERE id = ${userId}::uuid)
     FOR SHARE`;
-  if (!isTenantOperational(tenant?.status)) return null;
+  if (!tenant) return null;
   const user = await lockUser(tx, userId);
-  return user?.status === "active" ? user : null;
+  if (user?.status !== "active") return null;
+  const access = signInAccess(user.role, tenant);
+  if (access === "none" || (access === "billing_only" && !allowBillingOnly)) return null;
+  return { ...user, billingOnly: access === "billing_only" };
 }
 
 /** Creates a link only if `holds` accepts the user row, read under its lock.
