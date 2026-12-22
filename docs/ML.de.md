@@ -153,6 +153,8 @@ LUMIO_CLIP_PRETRAINED=openai
 LUMIO_CLIP_THRESHOLD=0.08
 ```
 
+Das Modell muss als `safetensors` vorliegen; das gilt für alle hier genannten. Andere Formate können Programmcode enthalten und werden nicht geladen, der Worker taggt dann ohne CLIP.
+
 Nach Änderung Worker neu starten:
 
 ```bash

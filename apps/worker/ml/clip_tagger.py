@@ -49,7 +49,13 @@ _load_err: str | None = None
 
 _ENABLED = os.environ.get("LUMIO_CLIP_ENABLED") == "1"
 
+# Modell-Cache-Verzeichnis
+_MODEL_CACHE = os.environ.get("LUMIO_MODEL_CACHE", "/tmp/lumio_models")
+
 if _ENABLED:
+    # Before the import, which reads them: the worker cannot write to $HOME.
+    os.environ.setdefault("HF_HOME", _MODEL_CACHE)
+    os.environ.setdefault("XDG_CACHE_HOME", _MODEL_CACHE)
     try:
         import open_clip  # noqa: F401
         import torch  # noqa: F401
@@ -60,8 +66,6 @@ if _ENABLED:
         log.warning("clip_tagger.import_failed", err=str(err))
 
 
-# Modell-Cache-Verzeichnis
-_MODEL_CACHE = os.environ.get("LUMIO_MODEL_CACHE", "/tmp/lumio_models")
 _CLIP_MODEL_NAME = os.environ.get("LUMIO_CLIP_MODEL", "ViT-B-32")
 _CLIP_PRETRAINED = os.environ.get("LUMIO_CLIP_PRETRAINED", "openai")
 # Confidence-Threshold — Vorschlaege unterhalb dieses Wertes werden
@@ -166,6 +170,16 @@ _tag_order: list[str] = []  # Reihenfolge der Tags fuer Text-Feature-Index
 _device = "cpu"
 
 
+def _refuse_pickle(*_args, **_kwargs):
+    """Replaces torch.load() in the worker, which has no other use for it.
+
+    open_clip falls back to a pickle file when it cannot get the model as
+    safetensors. Pickle can run code (in this torch version even with
+    weights_only), and the cache is writable for every process of the
+    worker's user, decoders included. safetensors holds only numbers."""
+    raise RuntimeError("CLIP model is not available as safetensors, not loading it")
+
+
 def _ensure_loaded() -> bool:
     """Laedt Modell + Text-Embeddings einmalig. Gibt True wenn ready."""
     global _model, _preprocess, _tokenizer, _text_features, _tag_order, _device
@@ -183,10 +197,8 @@ def _ensure_loaded() -> bool:
             import open_clip
             import torch
 
-            # Modell-Cache-Dir setzen damit open_clip nicht ins $HOME schreibt
             os.makedirs(_MODEL_CACHE, exist_ok=True)
-            os.environ.setdefault("HF_HOME", _MODEL_CACHE)
-            os.environ.setdefault("XDG_CACHE_HOME", _MODEL_CACHE)
+            torch.load = _refuse_pickle
 
             _device = "cuda" if torch.cuda.is_available() else "cpu"
 
