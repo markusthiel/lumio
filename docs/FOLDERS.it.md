@@ -13,7 +13,7 @@ Le cartelle mettono un albero sopra le tue gallerie, ad esempio *cliente › pae
 - La ricerca copre sempre tutte le cartelle.
 - Eliminare una cartella non elimina nessuna galleria: sottocartelle e gallerie salgono di un livello.
 - I membri del team con accesso solo ad alcune gallerie non vedono le cartelle le cui gallerie appartengono tutte ad altri. Le cartelle vuote sono visibili a tutti.
-- Owner e admin possono eliminare qualsiasi cartella. Gli altri membri solo se hanno accesso a ogni galleria al suo interno.
+- Owner e admin possono spostare ed eliminare qualsiasi cartella. Gli altri membri solo se hanno accesso a ogni galleria al suo interno e nelle sottocartelle; non possono eliminare una cartella assegnata a un cliente. Rinominare è consentito a tutti.
 
 ## Nello studio
 
@@ -56,7 +56,7 @@ Ogni endpoint dello studio accetta anche un token API. Crealo in **Impostazioni 
 | `PUT` | `/folders/assign` | `{ "folderId", "galleryIds": [] }` | Mette fino a 1000 gallerie in una cartella (`folderId: null` = nessuna cartella) |
 | `GET` | `/galleries?folder=<id>` | – | Gallerie direttamente in una cartella (`folder=none`: senza cartella) |
 
-Se sotto lo stesso genitore esiste già una cartella con lo stesso nome (senza distinzione tra maiuscole e minuscole), la risposta è `409` con `error: "folder_name_taken"` e il `folderId` della cartella esistente. Così gli script si possono eseguire più volte senza rischi. Altri errori: `folder_not_found` (404), `folder_cycle` (spostare una cartella in sé stessa o sotto di sé), `folder_too_deep`, `folder_delete_forbidden` (403).
+Se sotto lo stesso genitore esiste già una cartella con lo stesso nome (senza distinzione tra maiuscole e minuscole), la risposta è `409` con `error: "folder_name_taken"` e il `folderId` della cartella esistente. Così gli script si possono eseguire più volte senza rischi. Altri errori: `folder_not_found` (404), `folder_cycle` (spostare una cartella in sé stessa o sotto di sé), `folder_too_deep`, `folder_move_forbidden` e `folder_delete_forbidden` (403, la cartella contiene gallerie a cui non hai accesso), `folder_assigned_to_customer` (403, solo owner e admin possono eliminarla).
 
 Anche `POST /galleries` e `PATCH /galleries/:id` accettano `folderId`.
 

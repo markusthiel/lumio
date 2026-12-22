@@ -31,6 +31,7 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ### Security
 - **Studio search showed galleries a team member has no access to.** For members and admins the text search replaced the access filter instead of narrowing it, so title, link name and status of other galleries of the same studio were listed. Search now only returns galleries the user may open; owners still find everything.
+- **Moving a folder could open galleries to a customer, or take them away.** A folder assigned to a customer covers everything below it, but members could move folders holding galleries they have no access to. Moving now follows the same rule as deleting: members need access to every gallery in the folder and its subfolders. Members can also no longer delete a folder that is assigned to a customer. Renaming and moving folders is written to the audit log.
 
 ### Changed
 - Development: the smoke test publishes the HTTPS port on 8443, because some CI runners already use port 443. No effect on installations. (#175, thanks to NilsR0711)

@@ -13,7 +13,7 @@ Ordner legen einen Baum über deine Galerien, zum Beispiel *Kunde › Land › S
 - Die Suche läuft immer über alle Ordner.
 - Beim Löschen eines Ordners wird keine Galerie gelöscht: Unterordner und Galerien rutschen eine Ebene höher.
 - Teammitglieder mit Zugriff nur auf einen Teil der Galerien sehen keine Ordner, deren Galerien ausnahmslos anderen gehören. Leere Ordner sehen alle.
-- Owner und Admins können jeden Ordner löschen. Andere Teammitglieder nur, wenn sie auf jede Galerie darin Zugriff haben.
+- Owner und Admins können jeden Ordner verschieben und löschen. Andere Teammitglieder nur, wenn sie auf jede Galerie darin und in den Unterordnern Zugriff haben; einen Ordner, der einem Kunden zugeordnet ist, können sie nicht löschen. Umbenennen können alle.
 
 ## Im Studio
 
@@ -56,7 +56,7 @@ Jeder Studio-Endpunkt akzeptiert auch ein API-Token. Du legst es unter **Einstel
 | `PUT` | `/folders/assign` | `{ "folderId", "galleryIds": [] }` | Bis zu 1000 Galerien in einen Ordner legen (`folderId: null` = ohne Ordner) |
 | `GET` | `/galleries?folder=<id>` | – | Galerien direkt in einem Ordner (`folder=none`: ohne Ordner) |
 
-Gibt es unter demselben Elternordner schon einen Ordner mit gleichem Namen (Groß/Klein egal), kommt `409` mit `error: "folder_name_taken"` und der `folderId` des vorhandenen Ordners zurück. So können Skripte gefahrlos mehrfach laufen. Weitere Fehler: `folder_not_found` (404), `folder_cycle` (Ordner in sich selbst oder darunter verschieben), `folder_too_deep`, `folder_delete_forbidden` (403).
+Gibt es unter demselben Elternordner schon einen Ordner mit gleichem Namen (Groß/Klein egal), kommt `409` mit `error: "folder_name_taken"` und der `folderId` des vorhandenen Ordners zurück. So können Skripte gefahrlos mehrfach laufen. Weitere Fehler: `folder_not_found` (404), `folder_cycle` (Ordner in sich selbst oder darunter verschieben), `folder_too_deep`, `folder_move_forbidden` und `folder_delete_forbidden` (403, der Ordner enthält Galerien ohne Zugriff), `folder_assigned_to_customer` (403, nur Owner und Admins können ihn löschen).
 
 `POST /galleries` und `PATCH /galleries/:id` nehmen ebenfalls `folderId` an.
 
