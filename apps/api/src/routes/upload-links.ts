@@ -33,6 +33,7 @@ import { hashPassword, verifyPassword } from "../services/auth.js";
 import { detectFileKind } from "../services/filekind.js";
 import { uploadContentType } from "../services/served-content-type.js";
 import { effectiveAllowedKinds, isKindAllowed } from "../services/upload-allow.js";
+import { isStudioArchived } from "../services/studio-archive.js";
 import { isTenantPubliclyVisible } from "../services/tenant.js";
 import {
   effectiveUploadLimitBytes,
@@ -193,6 +194,7 @@ async function loadLink(token: string) {
   // Karenzphase noch neue Daten in ein Studio laufen, das gerade
   // abgebaut wird.
   if (!isTenantPubliclyVisible(link.gallery.tenant.status)) return null;
+  if (await isStudioArchived(link.gallery.tenantId)) return null;
   if (link.gallery.status === "archived") return null;
   if (link.expiresAt && link.expiresAt < new Date()) return null;
   // Feature switched off for the studio: same answer as an unknown link,

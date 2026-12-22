@@ -15,6 +15,7 @@ import type { FastifyRequest } from "fastify";
 import { randomBytes, createHash } from "node:crypto";
 
 import { prisma } from "../db.js";
+import { isStudioArchived } from "./studio-archive.js";
 import { isTenantPubliclyVisible } from "./tenant.js";
 import { generateAccessToken } from "./ids.js";
 import {
@@ -65,7 +66,12 @@ export async function customerAccountsAvailable(
     where: { id: tenantId },
     select: { customerAccountsEnabled: true, status: true },
   });
-  return !!t && t.customerAccountsEnabled && isTenantPubliclyVisible(t.status);
+  return (
+    !!t &&
+    t.customerAccountsEnabled &&
+    isTenantPubliclyVisible(t.status) &&
+    !(await isStudioArchived(tenantId))
+  );
 }
 
 /** Creates a login link token for a customer. Returns the plain token. */
@@ -209,6 +215,7 @@ export async function loadCustomer(
   if (c.tenantId !== req.tenantId || c.status !== "active") return null;
   if (!c.tenant.customerAccountsEnabled) return null;
   if (!isTenantPubliclyVisible(c.tenant.status)) return null;
+  if (await isStudioArchived(c.tenantId)) return null;
   return {
     sessionId: session.id,
     customer: {

@@ -16,7 +16,11 @@
  *
  * Reaktivierung (neues Abo) → clearArchiveOnReactivation(): Flags leeren und
  * Renditions neu erzeugen (Worker, über die normale Verarbeitungs-Pipeline).
+ * The worker's Stripe sync only clears readOnlySince; clearStaleArchives()
+ * catches up on the rest in the next sweeper run.
  */
+import type { Prisma } from "@prisma/client";
+
 import { prisma } from "../db.js";
 import { logger } from "../logger.js";
 import { config } from "../config.js";
@@ -36,6 +40,20 @@ const REMINDER_LEAD_DAYS = 30;
 const MAX_SUBS_PER_TICK = 25;
 // Renditions pro Tenant und Tick — verteilt große Studios über mehrere Ticks.
 const RENDITION_DROP_BATCH = 1000;
+
+/**
+ * The archive belongs to the current read-only phase. A studio that was
+ * reactivated and still has its old archive flags is not archived.
+ */
+function currentlyArchived() {
+  return {
+    archivedSince: {
+      not: null,
+      gte: prisma.billingSubscription.fields.readOnlySince,
+    },
+    readOnlySince: { not: null },
+  } satisfies Prisma.BillingSubscriptionWhereInput;
+}
 
 function addMonths(d: Date, months: number): Date {
   const r = new Date(d);
@@ -130,7 +148,7 @@ export async function markDueArchives(): Promise<void> {
  */
 export async function dropArchivedDerivatives(): Promise<void> {
   const subs = await prisma.billingSubscription.findMany({
-    where: { archivedSince: { not: null } },
+    where: currentlyArchived(),
     select: { tenantId: true },
     take: MAX_SUBS_PER_TICK,
   });
@@ -176,7 +194,7 @@ export async function sendPurgeReminders(): Promise<void> {
   const horizon = new Date(now.getTime() + REMINDER_LEAD_DAYS * DAY_MS);
   const subs = await prisma.billingSubscription.findMany({
     where: {
-      archivedSince: { not: null },
+      ...currentlyArchived(),
       purgeReminderMailedAt: null,
       purgeScheduledFor: { not: null, lte: horizon, gt: now },
       tenant: { status: "active" },
@@ -235,11 +253,7 @@ export async function purgeDueArchives(): Promise<void> {
       // the archive must belong to the current read-only phase (a studio
       // reactivated through Stripe keeps its old archive flags; after a new
       // lapse the old purge date must not apply).
-      archivedSince: {
-        not: null,
-        gte: prisma.billingSubscription.fields.readOnlySince,
-      },
-      readOnlySince: { not: null },
+      ...currentlyArchived(),
       purgeScheduledFor: { not: null, lte: new Date() },
       tenant: { status: "active" },
     },
@@ -255,6 +269,36 @@ export async function purgeDueArchives(): Promise<void> {
       logger.info({ tenantId: s.tenantId, ...r }, "billing-archive: purge executed");
     } catch (err) {
       logger.warn({ err, tenantId: s.tenantId }, "billing-archive: purge failed");
+    }
+  }
+}
+
+/**
+ * Archive flags left over from an earlier read-only phase: clear them and
+ * have the renditions made again. Otherwise the studio would keep missing its
+ * previews, and could not be archived again after a new lapse. Runs before
+ * the other steps.
+ */
+export async function clearStaleArchives(): Promise<void> {
+  const subs = await prisma.billingSubscription.findMany({
+    where: {
+      archivedSince: { not: null },
+      OR: [
+        { readOnlySince: null },
+        { archivedSince: { lt: prisma.billingSubscription.fields.readOnlySince } },
+      ],
+    },
+    select: { tenantId: true },
+    take: MAX_SUBS_PER_TICK,
+  });
+  for (const s of subs) {
+    try {
+      await clearArchiveOnReactivation(s.tenantId);
+    } catch (err) {
+      logger.warn(
+        { err, tenantId: s.tenantId },
+        "billing-archive: clearing old archive flags failed"
+      );
     }
   }
 }

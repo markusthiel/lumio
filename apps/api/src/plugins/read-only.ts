@@ -7,7 +7,7 @@
  *
  * Pattern: preHandler-Hook im /api/v1-Scope. Wir greifen nur wenn:
  *   - BILLING_ENABLED ist true (Self-Host ohne Billing nutzt das nicht)
- *   - Request hat ein tenantId (= authenticated Studio-User)
+ *   - Request belongs to a studio (see studioOf)
  *   - Method ist nicht GET/HEAD/OPTIONS
  *   - URL ist nicht in der Allowlist (Billing-Endpoints müssen erreichbar
  *     bleiben damit der User upgraden kann; Auth/Logout auch)
@@ -20,6 +20,8 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { prisma } from "../db.js";
 import { config } from "../config.js";
+import { resolveGalleryBySlug } from "../services/gallery-lookup.js";
+import { resolvePageBySlug } from "../services/landing-page-lookup.js";
 
 /** URLs die auch im read-only-Zustand schreiben dürfen.
  * Pfad-Prefixe ohne /api/v1. Match per startsWith. */
@@ -42,18 +44,43 @@ function isAllowlisted(url: string): boolean {
   return READ_ONLY_ALLOWLIST.some((prefix) => path.startsWith(prefix));
 }
 
+/**
+ * The studio a request changes. In the studio that is the tenant of the
+ * session. The visitor routes carry a gallery, page or upload link in their
+ * path, and its studio counts: visitors have no session, and the host can
+ * resolve to no studio or to another one. "" = no such gallery, page or link,
+ * the route answers itself.
+ */
+async function studioOf(req: FastifyRequest): Promise<string> {
+  const route = (req.routeOptions.url ?? "").replace(/^\/api\/v1/, "");
+  const params = req.params as { slug?: string; token?: string };
+  const select = { tenantId: true } as const;
+  if (/^\/g\/:slug(\/|$)/.test(route)) {
+    return (await resolveGalleryBySlug(req, params.slug!, { select }))?.tenantId ?? "";
+  }
+  if (/^\/p\/:slug(\/|$)/.test(route)) {
+    return (await resolvePageBySlug(req, params.slug!, { select }))?.tenantId ?? "";
+  }
+  if (/^\/u\/:token(\/|$)/.test(route)) {
+    const link = await prisma.uploadLink.findUnique({
+      where: { token: params.token! },
+      select: { gallery: { select } },
+    });
+    return link?.gallery.tenantId ?? "";
+  }
+  return req.tenantId;
+}
+
 export function registerReadOnlyEnforcement(app: FastifyInstance) {
   if (!config.BILLING_ENABLED) return;
 
   app.addHook("preHandler", async (req, reply) => {
     // Nur Schreibmethoden
     if (!isWritableMethod(req.method)) return;
-    // Nur authentifizierte Studio-User (req.tenantId wird vom auth-
-    // plugin gesetzt). Public-Endpoints wie /u/<token>, /g/<id> haben
-    // kein tenantId-Hook und laufen ohnehin durch.
-    if (!req.tenantId) return;
     // Allowlist: Billing + Auth dürfen immer schreiben
     if (isAllowlisted(req.url)) return;
+    const tenantId = await studioOf(req);
+    if (!tenantId) return;
 
     // Self-Service-Deletion-Karenzphase: Tenant ist 'pending_deletion'.
     // Schreibvorgaenge sperren — der User kann sein Studio nicht mehr
@@ -62,7 +89,7 @@ export function registerReadOnlyEnforcement(app: FastifyInstance) {
     // (Cancel-Endpoint) sind ebenfalls allowlisted, damit Reaktivierung
     // funktioniert.
     const tenant = await prisma.tenant.findUnique({
-      where: { id: req.tenantId },
+      where: { id: tenantId },
       select: {
         status: true,
         selfDeletionScheduledFor: true,
@@ -83,7 +110,7 @@ export function registerReadOnlyEnforcement(app: FastifyInstance) {
     }
 
     const sub = await prisma.billingSubscription.findUnique({
-      where: { tenantId: req.tenantId },
+      where: { tenantId },
       select: { readOnlySince: true, status: true },
     });
     // Keine Subscription = Self-Host-Tenant ohne Billing-Setup — durchlassen.

@@ -32,8 +32,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 ### Security
 - **Hidden files stayed reachable for visitors who knew their id.** Download, video, selection, comments, chapter covers, the header image and the covers in the customer portal and on landing pages now use one rule: a file must be processed, visible and approved. A hidden photo that is set as header image or chapter cover is no longer shown there.
 - **Locked galleries sent part of their content before unlocking.** Chapters with their covers, the welcome text and the slideshow music now come only after unlocking (password or share link). Title, description and header image are still part of the unlock screen and the link preview. Header image, logo and music of an expired gallery are no longer served.
+- **A studio in the billing archive was only partly offline (hosted plans).** File lists, downloads, videos, comments, gallery assets, upload links and the customer portal now go offline together with the gallery page. Read-only mode also applies to visitor actions on hosts that do not belong to the studio, and is decided by the studio the gallery, page or upload link belongs to.
 
 ### Fixed
+- A studio that paid again could stay offline and keep losing its previews, because the old archive flag was still set. The flag no longer counts without a current lapse, and it is cleared and the previews are made again within six hours (hosted plans).
 - Hiding a file that is still uploading no longer breaks its upload, and showing a file whose processing failed while it was hidden no longer marks it as ready.
 
 ### Changed

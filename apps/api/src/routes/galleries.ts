@@ -28,6 +28,7 @@ import { resolveCoverThumbs } from "../services/gallery-covers.js";
 import { presignGet, presignPut, getObjectStream } from "../services/storage.js";
 import { setServedFileHeaders } from "../services/served-content-type.js";
 import { verifyPassword, hashPassword } from "../services/auth.js";
+import { isStudioArchived } from "../services/studio-archive.js";
 import { isTenantPubliclyVisible } from "../services/tenant.js";
 import { enqueue, Queues } from "../services/queue.js";
 import { enqueueGalleryStorageCleanup } from "../services/storage-cleanup.js";
@@ -325,6 +326,7 @@ export async function loadVisitor(
   const gallery = await resolveGalleryBySlug(req, req.params.slug, {
     select: {
       id: true,
+      tenantId: true,
       status: true,
       expiresAt: true,
       passwordHash: true,
@@ -338,6 +340,7 @@ export async function loadVisitor(
   // Proofing, HLS, Print-Shop) sind damit ebenfalls dicht.
   if (!isTenantPubliclyVisible(gallery.tenant.status)) return null;
   if (gallery.expiresAt && gallery.expiresAt < new Date()) return null;
+  if (await isStudioArchived(gallery.tenantId)) return null;
 
   const cookieName = visitorCookieName(gallery.id);
   const cookie = req.cookies?.[cookieName];
@@ -2061,14 +2064,8 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
     }
     // Billing-Archiv: ein archiviertes Studio (Abo lange inaktiv) nimmt
     // seine Galerien offline, bis wieder ein Abo besteht.
-    if (config.BILLING_ENABLED) {
-      const sub = await prisma.billingSubscription.findUnique({
-        where: { tenantId: gallery.tenantId },
-        select: { archivedSince: true },
-      });
-      if (sub?.archivedSince) {
-        return reply.status(503).send({ error: "gallery_archived" });
-      }
+    if (await isStudioArchived(gallery.tenantId)) {
+      return reply.status(503).send({ error: "gallery_archived" });
     }
     if (gallery.expiresAt && gallery.expiresAt < new Date()) {
       return reply.status(410).send({ error: "expired" });
@@ -2433,6 +2430,9 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
       }
       if (!isTenantPubliclyVisible(gallery.tenant.status)) {
         return reply.status(503).send({ error: "tenant_unavailable" });
+      }
+      if (await isStudioArchived(gallery.tenantId)) {
+        return reply.status(503).send({ error: "gallery_archived" });
       }
       if (gallery.expiresAt && gallery.expiresAt < new Date()) {
         return reply.status(410).send({ error: "expired" });
@@ -3163,6 +3163,9 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
       }
       if (!isTenantPubliclyVisible(gallery.tenant.status)) {
         return reply.status(503).send({ error: "tenant_unavailable" });
+      }
+      if (await isStudioArchived(gallery.tenantId)) {
+        return reply.status(503).send({ error: "gallery_archived" });
       }
       if (gallery.expiresAt && gallery.expiresAt < new Date()) {
         return reply.status(410).send({ error: "expired" });
