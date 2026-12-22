@@ -29,6 +29,27 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Security
+- **Open links from e-mails survived a password change.** Changing or resetting the password, confirming a new e-mail address and disabling a user now close all open reset, setup and e-mail-change links of that user. An e-mail change also needs the account to still have the address it had at request time, and the notice to the old address says how to cancel. This also holds when a link is requested at the same moment as the change.
+- **A login at the same moment as a password change or a disable could leave a session that stayed valid.** Such a login, or an API token created that way, is now refused. The second login step also needs the password to be unchanged since the first.
+- **Changing a super-admin password on the command line left existing sessions signed in.** The script now ends all sessions of that super admin, also with `--disable-2fa`, and says how many. Super-admin logins running at the same moment are refused.
+- **A disabled invitee could still activate the account with the setup link.** Setup links now work only for invited users.
+- **One-time links and backup codes could be used twice by simultaneous requests.** They are now claimed in a single step.
+- **Two-factor codes were limited per IP address only.** Wrong codes are now also counted per account, for studio users and super admins: five attempts are free, then each one has to wait longer, up to 15 minutes. There is no permanent lock. An accepted authenticator code no longer works a second time.
+- **The response time of "forgot password" showed whether an address has an account.** The answer now comes before any work.
+- **A passkey could be removed without confirmation.** Removing one now asks for the current password.
+
+### Fixed
+- **E-mails that could not be sent were reported as sent.** Invitations and password resets now show the link to pass on by hand; an e-mail change, a direct mail and a broadcast test report the error, broadcasts count failed mails, and the export of an archived studio counts only owners who were mailed. This also applies when no SMTP server is set up.
+
+### ⚠️ Upgrade notes
+- No manual step: one small database migration runs automatically at start.
+- Without a working SMTP server, users can no longer request an e-mail change; the request fails with an error instead of waiting for a mail that never arrives.
+- A pending e-mail change has to be requested again after a password change.
+- Two actions within 30 seconds that each ask for an authenticator code need two different codes.
+- Changing a super-admin password with `create-super-admin` signs that super admin out everywhere.
+- Scripts that call `DELETE /api/v1/auth/webauthn/:id` must send `{"currentPassword": "..."}`.
+
 ### Changed
 - Development: the smoke test publishes the HTTPS port on 8443, because some CI runners already use port 443. No effect on installations. (#175, thanks to NilsR0711)
 

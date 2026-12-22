@@ -131,9 +131,9 @@ docker compose exec api npm run create-super-admin -- \
   --name="Ops"
 ```
 
-Password: at least 12 characters.
+Password: at least 12 characters. Run the same command with an existing e-mail address to change that password; this signs the super admin out everywhere, and so does `--disable-2fa` below.
 
-**Two-factor login (recommended).** Log in at `/super/login`, open *My account* and turn on two-factor login (TOTP, with backup codes). To make it mandatory for every super admin, set `SUPER_ADMIN_REQUIRE_2FA=true` in `.env` and restart the API. A super admin without a second factor then only reaches the setup page until it's done. If an authenticator and its backup codes are lost:
+**Two-factor login (recommended).** Log in at `/super/login`, open *My account* and turn on two-factor login (TOTP, with backup codes). To make it mandatory for every super admin, set `SUPER_ADMIN_REQUIRE_2FA=true` in `.env` and restart the API. A super admin without a second factor then only reaches the setup page until it's done. After five wrong codes, each further attempt has to wait, from 30 seconds up to 15 minutes. If an authenticator and its backup codes are lost:
 
 ```bash
 docker compose exec api npm run create-super-admin -- \
