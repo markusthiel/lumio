@@ -347,19 +347,28 @@ export async function clearArchiveOnReactivation(
  * Stellt die Renditions eines Studios wieder her, indem pro File ein
  * Verarbeitungs-Job über die BACKFILL-Queue eingereiht wird (blockiert keine
  * Live-Uploads). Originale liegen noch im Bucket — der Worker erzeugt
- * Thumbs/Vorschauen/Web daraus neu.
+ * Thumbs/Vorschauen/Web daraus neu. Auch versteckte Files: ihre Renditions
+ * wurden ebenfalls gelöscht. Der Worker lässt sie versteckt.
  */
 async function enqueueRegeneration(tenantId: string): Promise<number> {
   const files = await prisma.file.findMany({
-    where: { gallery: { tenantId }, status: { in: ["ready", "failed"] } },
+    where: { gallery: { tenantId }, status: { in: ["ready", "failed", "hidden"] } },
     select: { id: true, kind: true, galleryId: true },
   });
   let n = 0;
   for (const f of files) {
+    const isRaw = f.kind === "raw";
     const isVideo = f.kind === "video";
+    const isPdf = f.kind === "pdf";
     try {
       await enqueue(Queues.BACKFILL, {
-        type: isVideo ? "process_video" : "process_file",
+        type: isVideo
+          ? "process_video"
+          : isRaw
+          ? "process_raw"
+          : isPdf
+          ? "process_pdf"
+          : "process_file",
         fileId: f.id,
         tenantId,
         galleryId: f.galleryId,
