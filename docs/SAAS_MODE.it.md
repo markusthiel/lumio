@@ -237,7 +237,16 @@ sottodomini più avanti – vedi [MULTI_TENANT.md](MULTI_TENANT.it.md).
   proprietario può ancora accedere, scegliere un piano ed eliminare lo
   studio.
 - **30 giorni in sola lettura** → le gallerie vanno offline e lo studio viene
-  sospeso.
+  sospeso. Il proprietario può ancora accedere, ma solo alla pagina
+  dell'abbonamento, per scegliere un piano e pagare o aprire il portale
+  Stripe. Per gli studi sospesi Lumio usa una propria configurazione del
+  portale, senza cambio di piano e con disdetta alla fine del periodo,
+  qualunque cosa sia impostata nella Dashboard. Le regole di fidelizzazione
+  dell'account Stripe possono comunque fare un'offerta a chi disdice; non usare
+  lì uno sconto del 100 % per gli abbonamenti `past_due`, potrebbe riattivare
+  lo studio senza un pagamento. Una chiave Stripe con restrizioni deve avere per questo
+  accesso in scrittura al portale clienti. Tutto il resto rimane bloccato, anche per admin, membri e token
+  API. Dopo una sospensione da parte di un super admin nessuno può accedere.
 - **Nuovo pagamento** → vengono rimossi la sola lettura, una sospensione da
   parte della fatturazione e l'archivio; le gallerie messe offline dalla
   fatturazione tornano online e le anteprime eliminate vengono rigenerate.

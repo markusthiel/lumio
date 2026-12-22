@@ -661,10 +661,12 @@ Funziona nel super admin tramite la UI. Via CLI solo tramite l'API di Prisma —
 ### Sospendere un tenant
 
 ```sql
-UPDATE tenants SET status = 'suspended' WHERE slug = '<slug>';
+UPDATE tenants SET status = 'suspended', "billingSuspendedAt" = NULL WHERE slug = '<slug>';
 ```
 
 `active` / `suspended` / `archived`. Con suspended, non entrano né i clienti né gli utenti dello studio.
+
+`billingSuspendedAt` è impostato solo se la fatturazione ha sospeso lo studio per un pagamento mancante. In quel caso il proprietario può accedere alla pagina dell'abbonamento e pagare, il che rimuove la sospensione. Con `NULL` la sospensione resta finché non la rimuovi tu.
 
 ### Abilitare un sottodominio personalizzato per un tenant
 

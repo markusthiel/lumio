@@ -1108,7 +1108,8 @@ def enforce_limits() -> dict:
 
       3. Tenants mit readOnlySince < NOW() - 30 days
          -> tenant.status='suspended', billingSuspendedAt
-         (Customer-Subdomain antwortet 404, no studio login.)
+         (Customer-Subdomain antwortet 404, no studio login
+         except for the owner, who only reaches the billing page.)
 
       4. Studios that pay but still carry restrictions from before
          -> _reactivate
