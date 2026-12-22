@@ -6,7 +6,7 @@ import { dictionaries, type Locale } from "./dict";
  * useWorkerErrorText() map "zip_outdated" to apiError.zipOutdated, so every
  * language needs each text.
  */
-const KEYS = ["zipOutdated"];
+const KEYS = ["tooManyZipRequests", "zipOutdated"];
 
 describe("apiError texts for ZIP downloads", () => {
   for (const locale of Object.keys(dictionaries) as Locale[]) {

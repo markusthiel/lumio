@@ -183,6 +183,8 @@ export const de: LocaleDict = {
       "Auf dem Server war kein Platz mehr, um das Archiv zu erstellen. Der Betreiber wird über das Log informiert.",
     zipBuildFailed:
       "Der Download konnte nicht vorbereitet werden. Bitte versuche es erneut; wenn es weiter fehlschlägt, wende dich an das Studio.",
+    tooManyZipRequests:
+      "Es werden gerade viele Downloads vorbereitet. Bitte versuche es in ein paar Minuten erneut.",
     zipOutdated:
       "Die Galerie wurde geändert, während dieser Download vorbereitet wurde. Bitte starte ihn erneut.",
     exportBuildFailed:

@@ -22,7 +22,7 @@ import { galleryFilesWhere, visitorFilesWhere } from "../lib/gallery-files.js";
 import { prisma } from "../db.js";
 import { contentDisposition } from "../lib/filename.js";
 import { presignGet } from "../services/storage.js";
-import { requestZipDownload } from "../services/zip.js";
+import { requestZipDownload, TooManyZipRequestsError } from "../services/zip.js";
 import { notifyZipReadyOnce } from "../services/notifier.js";
 import { loadVisitor } from "./galleries.js";
 import { galleryAccessWhere } from "../lib/gallery-access.js";
@@ -37,6 +37,17 @@ const ZIP_DOWNLOAD_TTL_SECONDS = (() => {
   const raw = Number(process.env.ZIP_DOWNLOAD_TTL_SECONDS);
   return Number.isFinite(raw) && raw > 0 ? raw : 24 * 60 * 60;
 })();
+
+/** Per client and route, for the routes on which a customer starts a ZIP of
+ *  selected files. Guests of one event may share an address, so it is not
+ *  strict; the number of builds is capped in services/zip.ts. Not for the
+ *  whole gallery: all visitors share that ZIP, so a limit would only turn
+ *  guests on the same Wi-Fi away. */
+export const CUSTOMER_ZIP_RATE_LIMIT = {
+  max: 30,
+  timeWindow: "1 minute",
+  errorResponseBuilder: () => new TooManyZipRequestsError(),
+};
 
 /** Dateiname für ein Teil-ZIP im Content-Disposition-Header. Nutzt den
  *  Sektions-Namen (label) wenn vorhanden, sonst "teil-N". Auf unkritische
@@ -113,6 +124,7 @@ export async function registerZipRoutes(app: FastifyInstance) {
         galleryId: gallery.id,
         accessId: null, // öffentlich/anonym → keine Auswahl-Zuordnung
         source: "customer",
+        clientIp: req.ip,
         fileIds: null, // alle
         label: variant === "web" ? "all_web" : "all",
         variant,
@@ -133,6 +145,7 @@ export async function registerZipRoutes(app: FastifyInstance) {
     Querystring: { variant?: string };
   }>(
     "/g/:slug/download/selection",
+    { config: { rateLimit: CUSTOMER_ZIP_RATE_LIMIT } },
     async (req, reply) => {
       const visitor = await loadVisitor(req);
       if (!visitor) {
@@ -194,6 +207,7 @@ export async function registerZipRoutes(app: FastifyInstance) {
         galleryId: gallery.id,
         accessId: visitor.accessId,
         source: "customer",
+        clientIp: req.ip,
         fileIds,
         label: `selection_${visitor.accessId.slice(0, 8)}${
           variant === "web" ? "_web" : ""
@@ -225,6 +239,7 @@ export async function registerZipRoutes(app: FastifyInstance) {
     Body: unknown;
   }>(
     "/g/:slug/download/picked",
+    { config: { rateLimit: CUSTOMER_ZIP_RATE_LIMIT } },
     async (req, reply) => {
       const visitor = await loadVisitor(req);
       if (!visitor) {
@@ -304,6 +319,7 @@ export async function registerZipRoutes(app: FastifyInstance) {
         galleryId: gallery.id,
         accessId: visitor.accessId ?? null,
         source: "customer",
+        clientIp: req.ip,
         fileIds: validIds,
         label: `picked${variant === "web" ? "_web" : ""}`,
         variant,
@@ -335,6 +351,7 @@ export async function registerZipRoutes(app: FastifyInstance) {
     Body: unknown;
   }>(
     "/g/:slug/download/by-tags",
+    { config: { rateLimit: CUSTOMER_ZIP_RATE_LIMIT } },
     async (req, reply) => {
       const visitor = await loadVisitor(req);
       if (!visitor) {
@@ -414,6 +431,7 @@ export async function registerZipRoutes(app: FastifyInstance) {
         galleryId: gallery.id,
         accessId: visitor.accessId ?? null,
         source: "customer",
+        clientIp: req.ip,
         fileIds: files.map((f) => f.id),
         // Label: 'tags_<sorted-ids>' damit der Cache pro Filter-Auswahl
         // dedupliziert (zweiter Klick auf gleichen Filter → kein

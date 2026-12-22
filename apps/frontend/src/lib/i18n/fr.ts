@@ -183,6 +183,8 @@ export const fr = {
       "Le serveur a manqué d'espace lors de la création de l'archive. L'opérateur a été averti via le journal.",
     zipBuildFailed:
       "Le téléchargement n'a pas pu être préparé. Veuillez réessayer ; s'il continue d'échouer, contactez le studio.",
+    tooManyZipRequests:
+      "De nombreux téléchargements sont en cours de préparation. Veuillez réessayer dans quelques minutes.",
     zipOutdated:
       "La galerie a été modifiée pendant la préparation de ce téléchargement. Veuillez le relancer.",
     exportBuildFailed:

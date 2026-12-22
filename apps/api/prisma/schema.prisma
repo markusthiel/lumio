@@ -807,6 +807,9 @@ model ZipDownload {
   // gepickten), hashen wir die fileId-Liste, um Cache-Hits zu erkennen.
   // NULL = "alle Files der Galerie".
   fileIdsHash String?
+  // Keyed hash of the share link or client address that asked for this ZIP,
+  // for the cap per requester (services/zip.ts). Null = not counted.
+  requesterHash String?
   fileCount   Int
 
   // "original" oder "web" — bestimmt, welche Bytes in die ZIP gepackt
