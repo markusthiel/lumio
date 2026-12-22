@@ -1256,8 +1256,12 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
       if (turningOnWatermark) {
         // Auch verknüpfte Dateien einer Sammelgalerie (#104). Die Rendition
         // gehört zur Datei, also zur Quellgalerie – deshalb deren ID.
+        // Hidden files too: they can be shown again at any time.
         const files = await prisma.file.findMany({
-          where: { ...galleryFilesWhere(gallery.id), status: "ready" },
+          where: {
+            ...galleryFilesWhere(gallery.id),
+            status: { in: ["ready", "hidden"] },
+          },
           select: { id: true, galleryId: true },
         });
         for (const f of files) {
