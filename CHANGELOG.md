@@ -34,13 +34,15 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 - **Locked galleries sent part of their content before unlocking.** Chapters with their covers, the welcome text and the slideshow music now come only after unlocking (password or share link). Title, description and header image are still part of the unlock screen and the link preview. Header image, logo and music of an expired gallery are no longer served.
 - **A studio in the billing archive was only partly offline (hosted plans).** File lists, downloads, videos, comments, gallery assets, upload links and the customer portal now go offline together with the gallery page. Read-only mode also applies to visitor actions on hosts that do not belong to the studio, and is decided by the studio the gallery, page or upload link belongs to.
 - **API responses and gallery videos could be stored by a shared cache.** Video segments and playlists were marked as public; they are now `private`. API responses that set no `Cache-Control` header are sent with `private, no-store`.
-- **Live updates in the studio continued after access had ended.** Open connections are checked again every 30 seconds and closed after a logout, when the account or studio is blocked, or when the gallery is no longer shared. Requests without access are refused before a connection is opened, messages from the client are limited to 1 KiB, and `ws` is updated to a version without two known memory problems (CVE-2026-48779, CVE-2026-140009).
+- **Live updates in the studio continued after access had ended.** Open connections are checked again every 30 seconds and closed after a logout, when the account or studio is blocked, or when the gallery is no longer shared. Requests without access are refused before a connection is opened and the studio then stops trying, messages from the client are limited to 1 KiB, and `ws` is updated to a version without two known memory problems (CVE-2026-48779, CVE-2026-140009).
 
 ### ⚠️ Upgrade notes
 - If you run a CDN or caching proxy in front of Lumio that caches gallery videos, it no longer does so: the response depends on the visitor's access. Browsers still cache them. Clear what such a cache has stored.
 
 ### Fixed
 - A studio that paid again could stay offline and keep losing its previews, because the old archive flag was still set. The flag no longer counts without a current lapse, and it is cleared and the previews are made again within six hours (hosted plans).
+- After an archived studio is active again, RAW files and PDFs are processed by the right job and hidden files are included. Before, they failed or lost pages (hosted plans).
+- A file that is hidden while it is still being processed stays hidden.
 - Hiding a file that is still uploading no longer breaks its upload, and showing a file whose processing failed while it was hidden no longer marks it as ready.
 
 ### Changed

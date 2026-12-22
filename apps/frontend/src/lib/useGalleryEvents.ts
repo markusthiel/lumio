@@ -22,6 +22,8 @@
  */
 import { useEffect, useRef } from "react";
 
+import { api } from "./api";
+
 export type GalleryEvent =
   | {
       type: "file.status";
@@ -82,6 +84,105 @@ function wsUrl(galleryId: string): string {
   return `${proto}://${window.location.host}/ws/galleries/${galleryId}`;
 }
 
+/** After this many refused handshakes in a row, ask the API for the reason. */
+const ASK_AFTER_REFUSED = 3;
+
+/** Whether the API itself says that this user cannot open the gallery. Any
+ *  other failure (restart, no network) may pass. */
+async function accessEnded(galleryId: string): Promise<boolean> {
+  try {
+    await api.getGallery(galleryId);
+    return false;
+  } catch (err) {
+    return [401, 403, 404].includes((err as { status?: number }).status ?? 0);
+  }
+}
+
+/** Opens the live channel of a gallery and keeps it open. Returns the function
+ *  that ends it. */
+export function connectGalleryEvents(galleryId: string, onEvent: Handler): () => void {
+  let cancelled = false;
+  let ws: WebSocket | null = null;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  let attempts = 0;
+  let refused = 0;
+
+  function clearTimers() {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+  }
+
+  function connect() {
+    if (cancelled) return;
+    ws = new WebSocket(wsUrl(galleryId));
+    let opened = false;
+
+    ws.onopen = () => {
+      opened = true;
+      attempts = 0;
+      refused = 0;
+      // Heartbeat alle 30s — manche Proxies werfen idle Verbindungen
+      // nach 60s raus. Server antwortet mit "pong".
+      heartbeatTimer = setInterval(() => {
+        if (ws?.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "ping" }));
+        }
+      }, 30_000);
+    };
+
+    ws.onmessage = (e) => {
+      try {
+        const event = JSON.parse(e.data) as GalleryEvent;
+        onEvent(event);
+      } catch {
+        // ignore garbage
+      }
+    };
+
+    ws.onclose = async (e) => {
+      clearTimers();
+      if (cancelled) return;
+      // Auth- und Not-Found-Closes nicht reconnecten — die werden
+      // sich von selbst nicht heilen.
+      if (e.code === 4401 || e.code === 4404) return;
+      // A refused handshake (signed out, no access) looks like an API that is
+      // restarting: both are 1006. So ask from time to time.
+      if (!opened) refused += 1;
+      if (!opened && refused % ASK_AFTER_REFUSED === 0) {
+        if (await accessEnded(galleryId)) return;
+        if (cancelled) return;
+      }
+      // Backoff mit jitter: 500ms · 2^attempts, max 30s
+      attempts += 1;
+      const delay = Math.min(30_000, 500 * 2 ** attempts);
+      const jitter = Math.random() * 200;
+      reconnectTimer = setTimeout(connect, delay + jitter);
+    };
+
+    ws.onerror = () => {
+      // onclose räumt auf; wir wollen den Fehler nicht aus dem
+      // Browser-Log pushen
+    };
+  }
+
+  connect();
+
+  return () => {
+    cancelled = true;
+    clearTimers();
+    if (ws && ws.readyState !== WebSocket.CLOSED) {
+      ws.close(1000, "unmount");
+    }
+  };
+}
+
 export function useGalleryEvents(
   galleryId: string | null | undefined,
   handler: Handler
@@ -97,74 +198,6 @@ export function useGalleryEvents(
   useEffect(() => {
     if (!galleryId) return;
 
-    let cancelled = false;
-    let ws: WebSocket | null = null;
-    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-    let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
-    let attempts = 0;
-
-    function clearTimers() {
-      if (reconnectTimer) {
-        clearTimeout(reconnectTimer);
-        reconnectTimer = null;
-      }
-      if (heartbeatTimer) {
-        clearInterval(heartbeatTimer);
-        heartbeatTimer = null;
-      }
-    }
-
-    function connect() {
-      if (cancelled) return;
-      ws = new WebSocket(wsUrl(galleryId!));
-
-      ws.onopen = () => {
-        attempts = 0;
-        // Heartbeat alle 30s — manche Proxies werfen idle Verbindungen
-        // nach 60s raus. Server antwortet mit "pong".
-        heartbeatTimer = setInterval(() => {
-          if (ws?.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: "ping" }));
-          }
-        }, 30_000);
-      };
-
-      ws.onmessage = (e) => {
-        try {
-          const event = JSON.parse(e.data) as GalleryEvent;
-          handlerRef.current(event);
-        } catch {
-          // ignore garbage
-        }
-      };
-
-      ws.onclose = (e) => {
-        clearTimers();
-        if (cancelled) return;
-        // Auth- und Not-Found-Closes nicht reconnecten — die werden
-        // sich von selbst nicht heilen.
-        if (e.code === 4401 || e.code === 4404) return;
-        // Backoff mit jitter: 500ms · 2^attempts, max 30s
-        attempts += 1;
-        const delay = Math.min(30_000, 500 * 2 ** attempts);
-        const jitter = Math.random() * 200;
-        reconnectTimer = setTimeout(connect, delay + jitter);
-      };
-
-      ws.onerror = () => {
-        // onclose räumt auf; wir wollen den Fehler nicht aus dem
-        // Browser-Log pushen
-      };
-    }
-
-    connect();
-
-    return () => {
-      cancelled = true;
-      clearTimers();
-      if (ws && ws.readyState !== WebSocket.CLOSED) {
-        ws.close(1000, "unmount");
-      }
-    };
+    return connectGalleryEvents(galleryId, (event) => handlerRef.current(event));
   }, [galleryId]);
 }

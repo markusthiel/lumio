@@ -6,9 +6,8 @@
  * Gallery-Events live ohne Polling-Last.
  *
  * Auth: gleich wie für REST — der Cookie wird vom @fastify/cookie-Plugin
- * gelesen, das auth-Plugin setzt req.session. Wir greifen einfach auf
- * req.requireAuth() zu wie sonst auch. This happens before the upgrade, so a
- * request without access gets 401 or 404 and never a socket.
+ * gelesen, das auth-Plugin setzt req.session. It is checked before the
+ * upgrade, so a request without access gets 401 or 404 and never a socket.
  *
  * A connection can outlive the access it was opened with, so all open ones
  * are checked again every CHECK_EVERY_MS and closed with 4401 (session or
@@ -21,6 +20,7 @@
  * Verbindung nicht offen.
  */
 import type { FastifyInstance } from "fastify";
+import { z } from "zod";
 import websocketPlugin, { type WebSocket } from "@fastify/websocket";
 
 import { prisma } from "../db.js";
@@ -138,8 +138,12 @@ export async function registerWsRoutes(
     {
       websocket: true,
       preHandler: async (req, reply) => {
-        const session = req.requireAuth();
-        if (!(await canOpen(session, req.params.id))) {
+        // Replies instead of requireAuth(): browsers retry, and the error
+        // handler would log every refused handshake as an error.
+        const { session } = req;
+        if (!session) return reply.status(401).send({ error: "unauthorized" });
+        const isUuid = z.string().uuid().safeParse(req.params.id).success;
+        if (!isUuid || !(await canOpen(session, req.params.id))) {
           return reply.status(404).send({ error: "not_found" });
         }
       },

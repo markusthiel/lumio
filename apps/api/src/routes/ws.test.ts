@@ -20,6 +20,8 @@ const db = vi.hoisted(() => ({
   sessionReads: 0,
 }));
 
+const G1 = "11111111-1111-4111-8111-111111111111";
+const G2 = "22222222-2222-4222-8222-222222222222";
 const sha256 = (v: string) => createHash("sha256").update(v).digest("hex");
 
 vi.mock("../db.js", () => ({
@@ -52,9 +54,11 @@ vi.mock("../db.js", () => ({
         where: { id: string; tenantId: string; OR?: Array<{ ownerId?: string }> };
       }) => {
         if (db.down) throw new Error("database is down");
-        if (where.id !== "g1" || where.tenantId !== "t1") return null;
+        // Like Postgres: the id column takes UUIDs only.
+        if (!/^[0-9a-f-]{36}$/.test(where.id)) throw new Error("invalid uuid");
+        if (where.id !== G1 || where.tenantId !== "t1") return null;
         const user = where.OR?.[0]?.ownerId;
-        return !where.OR || db.sharedWith.has(user!) ? { id: "g1" } : null;
+        return !where.OR || db.sharedWith.has(user!) ? { id: G1 } : null;
       },
     },
     tenant: { findUnique: async () => null, findFirst: async () => null },
@@ -78,9 +82,15 @@ import { registerWsRoutes } from "./ws.js";
 const CHECK_MS = 40;
 let app: FastifyInstance;
 const clients: WebSocket[] = [];
+const failures: unknown[] = [];
 
 async function start(graceMs = 60_000) {
   app = Fastify();
+  // The one in server.ts logs everything it gets as an error.
+  app.setErrorHandler((err, _req, reply) => {
+    failures.push(err);
+    return reply.status(err.statusCode ?? 500).send({ error: err.name });
+  });
   await app.register(sensible);
   await app.register(cookie);
   await app.register(authPlugin);
@@ -89,7 +99,7 @@ async function start(graceMs = 60_000) {
 }
 
 /** Connects; resolves with the socket or the HTTP status it was refused with. */
-function connect(token: string | null, gallery = "g1") {
+function connect(token: string | null, gallery = G1) {
   const { port } = app.server.address() as AddressInfo;
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/galleries/${gallery}`, {
     headers: token ? { cookie: `lumio_session=${token}` } : {},
@@ -120,6 +130,7 @@ const comment = {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 beforeEach(async () => {
+  failures.length = 0;
   db.down = false;
   db.sessionReads = 0;
   db.sharedWith = new Set(["u-editor"]);
@@ -140,7 +151,10 @@ describe("connecting", () => {
     expect((await connect(null)).refused).toBe(401);
     expect((await connect("unknown")).refused).toBe(401);
     expect((await connect("stranger")).refused).toBe(404);
-    expect((await connect("owner", "g2")).refused).toBe(404);
+    expect((await connect("owner", G2)).refused).toBe(404);
+    expect((await connect("owner", "not-a-uuid")).refused).toBe(404);
+    // Expected answers, not failures of the server.
+    expect(failures).toEqual([]);
   });
 
   it("delivers events and answers pings", async () => {
@@ -148,7 +162,7 @@ describe("connecting", () => {
     const c = await connect("editor");
     c.ws.send(JSON.stringify({ type: "ping" }));
     await vi.waitFor(() => expect(c.messages.map((m) => m.type)).toEqual(["hello", "pong"]));
-    publish("g1", comment);
+    publish(G1, comment);
     await vi.waitFor(() => expect(c.messages.at(-1)!.type).toBe("comment.posted"));
   });
 
@@ -174,7 +188,7 @@ describe("losing access while connected", () => {
     const other = _n === "studio suspended" ? null : await connect("other");
     lose();
     expect(await editor.closed).toBe(code);
-    publish("g1", comment);
+    publish(G1, comment);
     if (other) {
       await vi.waitFor(() => expect(other.messages.at(-1)!.type).toBe("comment.posted"));
     }
