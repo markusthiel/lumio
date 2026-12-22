@@ -67,13 +67,22 @@ vi.mock("../db.js", () => {
 vi.mock("./queue.js", () => ({ enqueue: m.enqueue, Queues: { BACKFILL: "backfill" } }));
 vi.mock("./storage.js", () => ({ deleteObject: m.deleteObject }));
 vi.mock("./audit.js", () => ({ logEvent: vi.fn() }));
-vi.mock("./mail.js", () => ({ sendMail: m.sendMail, tmplBillingArchived: () => ({}) }));
+vi.mock("./mail.js", () => ({
+  sendMail: m.sendMail,
+  tmplBillingArchived: (opts: { reactivateUrl: string }) => ({ text: opts.reactivateUrl }),
+}));
 vi.mock("./mail-i18n.js", () => ({ normalizeLocale: () => "en" }));
 vi.mock("../logger.js", () => ({
   logger: { info: () => {}, warn: () => {}, error: () => {} },
 }));
 vi.mock("../config.js", () => ({
-  config: { BILLING_ARCHIVE_AFTER_DAYS: 30, BILLING_PURGE_AFTER_MONTHS: 12 },
+  config: {
+    BILLING_ARCHIVE_AFTER_DAYS: 30,
+    BILLING_PURGE_AFTER_MONTHS: 12,
+    PUBLIC_URL: "https://studio.lumio.example",
+    DEPLOYMENT_MODE: "multi",
+    LUMIO_DOMAIN_BASE: "lumio.example",
+  },
 }));
 
 import {
@@ -207,7 +216,7 @@ describe("markDueArchives", () => {
   const readOnlySince = new Date(Date.now() - 31 * 86_400_000);
   beforeEach(() => {
     m.subFindMany.mockResolvedValue([
-      { tenantId: TENANT, readOnlySince, tenant: { name: "S", users: [{ email: "o@example.test" }] } },
+      { tenantId: TENANT, readOnlySince, tenant: { name: "S", slug: "studio-a", customDomain: null, users: [{ email: "o@example.test" }] } },
     ]);
   });
 
@@ -224,5 +233,10 @@ describe("markDueArchives", () => {
     m.counts.sub = 1;
     await markDueArchives();
     expect(m.sendMail).toHaveBeenCalledTimes(1);
+    // The studio's own host: the central one has no sign-in form, and a
+    // session there would not count on the studio's host.
+    expect(m.sendMail.mock.calls[0][0].text).toBe(
+      "https://studio-a.lumio.example/studio/billing"
+    );
   });
 });
