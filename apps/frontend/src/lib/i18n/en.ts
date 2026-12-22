@@ -118,6 +118,8 @@ export const en = {
     validationFailed: "Some details are missing or invalid. Please check the form and try again.",
     invalidToken:
       "The code is not correct or was already used. Please enter the current one.",
+    emailNotSent:
+      "The email could not be sent. Please check the mail settings and try again.",
     secondFactorThrottled:
       "Too many incorrect codes. Please wait before you try again; the wait grows with every further attempt, up to 15 minutes.",
     lastOwner:
@@ -3425,6 +3427,8 @@ export const en = {
     tdExportArchivedHint:
       "Because the tenant is archived, a token link is generated and emailed to all active owners. The tenant can access it without signing in (valid for 30 days).",
     tdExportStarted: "Export started",
+    tdExportMailFailed:
+      "The email with the download link could not be sent to any owner. Please check the mail server, then start the export again.",
     tdExportNoOwners:
       "The token was created, but there are no active owners to email. You can find the link in the audit logs.",
     tdPreArchiveOverdue:

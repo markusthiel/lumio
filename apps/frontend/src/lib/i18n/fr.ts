@@ -118,6 +118,8 @@ export const fr = {
     validationFailed: "Certains détails sont manquants ou invalides. Veuillez vérifier le formulaire et réessayer.",
     invalidToken:
       "Le code n'est pas correct ou a déjà été utilisé. Veuillez saisir le code actuel.",
+    emailNotSent:
+      "L'e-mail n'a pas pu être envoyé. Veuillez vérifier les paramètres de messagerie et réessayer.",
     secondFactorThrottled:
       "Trop de codes incorrects. Veuillez patienter avant de réessayer ; l'attente augmente à chaque nouvelle tentative, jusqu'à 15 minutes.",
     lastOwner:
@@ -3425,6 +3427,8 @@ export const fr = {
     tdExportArchivedHint:
       "Étant donné que le studio est archivé, un lien de jeton est généré et envoyé par courrier électronique à tous les propriétaires actifs. Le studio peut y accéder sans se connecter (valable 30 jours).",
     tdExportStarted: "L'exportation a commencé",
+    tdExportMailFailed:
+      "L'e-mail avec le lien de téléchargement n'a pu être envoyé à aucun propriétaire. Vérifiez le serveur de messagerie, puis relancez l'exportation.",
     tdExportNoOwners:
       "Le jeton a été créé, mais il n’y a aucun propriétaire actif à qui envoyer un e-mail. Vous pouvez trouver le lien dans les journaux d'audit.",
     tdPreArchiveOverdue:

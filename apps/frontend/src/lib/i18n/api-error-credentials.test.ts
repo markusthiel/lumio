@@ -7,6 +7,15 @@ import { dictionaries, type Locale } from "./dict";
  * would show in every language. A code also counts as incorrect when it was
  * used before, so that text has to say so.
  */
+describe("error text for a mail that was not sent", () => {
+  for (const locale of Object.keys(dictionaries) as Locale[]) {
+    it(`exists in ${locale}`, () => {
+      const apiError = dictionaries[locale].apiError as Record<string, string>;
+      expect(apiError.emailNotSent?.length).toBeGreaterThan(20);
+    });
+  }
+});
+
 describe("second-factor error texts", () => {
   for (const locale of Object.keys(dictionaries) as Locale[]) {
     it(`exist in ${locale}`, () => {

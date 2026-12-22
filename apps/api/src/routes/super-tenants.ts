@@ -377,8 +377,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         invitedBy: sa.admin.displayName,
         validHours: 72,
       });
-      await sendMail({ to: inviteToken.userEmail, ...tpl });
-      mailSent = true;
+      mailSent = await sendMail({ to: inviteToken.userEmail, ...tpl });
     } catch (err) {
       logger.warn(
         { err, userId: inviteToken.userId },
@@ -788,7 +787,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       let mailsSent = 0;
       for (const owner of t.users) {
         try {
-          await sendMail({
+          const sent = await sendMail({
             to: owner.email,
             ...tmplPreArchiveNotice({
               locale: normalizeLocale(owner.locale),
@@ -798,7 +797,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
               scheduledFor: scheduledAt,
             }),
           });
-          mailsSent++;
+          if (sent) mailsSent++;
         } catch (err) {
           app.log.warn(
             { err, ownerId: owner.id },
@@ -1304,8 +1303,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
           invitedBy: sa.admin.displayName,
           validHours: 72,
         });
-        await sendMail({ to: body.email, ...tpl });
-        mailSent = true;
+        mailSent = await sendMail({ to: body.email, ...tpl });
       } catch (err) {
         logger.warn({ err, userId: user.id }, "owner invite: mail send failed");
       }
@@ -1587,8 +1585,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
           invitedBy: sa.admin.displayName,
           validHours: 72,
         });
-        await sendMail({ to: body.email, ...tpl });
-        mailSent = true;
+        mailSent = await sendMail({ to: body.email, ...tpl });
       } catch (err) {
         logger.warn({ err, userId: user.id }, "super user create: mail failed");
       }
@@ -1661,7 +1658,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         resetUrl,
         validHours: 24,
       });
-      await sendMail({ to: user.email, ...tpl });
+      const mailSent = await sendMail({ to: user.email, ...tpl });
 
       await logEvent({
         tenantId: user.tenantId,
@@ -1670,11 +1667,11 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         action: "super.user.password_reset",
         targetType: "user",
         targetId: user.id,
-        payload: { email: user.email, tokenId: setupResult.tokenId },
+        payload: { email: user.email, tokenId: setupResult.tokenId, mailSent },
         ipAddress: req.ip,
       });
 
-      return { ok: true, resetUrl, expiresAt: setupResult.expiresAt };
+      return { ok: true, resetUrl, mailSent, expiresAt: setupResult.expiresAt };
     }
   );
 
@@ -1699,12 +1696,18 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       });
       if (!user) return reply.status(404).send({ error: "not_found" });
 
-      await sendMail({
+      const sent = await sendMail({
         to: user.email,
         subject: body.subject,
         text: body.body,
         html: renderAdminMessageHtml(body.body, await userMailLocale(user.id)),
       });
+      if (!sent) {
+        return reply.status(502).send({
+          error: "email_not_sent",
+          message: "The email could not be sent.",
+        });
+      }
 
       await logEvent({
         tenantId: user.tenantId,
@@ -2549,11 +2552,12 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         // Mail an Tenant-Owner mit dem Token-Link verschicken — nur
         // bei archived Tenants (sonst kann der Owner sich einloggen
         // und im Studio auf die Export-Seite gehen).
+        let mailsSent = 0;
         if (isArchived && result.token && t.users.length > 0) {
           const link = `${config.PUBLIC_URL}/e/${result.token}`;
           for (const owner of t.users) {
             try {
-              await sendMail({
+              const sent = await sendMail({
                 to: owner.email,
                 ...tmplExportReady({
                   locale: normalizeLocale(owner.locale),
@@ -2563,6 +2567,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
                   downloadUrl: link,
                 }),
               });
+              if (sent) mailsSent++;
             } catch (err) {
               app.log.warn(
                 { err, ownerId: owner.id },
@@ -2584,6 +2589,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
             tokenIssued: !!result.token,
             itemCount: result.itemCount,
             mailsTo: isArchived ? t.users.map((u) => u.email) : [],
+            mailsSent,
           },
           ipAddress: req.ip,
         });
@@ -2592,7 +2598,8 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
           exportId: result.exportId,
           itemCount: result.itemCount,
           tokenIssued: !!result.token,
-          mailsSent: isArchived ? t.users.length : 0,
+          mailsSent,
+          ownersTotal: t.users.length,
         });
       } catch (err) {
         if (err instanceof Error && err.message === "no_galleries_to_export") {
@@ -3625,7 +3632,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         // 'requesting' User. Der Hinweis im Mail-Template ('falls du
         // das nicht angefordert hast') ist trotzdem sinnvoll.
       });
-      await sendMail({ to: user.email, ...tpl });
+      const mailSent = await sendMail({ to: user.email, ...tpl });
 
       await logEvent({
         tenantId: req.params.id,
@@ -3637,6 +3644,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         payload: {
           email: user.email,
           tokenId: setupResult.tokenId,
+          mailSent,
         },
         ipAddress: req.ip,
       });
@@ -3648,6 +3656,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         // dauerhaft sichtbar gemacht — UI soll ihn nach 'Kopieren'
         // wieder verbergen.
         resetUrl,
+        mailSent,
         expiresAt: setupResult.expiresAt,
       };
     }

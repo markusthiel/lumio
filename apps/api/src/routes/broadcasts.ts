@@ -217,7 +217,7 @@ export async function registerBroadcastRoutes(app: FastifyInstance) {
     subject: z.string().min(1).max(200),
     bodyMarkdown: z.string().min(1).max(20000),
   });
-  app.post("/super/broadcasts/test-send", async (req) => {
+  app.post("/super/broadcasts/test-send", async (req, reply) => {
     const sa = req.requireSuperAdmin();
     const body = testSendSchema.parse(req.body);
 
@@ -228,12 +228,18 @@ export async function registerBroadcastRoutes(app: FastifyInstance) {
       instanceMailLocale()
     );
 
-    await sendMail({
+    const sent = await sendMail({
       to: sa.admin.email,
       subject: `[TEST] ${body.subject}`,
       text: body.bodyMarkdown + `\n\n(TEST — Unsubscribe-Link in der Test-Mail tut nichts.)`,
       html,
     });
+    if (!sent) {
+      return reply.status(502).send({
+        error: "email_not_sent",
+        message: "The email could not be sent.",
+      });
+    }
 
     await logEvent({
       tenantId: null,

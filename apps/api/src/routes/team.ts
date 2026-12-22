@@ -219,8 +219,7 @@ export async function registerTeamRoutes(app: FastifyInstance) {
         invitedBy: s.user.name ?? s.user.email,
         validHours: 72,
       });
-      await sendMail({ to: body.email, ...tpl });
-      mailSent = true;
+      mailSent = await sendMail({ to: body.email, ...tpl });
     } catch (err) {
       app.log.warn(
         { err, userId: user.id },
@@ -306,8 +305,7 @@ export async function registerTeamRoutes(app: FastifyInstance) {
           invitedBy: s.user.name ?? s.user.email,
           validHours: 72,
         });
-        await sendMail({ to: user.email, ...tpl });
-        mailSent = true;
+        mailSent = await sendMail({ to: user.email, ...tpl });
       } catch (err) {
         app.log.warn(
           { err, userId: user.id },

@@ -55,6 +55,7 @@ function TenantDetail() {
     exportId: string;
     itemCount: number;
     mailsSent: number;
+    ownersTotal: number;
     tokenIssued: boolean;
   } | null>(null);
   const [exportPending, setExportPending] = useState(false);
@@ -815,7 +816,9 @@ function TenantDetail() {
                   </>
                 ) : (
                   <>
-                    {t("super.tdExportNoOwners")}
+                    {exportResult.ownersTotal > 0
+                      ? t("super.tdExportMailFailed")
+                      : t("super.tdExportNoOwners")}
                   </>
                 )}
               </p>
@@ -2047,7 +2050,7 @@ function PasswordResetButton({
     | { kind: "idle" }
     | { kind: "confirming" }
     | { kind: "submitting" }
-    | { kind: "done"; resetUrl: string }
+    | { kind: "done"; resetUrl: string; mailSent: boolean }
     | { kind: "error"; message: string }
   >({ kind: "idle" });
   const [copied, setCopied] = useState(false);
@@ -2067,7 +2070,7 @@ function PasswordResetButton({
     setState({ kind: "submitting" });
     try {
       const res = await api.superTriggerPasswordReset(tenantId, userId);
-      setState({ kind: "done", resetUrl: res.resetUrl });
+      setState({ kind: "done", resetUrl: res.resetUrl, mailSent: res.mailSent });
     } catch (err) {
       setState({
         kind: "error",
@@ -2091,8 +2094,10 @@ function PasswordResetButton({
   if (state.kind === "done") {
     return (
       <div className="flex flex-col items-end gap-1 max-w-[260px]">
-        <div className="text-ui-xs text-semantic-success">
-          {t("super.tdResetMailSent")}
+        <div
+          className={`text-ui-xs ${state.mailSent ? "text-semantic-success" : "text-semantic-danger text-right"}`}
+        >
+          {state.mailSent ? t("super.tdResetMailSent") : t("super.invMailFailed")}
         </div>
         <div className="text-ui-xs text-ink-tertiary truncate w-full text-right font-mono">
           {state.resetUrl}

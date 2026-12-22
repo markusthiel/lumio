@@ -1188,14 +1188,14 @@ export async function registerAuthRoutes(app: FastifyInstance) {
             validHours: 24,
             ipAddress: ip,
           });
-          await sendMail({ to: u.email, ...tpl });
+          const mailSent = await sendMail({ to: u.email, ...tpl });
           await logEvent({
             tenantId: u.tenantId,
             actorType: "user",
             actorId: u.id,
             action: "auth.password_reset_requested",
             ipAddress: ip,
-            payload: { email, via: "apex_fanout" },
+            payload: { email, via: "apex_fanout", mailSent },
           });
         } catch (err) {
           app.log.warn(
@@ -1231,6 +1231,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       );
       if (!link) return;
       const resetUrl = buildResetUrl(link.token);
+      let mailSent = false;
       try {
         const tpl = tmplPasswordReset({
           locale: await userMailLocale(user.id),
@@ -1240,7 +1241,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           validHours: 24,
           ipAddress: ip,
         });
-        await sendMail({ to: user.email, ...tpl });
+        mailSent = await sendMail({ to: user.email, ...tpl });
       } catch (err) {
         app.log.warn(
           { err, userId: user.id },
@@ -1253,7 +1254,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         actorId: user.id,
         action: "auth.password_reset_requested",
         ipAddress: ip,
-        payload: { email },
+        payload: { email, mailSent },
       });
     } else {
       // Audit auch fuer fehlgeschlagene Versuche (kein User, disabled,

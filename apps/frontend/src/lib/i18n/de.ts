@@ -118,6 +118,8 @@ export const de: LocaleDict = {
     validationFailed: "Einige Angaben fehlen oder sind ungültig. Bitte Formular prüfen und erneut versuchen.",
     invalidToken:
       "Der Code ist nicht korrekt oder wurde schon benutzt. Bitte gib den aktuellen ein.",
+    emailNotSent:
+      "Die E-Mail konnte nicht gesendet werden. Bitte prüfe die Mail-Einstellungen und versuche es erneut.",
     secondFactorThrottled:
       "Zu viele falsche Codes. Bitte warte, bevor du es erneut versuchst; die Wartezeit wächst mit jedem weiteren Versuch auf bis zu 15 Minuten.",
     lastOwner:
@@ -3439,6 +3441,8 @@ export const de: LocaleDict = {
     tdExportArchivedHint:
       "Da der Tenant archiviert ist, wird ein Token-Link generiert und per Mail an alle aktiven Owner geschickt. Der Tenant kann ohne Login darauf zugreifen (30 Tage gültig).",
     tdExportStarted: "Export wurde gestartet",
+    tdExportMailFailed:
+      "Die Mail mit dem Download-Link konnte an keinen Owner verschickt werden. Bitte den Mailserver prüfen und den Export danach neu starten.",
     tdExportNoOwners:
       "Token wurde erzeugt, aber keine aktiven Owner zum Mailen vorhanden. Du findest den Link in den Audit-Logs.",
     tdPreArchiveOverdue:

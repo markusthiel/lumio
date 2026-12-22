@@ -116,6 +116,8 @@ export const it: LocaleDict = {
     validationFailed: "Alcuni dati mancano o non sono validi. Controlla il modulo e riprova.",
     invalidToken:
       "Il codice non è corretto o è già stato usato. Inserisci quello attuale.",
+    emailNotSent:
+      "Non è stato possibile inviare l'email. Controlla le impostazioni di posta e riprova.",
     secondFactorThrottled:
       "Troppi codici errati. Attendi prima di riprovare; l'attesa aumenta a ogni ulteriore tentativo, fino a 15 minuti.",
     lastOwner:
@@ -3435,6 +3437,8 @@ export const it: LocaleDict = {
     tdExportArchivedHint:
       "Poiché il tenant è archiviato, viene generato un link con token e inviato via email a tutti i proprietari attivi. Il tenant può accedervi senza effettuare il login (valido per 30 giorni).",
     tdExportStarted: "Esportazione avviata",
+    tdExportMailFailed:
+      "L'email con il link di download non è stata inviata a nessun proprietario. Controlla il server di posta, poi avvia di nuovo l'esportazione.",
     tdExportNoOwners:
       "Il token è stato creato, ma non ci sono proprietari attivi a cui inviare l'email. Puoi trovare il link nei registri di audit.",
     tdPreArchiveOverdue:

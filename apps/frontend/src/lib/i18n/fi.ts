@@ -118,6 +118,8 @@ export const fi = {
     validationFailed: "Joitakin tietoja puuttuu tai ne ovat virheellisiä. Tarkista lomake ja yritä uudelleen.",
     invalidToken:
       "Koodi ei ole oikein tai se on jo käytetty. Anna nykyinen koodi.",
+    emailNotSent:
+      "Sähköpostia ei voitu lähettää. Tarkista sähköpostiasetukset ja yritä uudelleen.",
     secondFactorThrottled:
       "Liian monta väärää koodia. Odota ennen kuin yrität uudelleen; odotusaika kasvaa jokaisella uudella yrityksellä, enintään 15 minuuttiin.",
     lastOwner:
@@ -3427,6 +3429,8 @@ export const fi = {
     tdExportArchivedHint:
       "Koska studio on arkistoitu, luodaan token-linkki, joka lähetetään sähköpostitse kaikille aktiivisille omistajille. Studio pääsee tietoihin ilman kirjautumista (voimassa 30 päivää).",
     tdExportStarted: "Vienti käynnistetty",
+    tdExportMailFailed:
+      "Latauslinkin sisältävää sähköpostia ei voitu lähettää yhdellekään omistajalle. Tarkista sähköpostipalvelin ja käynnistä vienti sitten uudelleen.",
     tdExportNoOwners:
       "Tunnus luotiin, mutta aktiivisia omistajia ei ole, joille lähettää sähköpostia. Löydät linkin tapahtumalokista.",
     tdPreArchiveOverdue:

@@ -360,7 +360,10 @@ export async function registerAccountRoutes(app: FastifyInstance) {
           confirmUrl,
           validHours: 24,
         });
-        await sendMail({ to: body.newEmail, ...tplConfirm });
+        // sendMail() does not throw, it returns false (and logs the error).
+        if (!(await sendMail({ to: body.newEmail, ...tplConfirm }))) {
+          throw new Error("confirm mail was not sent");
+        }
       } catch (err) {
         // Token loeschen damit kein Geister-Wechsel haengenbleibt
         await prisma.passwordResetToken.deleteMany({
