@@ -54,6 +54,8 @@ Only for installations with Stripe; everyone else has nothing to do. The databas
 - Billing: late, repeated or out-of-order Stripe events, and events of other subscriptions of the same customer, no longer change the current subscription. Before, the end of an old subscription could cancel a new one, and a failed payment reported late could keep an ended studio open for good. (#199)
 - Billing: a yearly renewal that was never paid no longer gives access for the whole year, but for at most 30 days after Stripe gave up. A free plan ends when the studio buys one, so cancelling that later takes effect. (#199)
 
+Thanks to NilsR0711 for all of these.
+
 ## [1.0.0] - 2026-12-22
 
 First major release. **Not a plain pull for every installation:** please read the upgrade notes below before updating, especially if you run Lumio behind your own proxy, with external S3 or with the S3 keys from `.env.example`. Update the main server and all worker nodes; two database migrations run automatically.
