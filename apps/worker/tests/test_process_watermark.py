@@ -123,6 +123,12 @@ def test_sweep_asks_the_database_once_for_a_small_backlog(sweep):
     assert sweep.queries == 1
 
 
+def test_sweep_marks_a_file_once_even_if_it_is_listed_twice(sweep):
+    # A PDF with a missing page and an outdated one.
+    sweep.backlog = [("pdf", "t1"), ("pdf", "t1")]
+    assert pw.sweep_watermarks.apply().get()["marked"] == 1
+
+
 def test_sweep_continues_in_a_new_task_when_time_is_up(sweep):
     sweep.cost = pw.SWEEP_BUDGET_S / 2
     sweep.backlog = _files("f", 3)

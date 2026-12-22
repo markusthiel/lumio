@@ -161,7 +161,8 @@ def _sweep() -> dict:
     while True:
         rows = watermark_pending(limit=SWEEP_BATCH, max_attempts=MAX_ATTEMPTS,
                                  skip_tenants=sorted(skip_tenants))
-        for file_id, tenant_id in rows:
+        # A PDF is listed twice if one page is missing and another outdated.
+        for file_id, tenant_id in dict.fromkeys(rows):
             if tenant_id in skip_tenants:
                 continue
             if time.monotonic() >= end:
