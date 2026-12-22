@@ -38,6 +38,7 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ### ⚠️ Upgrade notes
 - If you run a CDN or caching proxy in front of Lumio that caches gallery videos, it no longer does so: the response depends on the visitor's access. Browsers still cache them. Clear what such a cache has stored.
+- With separate worker nodes, update them together with the API: older workers make a file visible again if it was hidden while being processed.
 
 ### Fixed
 - A studio that paid again could stay offline and keep losing its previews, because the old archive flag was still set. The flag no longer counts without a current lapse, and it is cleared and the previews are made again within six hours (hosted plans).
