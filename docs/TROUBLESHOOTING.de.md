@@ -259,7 +259,7 @@ Wenn das langsam ist:
 
 ### Galerie meldet „Das Bild wird gerade vorbereitet"
 
-Die Galerie hat das Wasserzeichen an, und die markierte Version dieses Bildes gibt es noch nicht. Bis dahin bekommen Besucher ohne Download-Recht kein großes Bild. Neue Uploads werden direkt nach der Verarbeitung markiert; fehlende Versionen werden alle 10 Minuten gesucht und nacheinander erzeugt.
+Die Galerie hat das Wasserzeichen an, und die markierte Version dieses Bildes gibt es noch nicht. Bis dahin bekommen Besucher ohne Download-Recht kein großes Bild. Neue Uploads werden direkt nach der Verarbeitung markiert; fehlende Versionen werden stündlich gesucht und nacheinander erzeugt.
 
 Verschwindet die Meldung nicht, in den Worker-Logs nach `watermark.` suchen (`docker compose logs worker`). Eine Datei, die sich nicht markieren lässt, wird über rund 4 Tage 5-mal versucht und danach in Ruhe gelassen. Das Wasserzeichen der Galerie aus- und wieder einschalten markiert alle ihre Dateien neu und nutzt dafür alle Worker-Slots.
 
