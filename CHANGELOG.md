@@ -30,17 +30,17 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 ## [Unreleased]
 
 ### Security
-- **Open links from e-mails survived a password change.** Changing or resetting the password, confirming a new e-mail address and disabling a user now close all open reset, setup and e-mail-change links of that user. An e-mail change also needs the account to still have the address it had at request time, and the notice to the old address says how to cancel. This also holds when a link is requested at the same moment as the change.
-- **A login at the same moment as a password change or a disable could leave a session that stayed valid.** Such a login, or an API token created that way, is now refused. The second login step also needs the password to be unchanged since the first.
-- **Changing a super-admin password on the command line left existing sessions signed in.** The script now ends all sessions of that super admin, also with `--disable-2fa`, and says how many. Super-admin logins running at the same moment are refused.
-- **A disabled invitee could still activate the account with the setup link.** Setup links now work only for invited users.
-- **One-time links and backup codes could be used twice by simultaneous requests.** They are now claimed in a single step.
-- **Two-factor codes were limited per IP address only.** Wrong codes are now also counted per account, for studio users and super admins: five attempts are free, then each one has to wait longer, up to 15 minutes. There is no permanent lock. An accepted authenticator code no longer works a second time.
-- **The response time of "forgot password" showed whether an address has an account.** The answer now comes before any work.
-- **A passkey could be removed without confirmation.** Removing one now asks for the current password.
+- **Open links from e-mails survived a password change.** Changing or resetting the password, confirming a new e-mail address and disabling a user now close all open reset, setup and e-mail-change links of that user. An e-mail change also needs the account to still have the address it had at request time, and the notice to the old address says how to cancel. This also holds when a link is requested at the same moment as the change. (#187)
+- **A login at the same moment as a password change or a disable could leave a session that stayed valid.** Such a login, or an API token created that way, is now refused. The second login step also needs the password to be unchanged since the first. (#187)
+- **Changing a super-admin password on the command line left existing sessions signed in.** The script now ends all sessions of that super admin, also with `--disable-2fa`, and says how many. Super-admin logins running at the same moment are refused. (#187)
+- **A disabled invitee could still activate the account with the setup link.** Setup links now work only for invited users. (#187)
+- **One-time links and backup codes could be used twice by simultaneous requests.** They are now claimed in a single step. (#187)
+- **Two-factor codes were limited per IP address only.** Wrong codes are now also counted per account, for studio users and super admins: five attempts are free, then each one has to wait longer, up to 15 minutes. There is no permanent lock. An accepted authenticator code no longer works a second time. (#187)
+- **The response time of "forgot password" showed whether an address has an account.** The answer now comes before any work. (#187)
+- **A passkey could be removed without confirmation.** Removing one now asks for the current password. (#187)
 
 ### Fixed
-- **E-mails that could not be sent were reported as sent.** Invitations and password resets now show the link to pass on by hand; an e-mail change, a direct mail and a broadcast test report the error, broadcasts count failed mails, and the export of an archived studio counts only owners who were mailed. This also applies when no SMTP server is set up.
+- **E-mails that could not be sent were reported as sent.** Invitations and password resets now show the link to pass on by hand; an e-mail change, a direct mail and a broadcast test report the error, broadcasts count failed mails, and the export of an archived studio counts only owners who were mailed. This also applies when no SMTP server is set up. (#187)
 
 ### ⚠️ Upgrade notes
 - No manual step: one small database migration runs automatically at start.
