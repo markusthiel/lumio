@@ -61,6 +61,11 @@ function addMonths(d: Date, months: number): Date {
   return r;
 }
 
+/** Studios read-only since before this moment are due for the archive. */
+function archiveThreshold(): Date {
+  return new Date(Date.now() - config.BILLING_ARCHIVE_AFTER_DAYS * DAY_MS);
+}
+
 /** Studio-Reaktivierungs-Link für die Mails. */
 function reactivateUrl(): string {
   return `${config.PUBLIC_URL}/studio/settings/account`;
@@ -72,13 +77,10 @@ function reactivateUrl(): string {
  * Customer-Galerie-Route prüft archivedSince).
  */
 export async function markDueArchives(): Promise<void> {
-  const threshold = new Date(
-    Date.now() - config.BILLING_ARCHIVE_AFTER_DAYS * DAY_MS
-  );
   const subs = await prisma.billingSubscription.findMany({
     where: {
       archivedSince: null,
-      readOnlySince: { not: null, lte: threshold },
+      readOnlySince: { not: null, lte: archiveThreshold() },
       tenant: { status: "active" },
     },
     select: {
@@ -278,22 +280,37 @@ export async function purgeDueArchives(): Promise<void> {
  * have the renditions made again. Otherwise the studio would keep missing its
  * previews, and could not be archived again after a new lapse. Runs before
  * the other steps.
+ *
+ * Every API process runs this. The conditional update lets one of them win
+ * per studio, so the files are queued once. A studio that lapsed again and is
+ * due for the archive gets no renditions, they would be deleted right away.
  */
 export async function clearStaleArchives(): Promise<void> {
+  const stale = {
+    archivedSince: { not: null },
+    OR: [
+      { readOnlySince: null },
+      { archivedSince: { lt: prisma.billingSubscription.fields.readOnlySince } },
+    ],
+  } satisfies Prisma.BillingSubscriptionWhereInput;
   const subs = await prisma.billingSubscription.findMany({
-    where: {
-      archivedSince: { not: null },
-      OR: [
-        { readOnlySince: null },
-        { archivedSince: { lt: prisma.billingSubscription.fields.readOnlySince } },
-      ],
-    },
-    select: { tenantId: true },
+    where: stale,
+    select: { tenantId: true, readOnlySince: true },
     take: MAX_SUBS_PER_TICK,
   });
   for (const s of subs) {
     try {
-      await clearArchiveOnReactivation(s.tenantId);
+      const { count } = await prisma.billingSubscription.updateMany({
+        where: { tenantId: s.tenantId, ...stale },
+        data: {
+          archivedSince: null,
+          purgeScheduledFor: null,
+          archiveNoticeMailedAt: null,
+          purgeReminderMailedAt: null,
+        },
+      });
+      const dueAgain = s.readOnlySince !== null && s.readOnlySince <= archiveThreshold();
+      if (count === 1 && !dueAgain) await restoreAfterArchive(s.tenantId);
     } catch (err) {
       logger.warn(
         { err, tenantId: s.tenantId },
@@ -327,6 +344,11 @@ export async function clearArchiveOnReactivation(
     },
   });
 
+  await restoreAfterArchive(tenantId);
+}
+
+/** After the archive flags are cleared: renditions again, and a log entry. */
+async function restoreAfterArchive(tenantId: string): Promise<void> {
   const queued = await enqueueRegeneration(tenantId);
   await logEvent({
     tenantId,
