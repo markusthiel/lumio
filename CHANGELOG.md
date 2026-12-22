@@ -36,15 +36,15 @@ The points about Stripe are only for installations with Stripe. Two database mig
 - SaaS mode: the limits for active galleries, team members and watermarks now apply on every path. Whatever a studio already has above its limit stays, but it cannot add more. A gallery template with a watermark needs a plan that includes watermarks.
 
 ### Security
-- Print shop: the checkout is limited per IP address, and the mails to buyers per gallery and e-mail address, so that it cannot be used to send mails to other people in bulk. Above the mail limits orders are still accepted; the buyer gets the mail later and the studio gets its mails bundled. The buyer of an online order gets a mail only after the payment, then with the whole order.
-- Print shop: order numbers have a longer random part and are drawn again if one is taken. Existing numbers stay valid. Unexpected errors in the checkout, and errors of Stripe anywhere in the API, no longer show internal texts.
-- Comments: drawings are checked against what the editor produces and limited in size, and commenting, submitting and reopening a selection are rate limited. A visitor's comment always carries the name of their link. Existing comments are not changed.
-- Comments: when one visitor comments several times in a row, the studio gets the first mail at once and the rest bundled after ten minutes. The same goes for selections submitted repeatedly.
+- Print shop: the checkout is limited per IP address, and the mails to buyers per gallery and e-mail address, so that it cannot be used to send mails to other people in bulk. Above the mail limits orders are still accepted; the buyer gets the mail later and the studio gets its mails bundled. The buyer of an online order gets a mail only after the payment, then with the whole order. (#197)
+- Print shop: order numbers have a longer random part and are drawn again if one is taken. Existing numbers stay valid. Unexpected errors in the checkout, and errors of Stripe anywhere in the API, no longer show internal texts. (#197)
+- Comments: drawings are checked against what the editor produces and limited in size, and commenting, submitting and reopening a selection are rate limited. A visitor's comment always carries the name of their link. Existing comments are not changed. (#197)
+- Comments: when one visitor comments several times in a row, the studio gets the first mail at once and the rest bundled after ten minutes. The same goes for selections submitted repeatedly. (#197)
 
 ### Fixed
-- Print shop: shipping methods only deliver to the countries entered in them. The checkout, the price preview and the order check it, and the form reports unknown country codes instead of dropping them.
-- Print shop: the confirmation page no longer calls an online order paid before the payment has arrived, and says when it failed. The buyer also gets the mail about the payment when the studio has already moved the order on.
-- SaaS mode: plan limits also apply to galleries created or reactivated with the Lightroom plug-in, galleries brought back from the archive, team members and watermarks, and requests at the same time can no longer exceed them.
+- Print shop: shipping methods only deliver to the countries entered in them. The checkout, the price preview and the order check it, and the form reports unknown country codes instead of dropping them. (#197)
+- Print shop: the confirmation page no longer calls an online order paid before the payment has arrived, and says when it failed. The buyer also gets the mail about the payment when the studio has already moved the order on. (#197)
+- SaaS mode: plan limits also apply to galleries created or reactivated with the Lightroom plug-in, galleries brought back from the archive, team members and watermarks, and requests at the same time can no longer exceed them. (#197)
 
 ## [1.1.0] - 2026-12-22
 
