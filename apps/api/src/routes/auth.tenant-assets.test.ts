@@ -43,6 +43,7 @@ vi.mock("../services/loginChallenge.js", () => ({
   createLoginChallenge: vi.fn(),
   verifyLoginChallenge: vi.fn(),
 }));
+vi.mock("../services/second-factor-limit.js", () => ({}));
 vi.mock("../services/totp.js", () => ({
   setupTotp: vi.fn(),
   activateTotp: vi.fn(),

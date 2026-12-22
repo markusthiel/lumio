@@ -116,7 +116,10 @@ export const de: LocaleDict = {
     phoneRequired: "Für die Lieferung wird eine Telefonnummer benötigt.",
     taxCodeRequired: "Eine Steuernummer ist erforderlich.",
     validationFailed: "Einige Angaben fehlen oder sind ungültig. Bitte Formular prüfen und erneut versuchen.",
-    invalidToken: "Code nicht korrekt.",
+    invalidToken:
+      "Der Code ist nicht korrekt oder wurde schon benutzt. Bitte gib den aktuellen ein.",
+    secondFactorThrottled:
+      "Zu viele falsche Codes. Bitte warte, bevor du es erneut versuchst; die Wartezeit wächst mit jedem weiteren Versuch auf bis zu 15 Minuten.",
     lastOwner:
       "Letzter aktiver Owner des Tenants — kann nicht degradiert/deaktiviert werden.",
     mailSendFailed:
@@ -227,7 +230,7 @@ export const de: LocaleDict = {
     error: {
       generic: "Anmeldung fehlgeschlagen. Bitte erneut versuchen.",
       invalidCredentials: "E-Mail oder Passwort sind nicht korrekt.",
-      invalidTotp: "Der Code ist nicht korrekt.",
+      invalidTotp: "Der Code ist nicht korrekt oder wurde schon benutzt. Bitte gib den aktuellen ein.",
       challengeExpired: "Bitte erneut anmelden.",
     },
     totp: {

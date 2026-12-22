@@ -114,7 +114,10 @@ export const it: LocaleDict = {
     phoneRequired: "Per la consegna serve un numero di telefono.",
     taxCodeRequired: "Il codice fiscale è obbligatorio.",
     validationFailed: "Alcuni dati mancano o non sono validi. Controlla il modulo e riprova.",
-    invalidToken: "Il codice non è corretto.",
+    invalidToken:
+      "Il codice non è corretto o è già stato usato. Inserisci quello attuale.",
+    secondFactorThrottled:
+      "Troppi codici errati. Attendi prima di riprovare; l'attesa aumenta a ogni ulteriore tentativo, fino a 15 minuti.",
     lastOwner:
       "È l'ultimo proprietario attivo del tenant: non può essere retrocesso o disattivato.",
     mailSendFailed:
@@ -227,7 +230,7 @@ export const it: LocaleDict = {
     error: {
       generic: "Accesso non riuscito. Riprova.",
       invalidCredentials: "Email o password non corretta.",
-      invalidTotp: "Il codice non è corretto.",
+      invalidTotp: "Il codice non è corretto o è già stato usato. Inserisci quello attuale.",
       challengeExpired: "Accedi di nuovo.",
     },
     totp: {

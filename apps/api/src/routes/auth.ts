@@ -59,6 +59,11 @@ import {
   listCredentials as webauthnListCredentials,
   deleteCredential as webauthnDeleteCredential,
 } from "../services/webauthn.js";
+import {
+  clearSecondFactorAttempts,
+  reserveSecondFactorAttempt,
+} from "../services/second-factor-limit.js";
+import { replySecondFactorThrottled } from "../lib/second-factor-throttled.js";
 import { logEvent } from "../services/audit.js";
 import { notifyTeamMemberJoined } from "../services/notifier.js";
 import { getEffectiveFlags } from "../services/feature-flags.js";
@@ -329,6 +334,10 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           .send({ error: "invalid_challenge", message: "Bitte erneut anmelden." });
       }
 
+      // Per account, on top of the per-address route limit above.
+      const wait = await reserveSecondFactorAttempt("user-login", claims.uid);
+      if (wait > 0) return replySecondFactorThrottled(reply, wait);
+
       const ok = await verifyTotpForUser(claims.uid, body.token);
       if (!ok) {
         await logEvent({
@@ -342,6 +351,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           .status(401)
           .send({ error: "invalid_token", message: "Code nicht korrekt." });
       }
+      await clearSecondFactorAttempts("user-login", claims.uid);
 
       const user = await prisma.user.findUnique({
         where: { id: claims.uid },
@@ -425,10 +435,13 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   app.post("/auth/totp/disable", async (req, reply) => {
     const s = req.requireNotImpersonated();
     const body = disableTotpSchema.parse(req.body);
+    const wait = await reserveSecondFactorAttempt("user-disable", s.user.id);
+    if (wait > 0) return replySecondFactorThrottled(reply, wait);
     const ok = await disableTotp(s.user.id, body.token);
     if (!ok) {
       return reply.status(401).send({ error: "invalid_token" });
     }
+    await clearSecondFactorAttempts("user-disable", s.user.id);
     return { ok: true };
   });
 

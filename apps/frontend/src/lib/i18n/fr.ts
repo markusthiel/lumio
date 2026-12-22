@@ -116,7 +116,10 @@ export const fr = {
     phoneRequired: "Un numéro de téléphone est requis pour la livraison.",
     taxCodeRequired: "Un code fiscal est requis.",
     validationFailed: "Certains détails sont manquants ou invalides. Veuillez vérifier le formulaire et réessayer.",
-    invalidToken: "Ce code n'est pas correct.",
+    invalidToken:
+      "Le code n'est pas correct ou a déjà été utilisé. Veuillez saisir le code actuel.",
+    secondFactorThrottled:
+      "Trop de codes incorrects. Veuillez patienter avant de réessayer ; l'attente augmente à chaque nouvelle tentative, jusqu'à 15 minutes.",
     lastOwner:
       "Il s'agit du dernier propriétaire actif du studio et ne peut pas être rétrogradé ou désactivé.",
     mailSendFailed:
@@ -227,7 +230,7 @@ export const fr = {
     error: {
       generic: "La connexion a échoué. Veuillez réessayer.",
       invalidCredentials: "L'e-mail ou le mot de passe est incorrect.",
-      invalidTotp: "Le code n'est pas correct.",
+      invalidTotp: "Le code n'est pas correct ou a déjà été utilisé. Veuillez saisir le code actuel.",
       challengeExpired: "Veuillez vous reconnecter.",
     },
     totp: {

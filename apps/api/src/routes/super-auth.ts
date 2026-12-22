@@ -38,6 +38,11 @@ import {
   revokeSuperAdminSession,
   verifySuperAdminPassword,
 } from "../services/super-auth.js";
+import {
+  clearSecondFactorAttempts,
+  reserveSecondFactorAttempt,
+} from "../services/second-factor-limit.js";
+import { replySecondFactorThrottled } from "../lib/second-factor-throttled.js";
 import { logEvent } from "../services/audit.js";
 
 const loginSchema = z.object({
@@ -181,6 +186,10 @@ export async function registerSuperAuthRoutes(app: FastifyInstance) {
         return reply.status(401).send({ error: "invalid_challenge" });
       }
 
+      // Per account, on top of the per-address route limit above.
+      const wait = await reserveSecondFactorAttempt("super-login", claims.uid);
+      if (wait > 0) return replySecondFactorThrottled(reply, wait);
+
       const method = await verifySuperTotp(claims.uid, body.token);
       if (!method) {
         await logEvent({
@@ -192,6 +201,7 @@ export async function registerSuperAuthRoutes(app: FastifyInstance) {
         });
         return reply.status(401).send({ error: "invalid_token" });
       }
+      await clearSecondFactorAttempts("super-login", claims.uid);
 
       const admin = await prisma.superAdmin.findUnique({
         where: { id: claims.uid },
@@ -286,10 +296,13 @@ export async function registerSuperAuthRoutes(app: FastifyInstance) {
         return reply.status(403).send({ error: "totp_required" });
       }
       const body = totpTokenSchema.parse(req.body);
+      const wait = await reserveSecondFactorAttempt("super-disable", s.admin.id);
+      if (wait > 0) return replySecondFactorThrottled(reply, wait);
       const ok = await disableSuperTotp(s.admin.id, body.token);
       if (!ok) {
         return reply.status(401).send({ error: "invalid_token" });
       }
+      await clearSecondFactorAttempts("super-disable", s.admin.id);
       await logEvent({
         tenantId: null,
         actorType: "super_admin",

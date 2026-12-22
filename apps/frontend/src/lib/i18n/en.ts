@@ -116,7 +116,10 @@ export const en = {
     phoneRequired: "A phone number is required for delivery.",
     taxCodeRequired: "A tax code is required.",
     validationFailed: "Some details are missing or invalid. Please check the form and try again.",
-    invalidToken: "That code is not correct.",
+    invalidToken:
+      "The code is not correct or was already used. Please enter the current one.",
+    secondFactorThrottled:
+      "Too many incorrect codes. Please wait before you try again; the wait grows with every further attempt, up to 15 minutes.",
     lastOwner:
       "This is the tenant's last active owner and cannot be demoted or deactivated.",
     mailSendFailed:
@@ -227,7 +230,7 @@ export const en = {
     error: {
       generic: "Sign-in failed. Please try again.",
       invalidCredentials: "Email or password is incorrect.",
-      invalidTotp: "The code is not correct.",
+      invalidTotp: "The code is not correct or was already used. Please enter the current one.",
       challengeExpired: "Please sign in again.",
     },
     totp: {

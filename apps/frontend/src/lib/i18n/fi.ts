@@ -116,7 +116,10 @@ export const fi = {
     phoneRequired: "Toimitusta varten tarvitaan puhelinnumero.",
     taxCodeRequired: "Verotunniste vaaditaan.",
     validationFailed: "Joitakin tietoja puuttuu tai ne ovat virheellisiä. Tarkista lomake ja yritä uudelleen.",
-    invalidToken: "Koodi ei ole oikein.",
+    invalidToken:
+      "Koodi ei ole oikein tai se on jo käytetty. Anna nykyinen koodi.",
+    secondFactorThrottled:
+      "Liian monta väärää koodia. Odota ennen kuin yrität uudelleen; odotusaika kasvaa jokaisella uudella yrityksellä, enintään 15 minuuttiin.",
     lastOwner:
       "Tämä on studion viimeinen aktiivinen omistaja, eikä hänen oikeuksiaan voi laskea eikä häntä voi poistaa käytöstä.",
     mailSendFailed:
@@ -227,7 +230,7 @@ export const fi = {
     error: {
       generic: "Kirjautuminen epäonnistui. Yritä uudelleen.",
       invalidCredentials: "Sähköposti tai salasana on väärin.",
-      invalidTotp: "Koodi ei ole oikein.",
+      invalidTotp: "Koodi ei ole oikein tai se on jo käytetty. Anna nykyinen koodi.",
       challengeExpired: "Kirjaudu sisään uudelleen.",
     },
     totp: {
