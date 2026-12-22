@@ -10,6 +10,7 @@ import { config } from "../config.js";
 import { logger } from "../logger.js";
 import {
   sendMail,
+  tmplCommentDigest,
   tmplNewComment,
   tmplSelectionFinished,
   tmplZipReady,
@@ -29,6 +30,7 @@ import {
   userMailLocale, localeTag} from "./mail-i18n.js";
 import { studioNotifyEnabled } from "./notifications.js";
 import { renderCommentSnapshot } from "./comment-snapshot.js";
+import { claimDueMails, mayMailNow } from "./mail-cooldown.js";
 import { tenantPublicOrigin } from "./tenant.js";
 import { servableTenantAsset } from "../lib/tenant-asset-key.js";
 
@@ -113,7 +115,20 @@ function commentMarkInfo(
   return null;
 }
 
-export async function notifyNewComment(opts: {
+/** Tells the studio about a visitor's comment: at once, or bundled with the
+ *  next ones when this link has just caused a mail. */
+export async function notifyNewComment(
+  opts: Parameters<typeof mailNewComment>[0] & {
+    accessId: string;
+    commentId: string;
+  }
+): Promise<void> {
+  if (await mayMailNow("comment", opts.accessId, opts.commentId)) {
+    await mailNewComment(opts);
+  }
+}
+
+async function mailNewComment(opts: {
   galleryId: string;
   authorLabel: string;
   body: string;
@@ -180,14 +195,99 @@ export async function notifyNewComment(opts: {
   }
 }
 
+/** Comments listed in one mail; the subject has the full number. */
+const DIGEST_COMMENTS = 50;
+
+/** One mail for the comments that waited for the cooldown. */
+async function mailWaitingComments(ids: string[]): Promise<void> {
+  const where = { id: { in: ids } };
+  const comments = await prisma.comment.findMany({
+    where,
+    orderBy: { createdAt: "asc" },
+    take: DIGEST_COMMENTS,
+    include: { file: { select: { originalFilename: true } } },
+  });
+  // Deleted in the meantime.
+  if (comments.length === 0) return;
+  const [first] = comments;
+  if (!first.galleryId) return;
+  if (comments.length === 1) {
+    await mailNewComment({
+      galleryId: first.galleryId,
+      authorLabel: first.authorLabel,
+      body: first.body,
+      fileId: first.fileId,
+      annotation: first.annotation,
+      commentId: first.id,
+    });
+    return;
+  }
+
+  const gallery = await prisma.gallery.findUnique({
+    where: { id: first.galleryId },
+    include: { owner: { select: { email: true, locale: true } } },
+  });
+  if (!gallery?.owner?.email) return;
+  if (!(await studioNotifyEnabled(gallery.tenantId, "gallery_comment"))) return;
+  const tpl = tmplCommentDigest({
+    galleryTitle: gallery.title,
+    galleryUrl: studioUrl(gallery.id),
+    authorLabel: first.authorLabel,
+    total: await prisma.comment.count({ where }),
+    comments: comments.map((c) => ({
+      body: c.body.slice(0, 500),
+      fileName: c.file.originalFilename,
+      mark: commentMarkInfo(c.annotation),
+    })),
+    branding: await tenantMailBranding(gallery.tenantId),
+    locale: normalizeLocale(gallery.owner.locale),
+  });
+  await sendMail({ to: gallery.owner.email, ...tpl });
+}
+
+/** Sends the mails whose cooldown is over (services/studio-mail-sweeper.ts). */
+export async function sendDueStudioMails(): Promise<void> {
+  for await (const { kind, accessId, ids } of claimDueMails()) {
+    try {
+      if (kind === "comment") {
+        await mailWaitingComments(ids);
+        continue;
+      }
+      if (kind === "order") {
+        // Loaded here: the order code imports this module itself.
+        const { mailWaitingOrders } = await import("./print/order-digest.js");
+        await mailWaitingOrders(ids);
+        continue;
+      }
+      const access = await prisma.galleryAccess.findUnique({
+        where: { id: accessId },
+        select: { galleryId: true, finalizedAt: true },
+      });
+      // Reopened in the meantime: the next submission is reported.
+      if (access?.finalizedAt) {
+        await mailSelectionFinished({ galleryId: access.galleryId, accessId });
+      }
+    } catch (err) {
+      logger.warn({ err, kind, accessId }, "sendDueStudioMails failed");
+    }
+  }
+}
+
 /**
  * Studio informieren, dass ein Access-Token-Inhaber seine Auswahl
- * abgeschlossen hat (heuristisch: wenn die Anzahl picks/likes einen
- * Schwellwert überschreitet oder explizit über einen "Abschließen"-Button —
- * hier vereinfacht: nach jeder Selection-Änderung anwerfen, aber mit
- * Throttling via DB).
+ * abgeschlossen hat. Submitting, reopening and submitting again within the
+ * cooldown is reported once more when it ends, with the latest number.
  */
 export async function notifySelectionFinished(opts: {
+  galleryId: string;
+  accessId: string;
+}): Promise<void> {
+  if (await mayMailNow("selection", opts.accessId, opts.accessId)) {
+    await mailSelectionFinished(opts);
+  }
+}
+
+async function mailSelectionFinished(opts: {
   galleryId: string;
   accessId: string;
 }): Promise<void> {

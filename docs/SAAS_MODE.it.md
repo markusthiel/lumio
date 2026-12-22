@@ -273,6 +273,13 @@ sottodomini più avanti – vedi [MULTI_TENANT.md](MULTI_TENANT.it.md).
   dell'account Stripe a cui appartiene. Il tentativo successivo va a buon fine
   e lo studio viene eliminato.
 
+**Limiti del piano.** Gallerie attive, branding, membri del team e filigrane
+vengono controllati ogni volta che si aggiunge qualcosa: una nuova galleria
+(studio o plug-in Lightroom), una galleria ripristinata dall'archivio, un membro
+del team invitato, una filigrana attivata. Ciò che già supera il limite, per
+esempio dopo il passaggio a un piano più piccolo, resta com'è. Gli utenti creati
+da un super admin non sono soggetti al limite.
+
 Implementazione concreta in `apps/api/src/services/billing.ts` e
 `apps/api/src/routes/billing.ts`.
 

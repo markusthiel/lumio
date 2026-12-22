@@ -288,6 +288,10 @@ export interface GalleryPrintOrder {
   trackingCarrier: string | null;
   trackingUrl: string | null;
   providerLabel: string;
+  /** Whether the buyer got the order by mail, or will with the payment. */
+  buyerMail: boolean;
+  /** The online payment failed and none is under way. */
+  paymentFailed: boolean;
   paidAt: string | null;
   shippedAt: string | null;
   deliveredAt: string | null;
@@ -2546,7 +2550,7 @@ export const api = {
   postComment: (
     slug: string,
     fileId: string,
-    input: { body: string; authorLabel?: string; annotation?: unknown }
+    input: { body: string; annotation?: unknown }
   ) =>
     request<{ comment: Comment }>(
       `/g/${slug}/files/${fileId}/comments`,
@@ -4299,6 +4303,8 @@ export const api = {
         finishOptionId?: string | null;
       }>;
       shippingMethodId: string | null;
+      /** Null while the delivery address is incomplete. */
+      shippingCountry: string | null;
     }
   ) =>
     request<{

@@ -163,6 +163,13 @@ export const de: LocaleDict = {
     notPendingDeletion: "Dieser Tenant ist nicht in der Karenzphase.",
     notScheduled: "Es ist keine Archivierung geplant.",
     onlinePaymentUnavailable: "Online-Bezahlung ist aktuell nicht verfügbar.",
+    internalError: "Es ist ein unerwarteter Fehler aufgetreten. Bitte versuche es noch einmal.",
+    tooManyOrders:
+      "Es sind gerade zu viele Bestellungen eingegangen. Bitte versuche es später noch einmal.",
+    shippingCountryUnsupported:
+      "Diese Versandart liefert nicht in das angegebene Land. Bitte wähle eine andere Versandart oder Lieferadresse.",
+    unknownCountry:
+      "Eines der Länder ist kein gültiger Code. Nutze zwei Buchstaben, zum Beispiel DE oder AT, GB für Großbritannien, und gib EU-Länder einzeln an.",
     orderChanged: "Die Bestellung wurde inzwischen geändert. Lade die Seite neu und versuche es noch einmal.",
     onlinePaymentReceived: "Der Kunde hat bereits online bezahlt. Die Bestellung erscheint in Kürze als bezahlt; erstatte sie, wenn du sie nicht ausführen willst.",
     onlinePaymentProcessing: "Die Online-Zahlung des Kunden wird gerade verarbeitet. Versuche es erneut, sobald sie durchgegangen oder fehlgeschlagen ist.",
@@ -3839,6 +3846,10 @@ export const de: LocaleDict = {
     received: "Deine Bestellung wurde aufgenommen.",
     orderNumber: "Bestellnummer",
     invoiceComing: "Du bekommst in Kürze eine Rechnung per E-Mail. Sobald die Zahlung eingeht, wird deine Bestellung produziert und verschickt.",
+    invoiceNoMail: "Das Studio meldet sich bei dir wegen der Rechnung. Du bekommst keine Bestätigung per E-Mail, notiere dir deshalb bitte die Bestellnummer.",
+    paymentConfirming: "Deine Zahlung wird gerade bestätigt. Du bekommst eine E-Mail, sobald sie eingegangen ist.",
+    paymentConfirmingNoMail: "Deine Zahlung wird gerade bestätigt. Bitte notiere dir die Bestellnummer.",
+    paymentFailed: "Deine Zahlung ist nicht durchgegangen. Bitte bestelle noch einmal oder wende dich an das Studio.",
     paymentReceived: "Wir haben deine Zahlung empfangen. Die Produktion startet jetzt.",
     payOnDelivery: "Du zahlst {amount} bei Lieferung.",
     items: "Artikel",
@@ -3850,7 +3861,7 @@ export const de: LocaleDict = {
     trackPackage: "Paket verfolgen →",
     backToGallery: "← Zurück zur Galerie",
     lookupTitle: "Bestellung anzeigen",
-    lookupIntro: "Um die Bestellung {orderNumber} zu sehen, gib die E-Mail-Adresse ein, mit der du bestellt hast. Die Bestelldetails stehen auch in deiner Bestätigungsmail.",
+    lookupIntro: "Um die Bestellung {orderNumber} zu sehen, gib die E-Mail-Adresse ein, mit der du bestellt hast. Falls du eine Bestätigungsmail bekommen hast, stehen die Bestelldetails auch dort.",
     lookupEmailLabel: "E-Mail-Adresse",
     lookupSubmit: "Bestellung anzeigen",
     lookupFailed: "Mit dieser E-Mail-Adresse können wir die Bestellung nicht anzeigen. Bitte prüfe die Adresse oder wende dich an das Studio.",

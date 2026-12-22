@@ -43,7 +43,12 @@ import {
   customerStillHasAccess,
 } from "../services/customer-auth.js";
 import { checkHeaderAssets, checkHeaderAssetUpload } from "../services/header-assets.js";
-import { checkActiveGalleriesLimit, checkFeatureAvailable } from "../services/usage.js";
+import {
+  checkActiveGalleriesLimit,
+  checkFeatureAvailable,
+  checkGalleryReactivation,
+  withPlanLimit,
+} from "../services/usage.js";
 import { publishEvent } from "../services/webhooks.js";
 import { galleriesShowingFiles, invalidateZipCacheForGallery } from "../services/zip-cache.js";
 import { galleryAccessWhere, canAccessGallery, canDeleteGallery } from "../lib/gallery-access.js";
@@ -648,15 +653,6 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
     const s = req.requireAuth();
     const body = createGallerySchema.parse(req.body);
 
-    // Plan-Limit-Check: aktive Galerien-Limit noch nicht erreicht?
-    // Nur wenn Billing-Mode aktiv ist (sonst selbst-gehostet, keine Limits).
-    if (config.BILLING_ENABLED && req.tenantId) {
-      const check = await checkActiveGalleriesLimit(req.tenantId);
-      if (!check.ok) {
-        return reply.status(402).send(check);
-      }
-    }
-
     // Template laden, falls angegeben — und prüfen dass es dem Tenant gehört.
     let template: Awaited<ReturnType<typeof prisma.galleryTemplate.findFirst>> =
       null;
@@ -747,29 +743,42 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
       }
     }
 
-    const gallery = await prisma.gallery.create({
-      data: {
-        tenantId: req.tenantId,
-        ownerId: s.user.id,
-        slug,
-        title: body.title,
-        description: eff.description,
-        mode: eff.mode,
-        brandingId: eff.brandingId,
-        downloadEnabled: eff.downloadEnabled,
-        downloadOriginalsEnabled: eff.downloadOriginalsEnabled,
-        downloadWebEnabled: eff.downloadWebEnabled,
-        watermarkEnabled: eff.watermarkEnabled,
-        commentsEnabled: eff.commentsEnabled,
-        ratingsEnabled: eff.ratingsEnabled,
-        customerLabelMode: eff.customerLabelMode,
-        customerLabelToggleEnabled: eff.customerLabelToggleEnabled,
-        selectionLimit: body.selectionLimit ?? null,
-        expiresAt: eff.expiresAt,
-        folderId: body.folderId ?? null,
-        kind: body.kind ?? "standard",
+    const created = await withPlanLimit(
+      req.tenantId,
+      async (db) => {
+        const check = await checkActiveGalleriesLimit(req.tenantId, db);
+        // The watermark may come from a template that is older than the plan.
+        return check.ok && eff.watermarkEnabled
+          ? checkFeatureAvailable(req.tenantId, "watermark", db)
+          : check;
       },
-    });
+      (db) =>
+        db.gallery.create({
+          data: {
+            tenantId: req.tenantId,
+            ownerId: s.user.id,
+            slug,
+            title: body.title,
+            description: eff.description,
+            mode: eff.mode,
+            brandingId: eff.brandingId,
+            downloadEnabled: eff.downloadEnabled,
+            downloadOriginalsEnabled: eff.downloadOriginalsEnabled,
+            downloadWebEnabled: eff.downloadWebEnabled,
+            watermarkEnabled: eff.watermarkEnabled,
+            commentsEnabled: eff.commentsEnabled,
+            ratingsEnabled: eff.ratingsEnabled,
+            customerLabelMode: eff.customerLabelMode,
+            customerLabelToggleEnabled: eff.customerLabelToggleEnabled,
+            selectionLimit: body.selectionLimit ?? null,
+            expiresAt: eff.expiresAt,
+            folderId: body.folderId ?? null,
+            kind: body.kind ?? "standard",
+          },
+        })
+    );
+    if (!created.ok) return reply.status(402).send(created);
+    const gallery = created.value;
 
     await logEvent({
       tenantId: req.tenantId,
@@ -1180,13 +1189,8 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
         };
       }
 
-      // findFirst above and this update aren't atomic — two concurrent
-      // PATCHes claiming the same slug can both pass the availability
-      // check and race to the DB unique index. Catch that as P2002 and
-      // report it the same way as the pre-check above, instead of a 500.
-      let gallery;
-      try {
-        gallery = await prisma.gallery.update({
+      const updateGallery = (db: Prisma.TransactionClient) =>
+        db.gallery.update({
           where: { id: existing.id },
           data: {
             ...(passwordHashUpdate ?? {}),
@@ -1299,6 +1303,29 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
               : {}),
           },
         });
+
+      const activating = body.status !== undefined && body.status !== "archived";
+      // findFirst above and this update aren't atomic — two concurrent
+      // PATCHes claiming the same slug can both pass the availability
+      // check and race to the DB unique index. Catch that as P2002 and
+      // report it the same way as the pre-check above, instead of a 500.
+      let updated;
+      try {
+        updated = await withPlanLimit(
+          req.tenantId,
+          turningOnWatermark || activating
+            ? async (db) => {
+                if (turningOnWatermark) {
+                  const check = await checkFeatureAvailable(req.tenantId, "watermark", db);
+                  if (!check.ok) return check;
+                }
+                return activating
+                  ? checkGalleryReactivation(req.tenantId, existing.id, db)
+                  : { ok: true };
+              }
+            : null,
+          updateGallery
+        );
       } catch (err) {
         if (
           newGallerySlug !== undefined &&
@@ -1314,6 +1341,8 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
         }
         throw err;
       }
+      if (!updated.ok) return reply.status(402).send(updated);
+      const gallery = updated.value;
 
       // Watermark gerade eingeschaltet → für alle Files Watermark-Rendition
       // generieren (fire-and-forget — der Worker macht den Rest)

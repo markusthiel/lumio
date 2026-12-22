@@ -1,58 +1,41 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/**
- * canSendExternalMail(): Mails an fremde Adressen erst nach abgeschlossenem
- * Stripe-Checkout — gesperrt ist nur die kartenlose Self-Service-Trial.
- */
-const stripeEnabled = vi.hoisted(() => ({ value: true }));
+/** Who may mail people outside the studio. Print shops use this too, so it
+ *  must never stand in the way of an installation without billing. */
+
+const isStripeEnabled = vi.hoisted(() => vi.fn());
 const findUnique = vi.hoisted(() => vi.fn());
+vi.mock("./stripe-client.js", () => ({ isStripeEnabled }));
+vi.mock("../db.js", () => ({ prisma: { billingSubscription: { findUnique } } }));
 
-vi.mock("./stripe-client.js", () => ({
-  isStripeEnabled: () => stripeEnabled.value,
-}));
-vi.mock("../db.js", () => ({
-  prisma: { billingSubscription: { findUnique } },
-}));
+import { canSendExternalMail } from "./outbound-mail-gate.js";
 
-const { canSendExternalMail } = await import("./outbound-mail-gate.js");
-
-const sub = (over: Record<string, unknown>) => ({
+const sub = (over: object) => ({
   status: "trialing",
   stripeSubscriptionId: null,
   comped: false,
   ...over,
 });
 
+beforeEach(() => {
+  isStripeEnabled.mockReset().mockReturnValue(true);
+  findUnique.mockReset();
+});
+
 describe("canSendExternalMail", () => {
-  beforeEach(() => {
-    stripeEnabled.value = true;
-    findUnique.mockReset();
-  });
-
-  it("blocks a cardless self-service trial", async () => {
-    findUnique.mockResolvedValue(sub({}));
-    expect(await canSendExternalMail("t1")).toBe(false);
-  });
-
-  it("allows a trial once checkout is done (card on file)", async () => {
-    findUnique.mockResolvedValue(sub({ stripeSubscriptionId: "sub_123" }));
-    expect(await canSendExternalMail("t1")).toBe(true);
-  });
-
-  it("allows comped tenants", async () => {
-    findUnique.mockResolvedValue(sub({ status: "active", comped: true }));
-    expect(await canSendExternalMail("t1")).toBe(true);
-  });
-
-  it("allows tenants without a subscription row", async () => {
-    findUnique.mockResolvedValue(null);
-    expect(await canSendExternalMail("t1")).toBe(true);
-  });
-
-  it("always allows when billing is off (self-host)", async () => {
-    stripeEnabled.value = false;
+  it("is always true without billing, whatever the database says", async () => {
+    isStripeEnabled.mockReturnValue(false);
     findUnique.mockResolvedValue(sub({}));
     expect(await canSendExternalMail("t1")).toBe(true);
-    expect(findUnique).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["trial without a card", sub({}), false],
+    ["trial with a card", sub({ stripeSubscriptionId: "sub_1" }), true],
+    ["free of charge", sub({ comped: true }), true],
+    ["set up by a super admin", null, true],
+  ])("%s", async (_name, row, allowed) => {
+    findUnique.mockResolvedValue(row);
+    expect(await canSendExternalMail("t1")).toBe(allowed);
   });
 });

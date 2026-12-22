@@ -202,6 +202,8 @@ Resolution happens in the API in this order:
 - **Studio deletion by the owner** → the studio goes offline and is deleted after a grace period; until then the owner can cancel the deletion, also while read-only. The read-only period stands still while the deletion is pending. It is only deleted once Stripe has cancelled all subscriptions Lumio sold to it. If that fails, Lumio tries again every six hours and shows the studio and the error on the super admin dashboard.
 - **Stripe keeps refusing the cancellation** → open the customer in the Stripe dashboard and cancel the subscription there, or restore the API key of the Stripe account it belongs to. The next attempt then succeeds and the studio is deleted.
 
+**Plan limits.** Active galleries, brandings, team members and watermarks are checked whenever something is added: a new gallery (studio or Lightroom plug-in), a gallery brought back from the archive, an invited team member, a watermark that is switched on. Whatever exists above the limit, for example after a change to a smaller plan, stays as it is. Users that a super admin creates are not limited.
+
 Concrete implementation in `apps/api/src/services/billing.ts` and `apps/api/src/routes/billing.ts`.
 
 ---

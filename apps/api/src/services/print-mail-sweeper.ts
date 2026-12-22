@@ -23,6 +23,7 @@
  */
 import { prisma } from "../db.js";
 import { logger } from "../logger.js";
+import { claimOrderMail } from "./print/mail-marker.js";
 
 const TICK_INTERVAL_MS = 30_000;
 const STARTUP_DELAY_MS = 10_000;
@@ -36,13 +37,21 @@ export async function runOnce(): Promise<void> {
   const dayAgo = new Date(Date.now() - 24 * 60 * 60_000);
   // Kandidaten: paid Orders ohne mails_sent_paid Event, innerhalb des
   // 5s-24h-Fensters unten. Kein zusaetzlicher Filter auf ein
-  // mark_paid-Event noetig — status='paid' allein reicht schon als
+  // mark_paid-Event noetig — der Status allein reicht schon als
   // Kandidatenkriterium, das Marker-Event ist die einzige Bedingung,
   // die eine Order hier ausschliesst. Wir limitieren auf wenige pro
   // Tick um bei Backlog nicht zu fluten.
   const paid = await prisma.printOrder.findMany({
     where: {
-      status: "paid",
+      // The studio may move an online order on before this runs. The buyer
+      // and the studio still have to hear of the payment.
+      OR: [
+        { status: "paid" },
+        {
+          paymentMode: "stripe_connect",
+          status: { in: ["in_production", "shipped", "ready_for_pickup", "delivered"] },
+        },
+      ],
       paidAt: {
         // Nicht aelter als 24h (sonst war es manuell paid + wir wuerden
         // alte Orders re-mailen). Mindestens 5s alt damit der Status
@@ -85,29 +94,8 @@ async function sendOnce(
   marker: string
 ): Promise<void> {
   try {
-    // Atomarer Lock via Insert mit unique-constraint-Fallback:
-    // wir versuchen das Marker-Event einzufuegen. Falls schon
-    // jemand parallel das gemacht hat (zweite Sweeper-Instanz),
-    // brechen wir ab.
-    // Da PrintOrderEvent kein unique-Constraint hat, machen wir
-    // optimistic concurrency: Insert + danach Re-Check.
-    const claimed = await prisma.$transaction(async (tx) => {
-      const existingMarker = await tx.printOrderEvent.findFirst({
-        where: { printOrderId: orderId, eventType: marker },
-        select: { id: true },
-      });
-      if (existingMarker) return false; // bereits versendet
-
-      await tx.printOrderEvent.create({
-        data: {
-          printOrderId: orderId,
-          eventType: marker,
-          actor: "system",
-          data: { sweeper: true } as never,
-        },
-      });
-      return true;
-    });
+    // Marker VOR dem Versand; nur wer ihn anlegt, verschickt.
+    const claimed = await claimOrderMail(orderId, marker, { sweeper: true });
     if (!claimed) return;
 
     // Marker gesetzt — Mails versenden. Lazy-Import um Zirkular-

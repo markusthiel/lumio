@@ -24,6 +24,7 @@ import { z } from "zod";
 
 import { prisma } from "../db.js";
 import { config } from "../config.js";
+import { rateLimitError } from "../lib/public-error.js";
 import { isFeatureEnabled } from "../services/feature-flags.js";
 import { resolveGalleryBySlug } from "../services/gallery-lookup.js";
 import { loadVisitor } from "./galleries.js";
@@ -34,8 +35,15 @@ import {
   getInvoiceSettings,
   resolveDefaultCountry,
 } from "../services/print/shop.js";
+import { CartError, PrintOrderError } from "../services/print/order-error.js";
 import { createPaymentIntentForOrder } from "../services/print/payment.js";
 import { isOnlinePrintPaymentConfigured } from "../services/stripe-client.js";
+import {
+  CHECKOUT_LIMITS,
+  releaseCheckout,
+  reserveCheckout,
+} from "../services/print/checkout-limits.js";
+import { confirmationState } from "../services/print/confirmation-state.js";
 import { getPrintProvider } from "../services/print/providers.js";
 import {
   confirmationTokenMatches,
@@ -261,6 +269,7 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
       )
       .min(1),
     shippingMethodId: z.string().uuid().nullable(),
+    shippingCountry: z.string().length(2).toUpperCase().nullish(),
   });
   app.post<{ Params: { slug: string } }>(
     "/g/:slug/print-shop/price",
@@ -284,15 +293,19 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
             finishOptionId: i.finishOptionId ?? null,
           })),
           shippingMethodId: body.shippingMethodId,
+          shippingCountry: body.shippingCountry ?? null,
         });
         return result;
       } catch (err) {
         if (err instanceof CheckoutValidationError) {
           return reply.status(400).send({ error: err.code, message: err.message });
         }
+        // Anything unexpected goes to the central error handler, which logs
+        // it and answers without details.
+        if (!(err instanceof CartError)) throw err;
         return reply.status(400).send({
-          error: "price_failed",
-          message: err instanceof Error ? err.message : "Fehler",
+          error: err.code ?? "price_failed",
+          message: err.message,
         });
       }
     }
@@ -351,8 +364,17 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
     /** AGB/Datenschutz-Zustimmung — Pflicht in DE */
     acceptedTerms: z.boolean(),
   });
+  const checkoutRateLimit = {
+    max: CHECKOUT_LIMITS.perIp,
+    timeWindow: CHECKOUT_LIMITS.perIpWindow,
+    errorResponseBuilder: rateLimitError(
+      "too_many_orders",
+      "Zu viele Bestellungen in kurzer Zeit. Bitte versuche es später noch einmal."
+    ),
+  };
   app.post<{ Params: { slug: string } }>(
     "/g/:slug/print-shop/checkout",
+    { config: { rateLimit: checkoutRateLimit } },
     async (req, reply) => {
       const gal = await resolveGalleryForPrintShop(req);
       if (!gal) return reply.status(404).send({ error: "not_found" });
@@ -382,6 +404,11 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
         }
       }
 
+      // Only these orders write to the buyer before anything is paid.
+      const mailsBuyerNow = body.paymentMode === "offline_invoice";
+      let counted =
+        mailsBuyerNow && (await reserveCheckout(gal.galleryId, body.guestEmail));
+      const withholdBuyerMail = mailsBuyerNow && !counted;
       try {
         const created = await createOrder({
           tenantId: gal.tenantId,
@@ -404,7 +431,15 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
           invoice: body.invoice ?? null,
           paymentMode: body.paymentMode,
           guestNote: body.guestNote ?? null,
+          withholdBuyerMail,
         });
+        counted = false; // used up: nothing to give back below
+        if (withholdBuyerMail) {
+          req.log.warn(
+            { galleryId: gal.galleryId, orderId: created.orderId },
+            "print.checkout_limit.buyer_mail_withheld"
+          );
+        }
 
         if (body.paymentMode === "stripe_connect") {
           const pi = await createPaymentIntentForOrder(created.orderId);
@@ -429,9 +464,12 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
           payment: { mode: "offline_invoice" },
         };
       } catch (err) {
+        if (counted) await releaseCheckout(gal.galleryId, body.guestEmail);
         // A value that fails validation carries its own stable code and the
-        // field concerned, so the frontend can translate it; everything else
-        // stays the generic checkout_failed.
+        // field concerned, so the frontend can translate it. A cart that
+        // cannot be ordered stays checkout_failed with its reason. Anything
+        // unexpected goes to the central error handler, which logs it and
+        // answers without details.
         if (err instanceof CheckoutValidationError) {
           return reply.status(400).send({
             error: err.code,
@@ -439,9 +477,15 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
             ...(err.field ? { field: err.field } : {}),
           });
         }
+        if (err instanceof PrintOrderError) {
+          return reply
+            .status(409)
+            .send({ error: err.code, message: err.message });
+        }
+        if (!(err instanceof CartError)) throw err;
         return reply.status(400).send({
-          error: "checkout_failed",
-          message: err instanceof Error ? err.message : "Fehler",
+          error: err.code ?? "checkout_failed",
+          message: err.message,
         });
       }
     }
@@ -450,8 +494,8 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
   // ----------------------------------------------------------------------
   // GET /g/:slug/print-shop/order/:orderNumber?token=...
   // ----------------------------------------------------------------------
-  // Confirmation page. The order number alone is guessable
-  // (LP-YYYYMMDD + 4 hex), so the order is shown only with the confirmation
+  // Confirmation page. The order number alone proves nothing (it is read out
+  // on the phone, and older ones are guessable), so the order is shown only with the confirmation
   // token the checkout handed to the buyer (#134). Unknown number, order of
   // another gallery, missing or wrong token: all the same 404, so the
   // answer says nothing about which order numbers exist.
@@ -566,13 +610,17 @@ async function loadConfirmationOrder(id: string) {
         },
       },
       shippingMethod: { select: { name: true } },
+      events: {
+        where: { eventType: { in: ["created", "payment_failed"] } },
+        select: { eventType: true, data: true },
+      },
     },
   });
 }
 
 /** What the confirmation page shows — no address, no e-mail, no token
  *  hash. */
-function serializeConfirmationOrder(
+async function serializeConfirmationOrder(
   order: NonNullable<Awaited<ReturnType<typeof loadConfirmationOrder>>>
 ) {
   const provider = getPrintProvider(order.providerKey);
@@ -602,6 +650,7 @@ function serializeConfirmationOrder(
     trackingCarrier: order.trackingCarrier,
     trackingUrl: order.trackingUrl,
     providerLabel: provider?.label ?? order.providerKey,
+    ...(await confirmationState(order)),
     paidAt: order.paidAt ? order.paidAt.toISOString() : null,
     shippedAt: order.shippedAt ? order.shippedAt.toISOString() : null,
     deliveredAt: order.deliveredAt ? order.deliveredAt.toISOString() : null,

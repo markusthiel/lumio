@@ -16,6 +16,7 @@ import type { Prisma } from "@prisma/client";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
+import { ANNOTATION_LIMITS, annotationSchema } from "../lib/annotation.js";
 import { galleryFileWhere, visitorFileWhere } from "../lib/gallery-files.js";
 import { prisma } from "../db.js";
 import { loadVisitor } from "./galleries.js";
@@ -24,6 +25,7 @@ import { logEvent } from "../services/audit.js";
 import { checkSelectionLimit } from "../services/selectionLimit.js";
 import { publishEvent } from "../services/webhooks.js";
 import { publish as publishRealtime } from "../services/events.js";
+import { rateLimitError } from "../lib/public-error.js";
 import { galleryAccessWhere } from "../lib/gallery-access.js";
 import { visitorCommentWhere } from "../lib/visitor-comments.js";
 
@@ -34,11 +36,29 @@ const selectionSchema = z.object({
   status: z.enum(["pick", "reject", "maybe"]).nullable().optional(),
 });
 
+const tooMany = rateLimitError(
+  "too_many_requests",
+  "Zu viele Anfragen. Bitte versuche es in ein paar Minuten noch einmal."
+);
+
+/**
+ * Per client address, in the memory of one API node. A comment sends an event
+ * to the studio and its webhooks, and so does submitting and reopening a
+ * selection. For these routes it takes the place of the general limit, which
+ * is far higher.
+ */
+export const PROOFING_RATE_LIMITS = {
+  /** Faster than anybody types or draws, also for a few people at once. */
+  comment: { max: 30, timeWindow: "1 minute", errorResponseBuilder: tooMany },
+  /** Submitting and reopening a selection: rare, deliberate clicks. */
+  submit: { max: 10, timeWindow: "10 minutes", errorResponseBuilder: tooMany },
+} as const;
+
 const commentSchema = z
   .object({
     body: z.string().max(5000),
     parentId: z.string().uuid().optional(),
-    annotation: z.unknown().optional(),
+    annotation: annotationSchema.nullish(),
     authorLabel: z.string().min(1).max(100).optional(),
   })
   // Mindestens eins von body oder annotation muss substantiell sein.
@@ -50,8 +70,7 @@ const commentSchema = z
   // Auto-Save bei jedem Bild-Wechsel einen Empty-Comment posten.
   .refine(
     (data) =>
-      data.body.trim().length > 0 ||
-      (data.annotation && typeof data.annotation === "object"),
+      data.body.trim().length > 0 || !!data.annotation?.strokes.length,
     {
       message: "body or annotation required",
     }
@@ -234,6 +253,10 @@ export async function registerProofingRoutes(app: FastifyInstance) {
   // -------------------------------------------------------------------------
   app.post<{ Params: { slug: string; fileId: string } }>(
     "/g/:slug/files/:fileId/comments",
+    {
+      bodyLimit: ANNOTATION_LIMITS.bodyBytes,
+      config: { rateLimit: PROOFING_RATE_LIMITS.comment },
+    },
     async (req, reply) => {
       const visitor = await loadVisitor(req);
       if (!visitor) {
@@ -288,10 +311,12 @@ export async function registerProofingRoutes(app: FastifyInstance) {
           fileId: file.id,
           galleryId: visitor.galleryId,
           accessId: visitor.accessId,
-          authorLabel: body.authorLabel ?? access.label,
+          // The studio named this link. A name from the request could claim
+          // to be the studio.
+          authorLabel: access.label,
           authorIsStudio: false,
           body: body.body,
-          annotation: (body.annotation as object | undefined) ?? undefined,
+          annotation: body.annotation ?? undefined,
           parentId: body.parentId ?? null,
         },
       });
@@ -299,6 +324,7 @@ export async function registerProofingRoutes(app: FastifyInstance) {
       // Studio per Mail benachrichtigen (fire-and-forget)
       void notifyNewComment({
         galleryId: visitor.galleryId,
+        accessId: visitor.accessId,
         authorLabel: comment.authorLabel,
         body: comment.body,
         fileId: file.id,
@@ -415,6 +441,7 @@ export async function registerProofingRoutes(app: FastifyInstance) {
   // authorIsStudio=true setzt das Schema selbst.
   app.post<{ Params: { id: string; fileId: string } }>(
     "/galleries/:id/files/:fileId/comments",
+    { bodyLimit: ANNOTATION_LIMITS.bodyBytes },
     async (req, reply) => {
       const s = req.requireAuth();
       const gallery = await prisma.gallery.findFirst({
@@ -461,7 +488,7 @@ export async function registerProofingRoutes(app: FastifyInstance) {
           authorLabel: body.authorLabel ?? `${s.user.name} (Studio)`,
           authorIsStudio: true,
           body: body.body,
-          annotation: (body.annotation as object | undefined) ?? undefined,
+          annotation: body.annotation ?? undefined,
           parentId: body.parentId ?? null,
         },
       });
@@ -521,6 +548,7 @@ export async function registerProofingRoutes(app: FastifyInstance) {
   // (409) instead of re-sending the mail and moving the date.
   app.post<{ Params: { slug: string } }>(
     "/g/:slug/finalize",
+    { config: { rateLimit: PROOFING_RATE_LIMITS.submit } },
     async (req, reply) => {
       const visitor = await loadVisitor(req);
       if (!visitor) {
@@ -624,6 +652,7 @@ export async function registerProofingRoutes(app: FastifyInstance) {
   // -------------------------------------------------------------------------
   app.post<{ Params: { slug: string } }>(
     "/g/:slug/selection/reopen",
+    { config: { rateLimit: PROOFING_RATE_LIMITS.submit } },
     async (req, reply) => {
       const visitor = await loadVisitor(req);
       if (!visitor) {

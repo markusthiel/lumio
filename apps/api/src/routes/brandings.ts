@@ -17,8 +17,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
 import { prisma } from "../db.js";
-import { config } from "../config.js";
-import { checkFeatureAvailable } from "../services/usage.js";
+import { checkFeatureAvailable, withPlanLimit } from "../services/usage.js";
 import { presignPut } from "../services/storage.js";
 import { deleteTenantAsset, presignTenantAsset } from "../services/branding.js";
 import { logEvent } from "../services/audit.js";
@@ -186,25 +185,25 @@ export async function registerBrandingRoutes(app: FastifyInstance) {
     const body = createBrandingSchema.parse(req.body);
 
     // Plan-Limit-Check: Branding-Slot frei?
-    if (config.BILLING_ENABLED && req.tenantId) {
-      const check = await checkFeatureAvailable(req.tenantId, "branding");
-      if (!check.ok) {
-        return reply.status(402).send(check);
-      }
-    }
-
-    const branding = await prisma.branding.create({
-      data: {
-        tenantId: req.tenantId,
-        name: body.name,
-        primaryColor: body.primaryColor,
-        accentColor: body.accentColor,
-        fontFamily: body.fontFamily,
-        introText: body.introText ?? null,
-        footerText: body.footerText ?? null,
-        customCss: body.customCss ?? null,
-      },
-    });
+    const created = await withPlanLimit(
+      req.tenantId,
+      (db) => checkFeatureAvailable(req.tenantId, "branding", db),
+      (db) =>
+        db.branding.create({
+          data: {
+            tenantId: req.tenantId,
+            name: body.name,
+            primaryColor: body.primaryColor,
+            accentColor: body.accentColor,
+            fontFamily: body.fontFamily,
+            introText: body.introText ?? null,
+            footerText: body.footerText ?? null,
+            customCss: body.customCss ?? null,
+          },
+        })
+    );
+    if (!created.ok) return reply.status(402).send(created);
+    const branding = created.value;
     await logEvent({
       tenantId: req.tenantId,
       actorType: "user",

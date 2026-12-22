@@ -117,6 +117,35 @@ anche quelli chiusi, e non rimborsa mai nulla:
 docker compose exec api npm run print-payments-reconcile
 ```
 
+## Ordini: email, paesi e limiti
+
+- **Email all'acquirente.** Per un ordine con fattura parte subito. Per un
+  ordine online l'acquirente riceve un'unica email con ordine e pagamento non
+  appena ha pagato, perché prima nessuno ha verificato l'indirizzo. Fino ad
+  allora la pagina di conferma dice che il pagamento è in fase di conferma,
+  oppure che non è andato a buon fine. Se lo studio accetta un ordine del genere
+  con pagamento alla consegna, l'email parte in quel momento.
+- **Prova senza carta verificata (modalità SaaS).** Uno studio del genere non
+  può inviare email a persone esterne, quindi nemmeno agli acquirenti. Gli
+  ordini e le email allo studio funzionano come sempre, ma l'acquirente vede
+  solo la pagina di conferma. Le installazioni senza fatturazione non sono
+  interessate.
+- **Paesi.** Un metodo di spedizione consegna solo nei paesi indicati; un
+  elenco vuoto significa tutti i paesi ed è l'impostazione predefinita. Il
+  modulo accetta solo codici ISO di due lettere, quindi `GB` e non `UK`, e i
+  paesi UE uno per uno. Il ritiro non è interessato. Il checkout segnala
+  quando un metodo non è adatto all'indirizzo di consegna.
+- **Limiti.** Il checkout accetta 60 tentativi per indirizzo IP in 10 minuti.
+  Un ordine con fattura invia inoltre un'email a un indirizzo digitato dal
+  visitatore, perciò queste email sono limitate: 100 per galleria all'ora, 300
+  per galleria al giorno, 10 per indirizzo email dell'acquirente al giorno.
+  Oltre questi limiti l'ordine viene comunque accettato, ma l'acquirente riceve
+  l'email solo quando l'ordine viene segnato come pagato o accettato con
+  pagamento alla consegna; la pagina di conferma lo dice. Lo studio riceve le
+  email su questi ordini raggruppate, al massimo una ogni dieci minuti, e l'API
+  scrive un avviso nel log (`print.checkout_limit.buyer_mail_withheld`). I
+  valori si trovano in `apps/api/src/services/print/checkout-limits.ts`.
+
 ## Aggiungere un nuovo provider
 
 1. Una voce nel registry (`providers.ts`): `key`, `label`, `market`, `credentialFields`, `categories`, inizialmente `stage: "planned"` con `new NotImplementedAdapter("<key>")`.

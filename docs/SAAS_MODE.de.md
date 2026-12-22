@@ -202,6 +202,8 @@ Die Auflösung passiert in der API in dieser Reihenfolge:
 - **Studio-Löschung durch den Owner** → das Studio geht offline und wird nach einer Karenzfrist gelöscht; bis dahin kann der Owner die Löschung zurücknehmen, auch im Read-only-Modus. Die Read-only-Frist steht still, solange die Löschung aussteht. Gelöscht wird erst, wenn Stripe alle von Lumio verkauften Abos des Studios gekündigt hat. Schlägt das fehl, versucht Lumio es alle sechs Stunden erneut und zeigt Studio und Fehler im Super-Admin-Dashboard.
 - **Stripe lehnt die Kündigung dauerhaft ab** → den Kunden im Stripe-Dashboard öffnen und das Abo dort kündigen, oder den API-Schlüssel des Stripe-Kontos wiederherstellen, zu dem es gehört. Der nächste Versuch gelingt dann und das Studio wird gelöscht.
 
+**Plan-Grenzen.** Aktive Galerien, Brandings, Teammitglieder und Wasserzeichen werden geprüft, sobald etwas dazukommt: eine neue Galerie (Studio oder Lightroom-Plugin), eine Galerie zurück aus dem Archiv, ein eingeladenes Teammitglied, ein eingeschaltetes Wasserzeichen. Was über der Grenze schon da ist, etwa nach dem Wechsel in einen kleineren Plan, bleibt wie es ist. Benutzer, die ein Super-Admin anlegt, sind nicht begrenzt.
+
 Konkrete Implementierung in `apps/api/src/services/billing.ts` und `apps/api/src/routes/billing.ts`.
 
 ---

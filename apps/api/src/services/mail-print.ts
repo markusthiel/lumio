@@ -199,6 +199,13 @@ const printGuestPhrases = {
     it: "Non appena il tuo pagamento è arrivato a {studio}, riceverai una conferma e il tuo ordine andrà in produzione.",
     fi: "Kun maksusi on saapunut studiolle {studio}, saat vahvistuksen ja tilauksesi menee tuotantoon.",
   fr: "Une fois votre paiement reçu par {studio}, vous recevrez une confirmation et votre commande passera en production." },
+  payOnDelivery: {
+    de: "Du bezahlst deine Bestellung bei {studio}, wenn du sie erhältst.",
+    en: "You pay {studio} when you receive your order.",
+    it: "Paghi il tuo ordine a {studio} alla consegna.",
+    fi: "Maksat tilauksesi studiolle {studio}, kun saat sen.",
+    fr: "Vous payez votre commande à {studio} à sa réception.",
+  },
   paidSubject: {
     de: "Zahlung für deine Bestellung {order} erhalten",
     en: "Payment received for your order {order}",
@@ -358,6 +365,30 @@ const printStudioPhrases = {
     it: "Apri l'ordine",
     fi: "Avoin tilaus",
   fr: "Ouvrir la commande" },
+  digestSubject: {
+    de: "{n} neue Print-Bestellungen",
+    en: "{n} new print orders",
+    it: "{n} nuovi ordini di stampa",
+    fi: "{n} uutta print-tilausta",
+    fr: "{n} nouvelles commandes d'impression" },
+  digestIntro: {
+    de: "In kurzer Zeit sind viele Bestellungen eingegangen, deshalb stehen sie hier zusammen:",
+    en: "Many orders came in within a short time, so here they are together:",
+    it: "In poco tempo sono arrivati molti ordini, quindi li trovi qui insieme:",
+    fi: "Lyhyessä ajassa tuli monta tilausta, joten ne ovat tässä yhdessä:",
+    fr: "De nombreuses commandes sont arrivées en peu de temps, les voici donc réunies :" },
+  digestMore: {
+    de: "… und {n} weitere im Studio.",
+    en: "… and {n} more in the studio.",
+    it: "… e altri {n} nello studio.",
+    fi: "… ja {n} muuta studiossa.",
+    fr: "… et {n} de plus dans le studio." },
+  openOrders: {
+    de: "Bestellungen öffnen",
+    en: "Open orders",
+    it: "Apri gli ordini",
+    fi: "Avaa tilaukset",
+    fr: "Ouvrir les commandes" },
 } satisfies Record<string, Phrase>;
 
 export function tmplPrintOrderConfirmGuest(opts: {
@@ -366,6 +397,8 @@ export function tmplPrintOrderConfirmGuest(opts: {
   branding?: MailBranding;
   supportEmail: string;
   order: OrderLike;
+  /** Online order, sent once it is paid: this mail confirms both. */
+  paid?: boolean;
   locale?: MailLocale;
 }): { subject: string; text: string; html: string } {
   const { studioName, supportEmail, order, branding } = opts;
@@ -377,11 +410,19 @@ export function tmplPrintOrderConfirmGuest(opts: {
     name: order.guestName,
   };
   const subject = phrase(P.confirmSubject, l, vars);
+  const intro = phrase(opts.paid ? P.paidBody : P.thanks, l, vars);
+  const next = opts.paid
+    ? phrase(P.inProduction, l)
+    : order.paymentMode === "offline_invoice"
+      ? phrase(P.offlineInvoice, l, vars)
+      : order.paymentMode === "cash_on_delivery"
+        ? phrase(P.payOnDelivery, l, vars)
+        : phrase(P.awaitingOnlinePayment, l, vars);
 
   const text =
     `${phrase(P.greeting, l, vars)}
 
-${phrase(P.thanks, l, vars)}
+${intro}
 
 ${phrase(P.orderNumber, l)}: ${order.orderNumber}
 
@@ -396,11 +437,7 @@ ${phrase(P.total, l)}: ${formatPrice(order.totalCents, order.currency, l)}
 ${phrase(P.deliveryAddress, l)}:
 ${formatAddress(order.shippingAddress)}
 
-${
-  order.paymentMode === "offline_invoice"
-    ? phrase(P.offlineInvoice, l, vars)
-    : phrase(P.awaitingOnlinePayment, l, vars)
-}
+${next}
 
 ${printSupport(supportEmail) ? phrase(P.questions, l, { contact: printSupport(supportEmail)! }) : ""}
 
@@ -412,7 +449,7 @@ ${studioName}`;
     branding,
     bodyHtml: `
   <p>${escapeHtml(phrase(P.greeting, l, vars))}</p>
-  <p>${escapeHtml(phrase(P.thanks, l, { studio: studioName }))}</p>
+  <p>${escapeHtml(intro)}</p>
   <p style="background:#f5f5f5;padding:10px 14px;border-radius:4px;display:inline-block;">
     ${escapeHtml(phrase(P.orderNumber, l))}: <strong style="font-family:monospace;">${order.orderNumber}</strong>
   </p>
@@ -427,11 +464,7 @@ ${studioName}`;
   <h3 style="margin-top:24px;">${escapeHtml(phrase(P.deliveryAddress, l))}</h3>
   <pre style="font-family:inherit;white-space:pre-wrap;margin:0;color:#444;">${escapeHtml(formatAddress(order.shippingAddress))}</pre>
   <p style="margin-top:24px;color:#444;">
-    ${
-      order.paymentMode === "offline_invoice"
-        ? escapeHtml(phrase(P.offlineInvoice, l, { studio: studioName }))
-        : escapeHtml(phrase(P.awaitingOnlinePayment, l, { studio: studioName }))
-    }
+    ${escapeHtml(next)}
   </p>
   <p style="color:#888;font-size:13px;margin-top:24px;">
     ${printSupport(supportEmail) ? `${escapeHtml(phrase(P.questionsLabel, l))} <a href="mailto:${escapeHtml(printSupport(supportEmail)!)}">${escapeHtml(printSupport(supportEmail)!)}</a>` : ""}
@@ -530,6 +563,49 @@ ${orderUrl}`;
   });
 
   return { subject, text, html };
+}
+
+/** Several new orders in one mail, when too many came in for one mail each. */
+export function tmplPrintOrderDigestStudio(opts: {
+  orders: Array<
+    Pick<OrderLike, "orderNumber" | "guestName" | "totalCents" | "currency">
+  >;
+  /** All of them; `orders` may be fewer. */
+  total: number;
+  baseUrl: string;
+  branding?: MailBranding;
+  locale?: MailLocale;
+}): { subject: string; text: string; html: string } {
+  const l = opts.locale ?? instanceMailLocale();
+  const S = printStudioPhrases;
+  const url = `${opts.baseUrl.replace(/\/+$/, "")}/studio/print-shop/orders`;
+  const subject = phrase(S.digestSubject, l, { n: opts.total });
+  const intro = phrase(S.digestIntro, l);
+  const lines = opts.orders.map(
+    (o) =>
+      `${o.orderNumber} — ${o.guestName} — ${formatPrice(o.totalCents, o.currency, l)}`
+  );
+  const hidden = opts.total - opts.orders.length;
+  const more = hidden > 0 ? phrase(S.digestMore, l, { n: hidden }) : null;
+  return {
+    subject,
+    text:
+      `${intro}\n\n${lines.join("\n")}\n\n` +
+      (more ? `${more}\n\n` : "") +
+      `${phrase(S.openOrders, l)}: ${url}`,
+    html: renderMailLayout({
+      locale: l,
+      branding: opts.branding,
+      bodyHtml: `
+  <p>${escapeHtml(intro)}</p>
+  <p>${lines.map(escapeHtml).join("<br>")}</p>
+  ${more ? `<p>${escapeHtml(more)}</p>` : ""}
+  <p style="margin-top:24px;">
+    ${mailButton(url, phrase(S.openOrders, l), opts.branding?.accentColor)}
+  </p>
+`,
+    }),
+  };
 }
 
 // =============================================================================

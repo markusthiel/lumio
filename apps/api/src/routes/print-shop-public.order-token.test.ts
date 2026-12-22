@@ -25,6 +25,9 @@ const createOrder = vi.hoisted(() => vi.fn());
 const priceCart = vi.hoisted(() => vi.fn());
 const createPaymentIntentForOrder = vi.hoisted(() => vi.fn());
 
+vi.mock("../services/outbound-mail-gate.js", () => ({
+  canSendExternalMail: vi.fn().mockResolvedValue(true),
+}));
 vi.mock("../db.js", () => ({
   prisma: {
     tenantPrintShopConfig: {
@@ -54,6 +57,10 @@ vi.mock("../services/print/providers.js", () => ({
 vi.mock("../services/print/shop.js", () => ({
   getInvoiceSettings: vi.fn(),
   resolveDefaultCountry: vi.fn(),
+}));
+vi.mock("../services/print/checkout-limits.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/print/checkout-limits.js")>()),
+  reserveCheckout: vi.fn().mockResolvedValue(true),
 }));
 
 // In-memory stand-in for the Redis counters behind the e-mail check. Each
@@ -122,6 +129,7 @@ function order(orderNumber: string, galleryId: string, hash: string | null) {
     shippingCents: 500,
     taxCents: 240,
     totalCents: 1500,
+    events: [],
     items: [],
     shippingMethod: { name: "DHL" },
     trackingNumber: "TRACK-1",

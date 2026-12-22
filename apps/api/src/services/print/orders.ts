@@ -11,7 +11,9 @@ import type { Prisma } from "@prisma/client";
 import { galleryFilesWhere } from "../../lib/gallery-files.js";
 import { prisma } from "../../db.js";
 import { logger } from "../../logger.js";
-import { sendMail } from "../mail.js";
+import { sendMail, type MailMessage } from "../mail.js";
+import { canSendExternalMail } from "../outbound-mail-gate.js";
+import { mayMailNow } from "../mail-cooldown.js";
 import { resolveUnitPriceForQuantity, type PriceTierInput } from "./pricing-tiers.js";
 import {
   CheckoutValidationError,
@@ -22,7 +24,9 @@ import {
 } from "./customer-data.js";
 import { getInvoiceSettings } from "./shop.js";
 import { newConfirmationToken } from "./confirmation-token.js";
-import { PrintOrderError } from "./order-error.js";
+import { CartError, PrintOrderError } from "./order-error.js";
+import { AFTER_PAYMENT } from "./order-events.js";
+import { claimOrderMail } from "./mail-marker.js";
 import {
   tmplPrintOrderConfirmGuest,
   tmplPrintOrderPaidGuest,
@@ -40,14 +44,45 @@ import {
   tenantMailLocale,
 } from "../mail-i18n.js";
 
-// Order-Number: LP-YYYYMMDD-XXXX, mit XXXX = 4 hex random.
-// Kurz genug zum telefonieren, lang genug fuer Eindeutigkeit.
+// Order-Number: LP-YYYYMMDD-XXXXXXXXXX, 10 random hex digits. Still short
+// enough to read out on the phone. Orders from before have 4 digits; their
+// numbers stay valid.
 import { randomBytes } from "node:crypto";
+
+/** Random bytes in an order number. The number is unique across all studios,
+ *  so two bytes (65,536 a day) collided on busy days; five do not. */
+const ORDER_NUMBER_RANDOM_BYTES = 5;
+/** Attempts to store an order before a number collision is given up on. */
+const ORDER_NUMBER_ATTEMPTS = 3;
+
 function generateOrderNumber(): string {
   const now = new Date();
   const yyyymmdd = `${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, "0")}${String(now.getUTCDate()).padStart(2, "0")}`;
-  const rand = randomBytes(2).toString("hex").toUpperCase();
+  const rand = randomBytes(ORDER_NUMBER_RANDOM_BYTES).toString("hex").toUpperCase();
   return `LP-${yyyymmdd}-${rand}`;
+}
+
+/** Runs `create` with a new order number, and again with another one when
+ *  that number is already taken. */
+async function withOrderNumber<T>(
+  create: (orderNumber: string) => Promise<T>
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await create(generateOrderNumber());
+    } catch (err) {
+      if (attempt >= ORDER_NUMBER_ATTEMPTS || !isOrderNumberTaken(err)) throw err;
+    }
+  }
+}
+
+function isOrderNumberTaken(err: unknown): boolean {
+  const e = err as { code?: unknown; meta?: { target?: unknown } } | null;
+  return (
+    e?.code === "P2002" &&
+    Array.isArray(e.meta?.target) &&
+    e.meta.target.includes("orderNumber")
+  );
 }
 
 // =============================================================================
@@ -113,6 +148,15 @@ export function resolveShippingCents(
   return priceCents;
 }
 
+/** Whether a shipping method delivers to a country. An empty list means all
+ *  countries. Mirrored in the frontend's lib/print-delivery.ts. */
+function servesCountry(countries: string[], country: string): boolean {
+  return (
+    countries.length === 0 ||
+    countries.some((c) => c.toUpperCase() === country.toUpperCase())
+  );
+}
+
 export interface VariantFinishOptionInfo {
   id: string;
   name: string;
@@ -163,10 +207,10 @@ export function resolveCartItemPricing(
     if (v.finishOptions.length > 0) {
       finishOption = v.finishOptions.find((f) => f.id === i.finishOptionId) ?? null;
       if (!finishOption) {
-        throw new Error(`Finish option required for variant ${i.variantId}`);
+        throw new CartError(`Finish option required for variant ${i.variantId}`);
       }
     } else if (i.finishOptionId) {
-      throw new Error(`Variant ${i.variantId} has no finish options`);
+      throw new CartError(`Variant ${i.variantId} has no finish options`);
     }
     const unit = tierUnit + (finishOption?.priceDeltaCents ?? 0);
 
@@ -224,9 +268,12 @@ export async function priceCart(opts: {
   galleryId: string;
   items: CartItemInput[];
   shippingMethodId: string | null;
+  /** Country the prints are sent to. Null = not known yet (preview while the
+   *  address is being typed); createOrder() always passes it. */
+  shippingCountry?: string | null;
 }): Promise<PricingResult> {
   if (opts.items.length === 0) {
-    throw new Error("Cart leer");
+    throw new CartError("Cart leer");
   }
 
   // Tenant-Config holen (VAT, Currency, Fee-Override)
@@ -234,7 +281,7 @@ export async function priceCart(opts: {
     where: { tenantId: opts.tenantId },
   });
   if (!cfg || !cfg.enabled) {
-    throw new Error("Print-Shop nicht aktiv");
+    throw new CartError("Print-Shop nicht aktiv");
   }
 
   // Plan-Fee-Default holen
@@ -262,7 +309,7 @@ export async function priceCart(opts: {
   });
   const variantMap = new Map(variants.map((v) => [v.id, v]));
   if (variantMap.size !== new Set(variantIds).size) {
-    throw new Error("Eine Variante ist nicht (mehr) verfuegbar");
+    throw new CartError("Eine Variante ist nicht (mehr) verfuegbar");
   }
 
   // Files verifizieren — muessen in der Galerie liegen + tenant-owned.
@@ -307,7 +354,17 @@ export async function priceCart(opts: {
         enabled: true,
       },
     });
-    if (!sm) throw new Error("Versandmethode unbekannt");
+    if (!sm) throw new CartError("Versandmethode unbekannt");
+    if (
+      !sm.isPickup &&
+      opts.shippingCountry &&
+      !servesCountry(sm.countries, opts.shippingCountry)
+    ) {
+      throw new CartError(
+        "Diese Versandart liefert nicht in das gewählte Land.",
+        "shipping_country_unsupported"
+      );
+    }
     shippingCents = resolveShippingCents(
       sm.priceCents,
       sm.freeShippingThresholdCents,
@@ -366,6 +423,9 @@ export interface CheckoutInput extends CheckoutCustomerInput {
   shippingAddress: CheckoutAddressInput | null;
   paymentMode: "stripe_connect" | "offline_invoice";
   guestNote?: string | null;
+  /** Take the order without writing to the buyer before it is paid or
+   *  accepted: too many such mails went out (checkout-limits.ts). */
+  withholdBuyerMail?: boolean;
 }
 
 /** When the studio hears about a new order. An offline_invoice order is
@@ -407,9 +467,10 @@ export async function createOrder(input: CheckoutInput): Promise<{
     galleryId: input.galleryId,
     items: input.items,
     shippingMethodId: input.shippingMethodId,
+    shippingCountry: input.shippingAddress?.countryCode ?? null,
   });
   if (!totals.isPickupDelivery && !input.shippingAddress) {
-    throw new Error("Lieferadresse erforderlich fuer diese Versandmethode");
+    throw new CartError("Lieferadresse erforderlich fuer diese Versandmethode");
   }
   // A courier needs a phone number; pickup does not. Only known now, once
   // priceCart() has resolved the shipping method.
@@ -431,13 +492,20 @@ export async function createOrder(input: CheckoutInput): Promise<{
     where: { id: input.items[0].variantId },
     include: { printProduct: { select: { providerKey: true } } },
   });
-  if (!firstVariant) throw new Error("Variante nicht gefunden");
+  if (!firstVariant) throw new CartError("Variante nicht gefunden");
   const providerKey = firstVariant.printProduct.providerKey;
 
-  const orderNumber = generateOrderNumber();
   const confirmation = newConfirmationToken();
 
-  const order = await prisma.$transaction(async (tx) => {
+  // Nobody has checked the address yet. For an online order the payment does
+  // that in effect, so the buyer hears from us once it is through. The same
+  // goes for other orders when the mail has to be withheld.
+  const mailBuyerNow =
+    input.paymentMode !== "stripe_connect" &&
+    !input.withholdBuyerMail &&
+    (await canSendExternalMail(input.tenantId));
+
+  const insertOrder = (orderNumber: string) => prisma.$transaction(async (tx) => {
     await lockOrderableFiles(
       tx,
       totals.items.map((i) => i.fileId)
@@ -493,31 +561,51 @@ export async function createOrder(input: CheckoutInput): Promise<{
             {
               eventType: "created",
               actor: "guest",
-              data: { paymentMode: input.paymentMode } as never,
+              data: {
+                paymentMode: input.paymentMode,
+                ...(mailBuyerNow ? {} : { buyerMail: AFTER_PAYMENT }),
+              } as never,
             },
-            // Audit marker only (shown in the order timeline); nothing reads
-            // it to decide whether to send. The mail below is sent once
-            // because createOrder() is the only path that creates an order.
-            {
-              eventType: "mails_sent_created",
-              actor: "system",
-              data: {} as never,
-            },
+            // Shown in the order timeline, and tells buyerMailIsDue() that the
+            // buyer already has the order in writing.
+            ...(mailBuyerNow
+              ? [
+                  {
+                    eventType: "mails_sent_created",
+                    actor: "system",
+                    data: {} as never,
+                  },
+                ]
+              : []),
           ],
         },
       },
     });
   });
+  const { id: orderId, orderNumber } = await withOrderNumber(
+    async (orderNumber) => ({ ...(await insertOrder(orderNumber)), orderNumber })
+  );
 
   // Order received: tell the customer (and the studio, for an offline
   // invoice — see studioNewOrderMailTrigger). The order is still
   // 'pending_payment' here; the payment mail follows once it is paid.
-  void sendOrderMails(order.id, "created").catch((err) =>
-    logger.warn({ err, orderId: order.id }, "print.order.mail_failed")
-  );
+  if (input.paymentMode !== "stripe_connect") {
+    void (async () => {
+      // Over a mail limit the studio gets one mail for several orders.
+      if (
+        input.withholdBuyerMail &&
+        !(await mayMailNow("order", input.galleryId, orderId))
+      ) {
+        return;
+      }
+      await sendOrderMails(orderId, mailBuyerNow ? "created" : "created_studio");
+    })().catch((err) =>
+      logger.warn({ err, orderId }, "print.order.mail_failed")
+    );
+  }
 
   return {
-    orderId: order.id,
+    orderId,
     orderNumber,
     confirmationToken: confirmation.token,
     totals,
@@ -854,33 +942,17 @@ export async function transitionOrder(
     // Production-ready from here on, same as a paid order: render the
     // print files now (only reachable once, from 'pending_payment').
     enqueuePrintRenders(orderId);
+    // The buyer may not have been written to yet. Now that the studio has
+    // accepted the order, they are.
+    await mailAcceptedOrderToBuyer(orderId, order.tenantId);
   } else if (t.type === "mark_paid" || t.type === "collect_payment") {
     // Marker VOR dem Mail-Versand setzen (nicht danach) — sonst findet
     // der print-mail-sweeper (laeuft alle 30s) dieselbe Order noch
     // ohne Marker und verschickt die 'paid'-Mail ein zweites Mal.
-    //
-    // Existence-check + create in einer Transaktion, gleiches Muster
-    // wie print-mail-sweeper.ts's runOnce() — verhindert, dass zwei
-    // (fast) gleichzeitige mark_paid-Aufrufe (Doppelklick, ein
-    // wiederholter Request) beide ihren eigenen Marker anlegen und
-    // beide die Mail verschicken. Nur wer den Marker tatsaechlich
-    // anlegt, verschickt auch — der Verlierer des Race sieht einen
-    // bereits existierenden Marker und ueberspringt den Versand.
-    const markerCreated = await prisma.$transaction(async (tx) => {
-      const existingMarker = await tx.printOrderEvent.findFirst({
-        where: { printOrderId: orderId, eventType: "mails_sent_paid" },
-        select: { id: true },
-      });
-      if (existingMarker) return false;
-      await tx.printOrderEvent.create({
-        data: {
-          printOrderId: orderId,
-          eventType: "mails_sent_paid",
-          actor: "system",
-          data: { trigger: `${t.type}_transition` } as never,
-        },
-      });
-      return true;
+    // Nur wer den Marker tatsaechlich anlegt, verschickt auch: Doppelklick,
+    // wiederholter Request und Sweeper sperren sich ueber die Bestellung.
+    const markerCreated = await claimOrderMail(orderId, "mails_sent_paid", {
+      trigger: `${t.type}_transition`,
     });
     if (markerCreated) {
       void sendOrderMails(orderId, "paid").catch((err) =>
@@ -899,6 +971,39 @@ export async function transitionOrder(
       logger.warn({ err, orderId }, "print.order.mail_failed")
     );
   }
+}
+
+/** True while the buyer has not been sent the order yet. */
+async function buyerMailIsDue(orderId: string): Promise<boolean> {
+  const waiting = await prisma.printOrderEvent.findFirst({
+    where: {
+      printOrderId: orderId,
+      eventType: "created",
+      data: { path: ["buyerMail"], equals: AFTER_PAYMENT },
+    },
+    select: { id: true },
+  });
+  if (!waiting) return false;
+  const sent = await prisma.printOrderEvent.findFirst({
+    where: { printOrderId: orderId, eventType: "mails_sent_created" },
+    select: { id: true },
+  });
+  return !sent;
+}
+
+/** Sends the 'created' mail of an order the studio has accepted without a
+ *  payment, unless the buyer already got it. */
+async function mailAcceptedOrderToBuyer(
+  orderId: string,
+  tenantId: string
+): Promise<void> {
+  if (!(await buyerMailIsDue(orderId))) return;
+  // No marker then: it would say that the buyer has been written to.
+  if (!(await canSendExternalMail(tenantId))) return;
+  if (!(await claimOrderMail(orderId, "mails_sent_created"))) return;
+  void sendOrderMails(orderId, "created").catch((err) =>
+    logger.warn({ err, orderId }, "print.order.mail_failed")
+  );
 }
 
 /** One timeline entry per refund that Stripe is still working on, however
@@ -961,14 +1066,22 @@ function extractEventData(
 /**
  * Versendet die Mails fuer einen Order-Lifecycle-Event:
  *   - created:          Endkunde (Bestellung eingegangen); Studio nur bei
- *                       offline_invoice (siehe studioNewOrderMailTrigger)
+ *                       offline_invoice (siehe studioNewOrderMailTrigger).
+ *                       Not sent for an online order that waits for its
+ *                       payment
+ *   - created_studio:   only the studio half of 'created', when the mail to
+ *                       the buyer is withheld
  *   - paid:             Endkunde (Zahlung erhalten); Studio nur bei
- *                       stripe_connect (neue, bezahlte Bestellung)
+ *                       stripe_connect (neue, bezahlte Bestellung). A buyer
+ *                       who has not got the order yet gets it here
  *   - paid_studio:      only the studio half of 'paid', for a payment that
- *                       was found long after it was made
+ *                       was found long after it was made. The buyer hears
+ *                       of it only if they have not got the order yet
  *   - late_payment:     studio only — paid online although the order was no
  *                       longer waiting for it
  *   - shipped / ready_for_pickup: nur Endkunde
+ * Mails to the buyer are skipped for studios that may not write to
+ * strangers (services/outbound-mail-gate.ts).
  * Wird intern von createOrder() und transitionOrder() aufgerufen.
  * Plus extern vom print-mail-sweeper fuer Webhook-getriggerte paid-
  * Transitions (Stripe).
@@ -977,6 +1090,7 @@ export async function sendOrderMails(
   orderId: string,
   trigger:
     | "created"
+    | "created_studio"
     | "paid"
     | "paid_studio"
     | "late_payment"
@@ -1032,18 +1146,24 @@ export async function sendOrderMails(
     ? normalizeLocale(owner.locale)
     : instanceMailLocale();
 
-  if (trigger === "created") {
+  const mayMailBuyer = await canSendExternalMail(order.tenantId);
+  const mailBuyer = async (mail: Omit<MailMessage, "to">) => {
+    if (mayMailBuyer) await sendMail({ to: order.guestEmail, ...mail });
+  };
+
+  if (trigger === "created" || trigger === "created_studio") {
     // Endkunde: Bestellung eingegangen
-    await sendMail({
-      to: order.guestEmail,
-      ...tmplPrintOrderConfirmGuest({
-        branding: mailBranding,
-        studioName,
-        supportEmail,
-        order: orderForMail,
-        locale: guestLocale,
-      }),
-    });
+    if (trigger === "created") {
+      await mailBuyer(
+        tmplPrintOrderConfirmGuest({
+          branding: mailBranding,
+          studioName,
+          supportEmail,
+          order: orderForMail,
+          locale: guestLocale,
+        })
+      );
+    }
     // Studio: Eingang (nur offline_invoice — Stripe-Bestellungen erst bei Zahlung)
     if (
       ownerEmail &&
@@ -1064,17 +1184,27 @@ export async function sendOrderMails(
     }
   } else if (trigger === "paid" || trigger === "paid_studio") {
     // Endkunde: Zahlung erhalten.
-    if (trigger === "paid") {
-      await sendMail({
-        to: order.guestEmail,
-        ...tmplPrintOrderPaidGuest({
+    if (await buyerMailIsDue(orderId)) {
+      await mailBuyer(
+        tmplPrintOrderConfirmGuest({
+          branding: mailBranding,
+          studioName,
+          supportEmail,
+          order: orderForMail,
+          paid: true,
+          locale: guestLocale,
+        })
+      );
+    } else if (trigger === "paid") {
+      await mailBuyer(
+        tmplPrintOrderPaidGuest({
           branding: mailBranding,
           studioName,
           supportEmail,
           order: orderForMail,
           locale: guestLocale,
-        }),
-      });
+        })
+      );
     }
     // Studio: bezahlte Stripe-Bestellung. Offline-Rechnungen kennt das
     // Studio schon aus der 'created'-Mail (und bestaetigt die Zahlung selbst).
@@ -1110,26 +1240,24 @@ export async function sendOrderMails(
       });
     }
   } else if (trigger === "shipped") {
-    await sendMail({
-      to: order.guestEmail,
-      ...tmplPrintOrderShippedGuest({
+    await mailBuyer(
+      tmplPrintOrderShippedGuest({
         branding: mailBranding,
         studioName,
         supportEmail,
         order: orderForMail,
         locale: guestLocale,
-      }),
-    });
+      })
+    );
   } else if (trigger === "ready_for_pickup") {
-    await sendMail({
-      to: order.guestEmail,
-      ...tmplPrintOrderReadyForPickupGuest({
+    await mailBuyer(
+      tmplPrintOrderReadyForPickupGuest({
         branding: mailBranding,
         studioName,
         supportEmail,
         order: orderForMail,
         locale: guestLocale,
-      }),
-    });
+      })
+    );
   }
 }
