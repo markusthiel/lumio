@@ -262,3 +262,14 @@ def test_tasks_use_the_isolated_decoder():
     for name in ("process_raw.py", "process_appearance_asset.py"):
         assert "decode_raw(" in (WORKER_DIR / "tasks" / name).read_text(), name
     assert os.path.exists(raw_decoder._CHILD)
+
+
+@needs_rawpy
+def test_sensor_over_the_pixel_limit_is_not_demosaiced(tmp_path):
+    from image_limits import ImageTooLargeError
+
+    # The header declares 400 MP; the data behind it is tiny.
+    make_dng(tmp_path / "source.raw", 64, 64, declared=(20_000, 20_000))
+    with pytest.raises(ImageTooLargeError):
+        _decode(tmp_path)
+    assert not (tmp_path / "preview.jpg").exists()

@@ -35,8 +35,10 @@ from db import (
     set_taken_at,
     upsert_rendition,
 )
+from error_codes import IMAGE_TOO_LARGE
 from exif_meta import extract_all
 from hashing import sha256_file
+from image_limits import ImageTooLargeError
 from raw_decoder import decode_raw
 from rt import file_status as _publish_status
 from storage import download_to_file, rendition_key, upload_file
@@ -74,6 +76,15 @@ def generate_raw_preview(self, file_id: str) -> dict:
     try:
         _process(file_row)
         return {"file_id": file_id, "status": "ready"}
+    except ImageTooLargeError as err:
+        # Another attempt would fail the same way, see process_file.
+        log.warning("process_raw.image_too_large", file_id=file_id, err=str(err))
+        try:
+            status = mark_file_failed(file_id, IMAGE_TOO_LARGE) or "failed"
+            _publish_status(file_row["gallery_id"], file_id, status)
+        except Exception as mark_err:
+            raise self.retry(exc=err) from mark_err
+        return {"file_id": file_id, "status": "failed"}
     except Exception as err:
         log.exception("process_raw.failed", file_id=file_id, err=str(err))
         try:

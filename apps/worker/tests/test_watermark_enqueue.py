@@ -11,7 +11,6 @@ import sys
 import types
 
 sys.modules.setdefault("pyvips", types.ModuleType("pyvips"))
-sys.modules.setdefault("rawpy", types.ModuleType("rawpy"))
 os.environ.setdefault("S3_ENDPOINT", "http://localhost:9000")
 os.environ.setdefault("S3_BUCKET", "test")
 os.environ.setdefault("S3_ACCESS_KEY", "test")
@@ -26,6 +25,7 @@ import tasks.process_file as pf
 import tasks.process_pdf as pp
 import tasks.process_raw as pr
 import watermark_queue
+from raw_decoder import RawResult
 
 ROW = {"id": "f1", "gallery_id": "g1", "tenant_id": "t1", "storage_key": "k"}
 WATERMARK_TASK = "tasks.process_watermark.generate"
@@ -59,8 +59,8 @@ def steps(monkeypatch) -> list[tuple]:
     monkeypatch.setattr(pf, "render_image_sizes", render)
     monkeypatch.setattr(pp, "render_image_sizes", render)
     monkeypatch.setattr(imaging, "render_image_sizes", render)
-    monkeypatch.setattr(pr, "_extract_or_demosaic", lambda *_a: "embedded_jpeg")
-    monkeypatch.setattr(pr, "_read_sensor_size", lambda _p: (None, None))
+    monkeypatch.setattr(pr, "decode_raw",
+                        lambda *_a: RawResult("embedded_jpeg", None, None))
     monkeypatch.setattr(pp, "_render_pages_to_png", lambda *_a: ["p1", "p2"])
     monkeypatch.setattr(pp, "set_page_count", lambda *_a: None)
 

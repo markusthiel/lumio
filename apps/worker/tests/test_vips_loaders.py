@@ -35,6 +35,8 @@ NEEDED_LOADERS = {
 class _FakeImage:
     width = 40
     height = 30
+    bands = 3
+    format = "uchar"
 
     def autorot(self):
         return self

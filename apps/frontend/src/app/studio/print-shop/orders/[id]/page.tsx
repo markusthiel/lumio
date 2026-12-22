@@ -20,6 +20,7 @@ import { StatusBadge } from "../page";
 import { useT, useFormat} from "@/lib/i18n";
 import type { Formatters } from "@/lib/i18n/format";
 import { useErrorText } from "@/lib/error-i18n";
+import { fileErrorText } from "@/lib/file-error-text";
 import { useConfirm, usePrompt } from "@/components/ui/dialogs";
 
 export default function OrderDetailPage({
@@ -513,7 +514,7 @@ export default function OrderDetailPage({
                       // schneiden und soll wissen, warum.
                       <span
                         className="text-semantic-danger"
-                        title={it.printFileError}
+                        title={fileErrorText(t, it.printFileError)}
                       >
                         {t("orderDetail.cropRenderFailed")}
                       </span>

@@ -43,7 +43,7 @@ def test_oversized_psd_fails_without_retry(monkeypatch, recorded):
     result = pf.generate_renditions.apply(args=["f1"]).get()
     assert result == {"file_id": "f1", "status": "failed"}
     assert len(attempts) == 1
-    assert recorded["failed"] == [("f1", "PSD composite too large: 60000x60000")]
+    assert recorded["failed"] == [("f1", "image_too_large")]
     assert recorded["status"] == ["failed"]
 
 

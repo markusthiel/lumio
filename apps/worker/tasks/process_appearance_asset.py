@@ -35,6 +35,8 @@ import structlog
 from app import app  # isort: skip
 import db
 import storage
+from error_codes import IMAGE_TOO_LARGE
+from image_limits import ImageTooLargeError
 from imaging import open_image, probe_dimensions
 from raw_decoder import decode_raw
 
@@ -149,6 +151,8 @@ def optimize(self, tenant_id: str, kind: str) -> dict:
                 decode_raw(src_path, jpeg_path)
                 work_path = jpeg_path
                 already_target = False
+            except ImageTooLargeError as err:
+                return _too_large(tenant_id, err)
             except Exception as err:
                 log.warning(
                     "appearance.raw_demosaic_failed",
@@ -160,6 +164,8 @@ def optimize(self, tenant_id: str, kind: str) -> dict:
 
         try:
             width, height = probe_dimensions(work_path, autorotate=True)
+        except ImageTooLargeError as err:
+            return _too_large(tenant_id, err)
         except Exception as err:
             # libvips kann das Format evtl. nicht direkt öffnen (z.B.
             # JPEG 2000 ohne OpenJPEG-Support). Wenn es noch das Original
@@ -279,6 +285,11 @@ def optimize(self, tenant_id: str, kind: str) -> dict:
             "resized": needs_resize,
             "converted": not already_target,
         }
+
+
+def _too_large(tenant_id: str, err: ImageTooLargeError) -> dict:
+    log.warning("appearance.image_too_large", tenantId=tenant_id, err=str(err))
+    return {"ok": False, "reason": IMAGE_TOO_LARGE}
 
 
 def _transcode_via_pillow(src_path: str, tmpdir: str) -> str | None:

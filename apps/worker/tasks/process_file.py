@@ -34,10 +34,12 @@ from db import (
     set_taken_at,
     upsert_rendition,
 )
+from error_codes import IMAGE_TOO_LARGE
 from exif_meta import extract_all
 from hashing import sha256_file
+from image_limits import ImageTooLargeError
 from imaging import render_image_sizes
-from psd import PsdTooLargeError, flatten_psd_to_png, is_psd
+from psd import flatten_psd_to_png, is_psd
 from rt import file_status as _publish_status
 from storage import (
     download_to_file,
@@ -88,12 +90,12 @@ def generate_renditions(self, file_id: str) -> dict:
     try:
         _process(file_row)
         return {"file_id": file_id, "status": "ready"}
-    except PsdTooLargeError as err:
+    except ImageTooLargeError as err:
         # Rejected from the header alone: another attempt would download
         # the (possibly multi-GB) original again just to fail the same way.
-        log.warning("process_file.psd_too_large", file_id=file_id, err=str(err))
+        log.warning("process_file.image_too_large", file_id=file_id, err=str(err))
         try:
-            status = mark_file_failed(file_id, str(err)) or "failed"
+            status = mark_file_failed(file_id, IMAGE_TOO_LARGE) or "failed"
             _publish_status(file_row["gallery_id"], file_id, status)
         except Exception as mark_err:
             # The failure could not be recorded: retry, so the file does

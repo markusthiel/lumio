@@ -24,6 +24,8 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from image_limits import MAX_IMAGE_PIXELS, ImageTooLargeError
+
 _CHILD = str(Path(__file__).with_name("raw_child.py"))
 
 # Wall time for one file. A full demosaic takes seconds on a server and a
@@ -49,14 +51,15 @@ class RawResult:
 
 def decode_raw(src_path: str, out_jpeg: str) -> RawResult:
     """Writes the embedded preview, or a demosaiced image if there is none,
-    as JPEG to `out_jpeg`."""
+    as JPEG to `out_jpeg`. Raises ImageTooLargeError when only a demosaic
+    is possible and the sensor image is over the limit."""
     # A file instead of a pipe: the child's size limit applies to it, so
     # endless output cannot fill the worker's memory.
     with tempfile.TemporaryFile() as stdout:
         try:
             proc = subprocess.run(
                 # -I: ignore the working directory and user site-packages.
-                [sys.executable, "-I", _CHILD, src_path, out_jpeg],
+                [sys.executable, "-I", _CHILD, src_path, out_jpeg, str(MAX_IMAGE_PIXELS)],
                 # Nothing from the worker. glibc reserves 64 MB of address
                 # space per malloc arena, which would eat into RLIMIT_AS.
                 env={"MALLOC_ARENA_MAX": "2"},
@@ -71,6 +74,8 @@ def decode_raw(src_path: str, out_jpeg: str) -> RawResult:
     if proc.returncode < 0:
         raise RawDecodeError(f"RAW decoder stopped by signal {-proc.returncode}")
     result = _parse(output)
+    if result.get("too_large"):
+        raise ImageTooLargeError("RAW image too large to demosaic")
     if "error" in result:
         text = "".join(c if c.isprintable() else " " for c in str(result["error"]))
         raise RawDecodeError(f"RAW file could not be decoded: {text[:300]}")

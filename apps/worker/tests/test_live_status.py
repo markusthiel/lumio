@@ -8,7 +8,6 @@ import sys
 import types
 
 sys.modules.setdefault("pyvips", types.ModuleType("pyvips"))
-sys.modules.setdefault("rawpy", types.ModuleType("rawpy"))
 os.environ.setdefault("S3_ENDPOINT", "http://localhost:9000")
 os.environ.setdefault("S3_BUCKET", "test")
 os.environ.setdefault("S3_ACCESS_KEY", "test")
@@ -23,6 +22,8 @@ import tasks.process_file as pf
 import tasks.process_pdf as pp
 import tasks.process_raw as pr
 import tasks.process_video as pv
+from image_limits import ImageTooLargeError
+from raw_decoder import RawResult
 
 ROW = {"id": "f1", "gallery_id": "g1", "tenant_id": "t1", "storage_key": "k",
        "size_bytes": 1, "original_filename": "x"}
@@ -42,10 +43,11 @@ def published(monkeypatch) -> list[str]:
     return out
 
 
+@pytest.mark.parametrize("error", [RuntimeError, ImageTooLargeError])
 @pytest.mark.parametrize("mod, task", TASKS, ids=["file", "raw", "pdf", "video"])
-def test_failure(monkeypatch, published, mod, task):
+def test_failure(monkeypatch, published, mod, task, error):
     def boom(*_a, **_kw):
-        raise RuntimeError("boom")
+        raise error("boom")
 
     monkeypatch.setattr(mod, "_process", boom)
     getattr(mod, task).apply(args=["f1"], throw=False)
@@ -68,8 +70,7 @@ def test_success(monkeypatch, published, mod):
         "_store_photo_meta": lambda *_a: None,
         "is_psd": lambda _p: False,
         "render_image_sizes": lambda **_kw: (10, 10),
-        "_extract_or_demosaic": lambda *_a: "embedded_jpeg",
-        "_read_sensor_size": lambda _p: (None, None),
+        "decode_raw": lambda *_a: RawResult("embedded_jpeg", None, None),
         "_render_pages_to_png": lambda *_a: ["p1"],
         "set_page_count": lambda *_a: None,
         "queue_watermark": lambda _f: None,

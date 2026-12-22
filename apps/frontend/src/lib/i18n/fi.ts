@@ -185,6 +185,8 @@ export const fi = {
       "Latausta ei voitu valmistella. Yritä uudelleen; jos ongelma jatkuu, ota yhteyttä studioon.",
     exportBuildFailed:
       "Tämän gallerian arkistoa ei voitu luoda. Muihin gallerioihin tämä ei vaikuta.",
+    imageTooLarge:
+      "Tässä kuvassa tai videossa on liikaa pikseleitä käsiteltäväksi. Lataa pienempi versio.",
   },
 
   nav: {
