@@ -4197,6 +4197,8 @@ export const api = {
       trackingCarrier?: string;
       trackingUrl?: string;
       reason?: string;
+      /** 'refund' only: the money was given back outside Lumio. */
+      external?: boolean;
       paymentReference?: string;
       paymentMethod?: "cash" | "card_pos" | "bank_transfer";
     }
@@ -4570,6 +4572,8 @@ export interface PrintOrderDetail {
   paymentMode: string;
   stripePaymentIntentId: string | null;
   stripeChargeId: string | null;
+  /** "stripe" | "external"; null while nothing was refunded. */
+  refundMethod: string | null;
   paymentReference: string | null;
   /** How a cash_on_delivery order was paid; null until collected. */
   paymentMethod: string | null;

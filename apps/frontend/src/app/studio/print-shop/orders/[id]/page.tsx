@@ -14,6 +14,7 @@
 import { use, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
+import { formatEventData } from "@/lib/print-order-events";
 import type { PrintOrderDetail } from "@/lib/api";
 import { Button, Input, Textarea } from "@/components/ui";
 import { StatusBadge } from "../page";
@@ -131,12 +132,13 @@ export default function OrderDetailPage({
   }, [load]);
 
   async function transition(
-    type: OrderTransition,
+    type: Exclude<OrderTransition, "refund_external">,
     extra?: {
       trackingNumber?: string;
       trackingCarrier?: string;
       trackingUrl?: string;
       reason?: string;
+      external?: boolean;
       paymentReference?: string;
       paymentMethod?: "cash" | "card_pos" | "bank_transfer";
     }
@@ -200,7 +202,18 @@ export default function OrderDetailPage({
       void transition(tr, { paymentReference });
       return;
     }
-    if (tr === "cancel" || tr === "refund") {
+    if (tr === "refund_external" || (tr === "refund" && isOnlineOrder(order))) {
+      const ok = await confirm({
+        message:
+          tr === "refund_external"
+            ? t("orderDetail.refundExternalConfirm")
+            : t("orderDetail.refundConfirm", {
+                amount: formatPrice(fmt, order!.totalCents, order!.currency),
+              }),
+      });
+      if (!ok) return;
+    }
+    if (tr === "cancel" || tr === "refund" || tr === "refund_external") {
       const verb =
         tr === "cancel" ? t("orderDetail.verbCancel") : t("orderDetail.verbRefund");
       const reason = await ask({
@@ -208,7 +221,11 @@ export default function OrderDetailPage({
         required: false,
       });
       if (reason === null) return; // dialog dismissed
-      void transition(tr, { reason });
+      if (tr === "refund_external") {
+        void transition("refund", { reason, external: true });
+      } else {
+        void transition(tr, { reason });
+      }
       return;
     }
     void transition(tr);
@@ -242,11 +259,23 @@ export default function OrderDetailPage({
   }
 
   // Status-spezifische Buttons
+  const holdsCharge = order.stripeChargeId !== null && order.refundMethod === null;
+  const isLatePayment =
+    holdsCharge && order.events.some((e) => e.eventType === "late_payment");
   const availableTransitions = transitionsForStatus(
     order.status,
     order.isPickupDelivery,
-    { paymentMode: order.paymentMode, paid: order.paidAt !== null }
+    {
+      paymentMode: order.paymentMode,
+      paid: order.paidAt !== null,
+      unrefundedCharge: holdsCharge,
+    }
   );
+  // Online money goes back through Stripe; one that was already given back
+  // elsewhere has to be recorded as such.
+  if (availableTransitions.includes("refund") && isOnlineOrder(order)) {
+    availableTransitions.push("refund_external");
+  }
   const isCodDue = order.paymentMode === "cash_on_delivery" && !order.paidAt;
 
   return (
@@ -265,6 +294,12 @@ export default function OrderDetailPage({
           }
         >
           {message.text}
+        </div>
+      )}
+
+      {isLatePayment && (
+        <div className="rounded-md border border-semantic-warning/30 bg-semantic-warning/8 px-3 py-2 text-sm text-semantic-warning">
+          {t("orderDetail.latePaymentNotice")}
         </div>
       )}
 
@@ -712,13 +747,7 @@ export default function OrderDetailPage({
                 </span>
                 {e.data && Object.keys(e.data).length > 0 && (
                   <div className="text-xs text-ink-tertiary mt-0.5">
-                    {Object.entries(e.data)
-                      .filter(
-                        ([k, v]) =>
-                          v !== null && v !== "" && k !== "sweeper"
-                      )
-                      .map(([k, v]) => `${k}: ${String(v)}`)
-                      .join(" · ")}
+                    {formatEventData(e.data)}
                   </div>
                 )}
               </span>
@@ -927,15 +956,18 @@ type OrderTransition =
   | "mark_ready_for_pickup"
   | "mark_delivered"
   | "cancel"
-  | "refund";
+  | "refund"
+  // Sent as 'refund' with external: true.
+  | "refund_external";
 
 /** Actions shown beside the checklist rather than inside it. */
 function isSideAction(
   tr: OrderTransition
-): tr is "cancel" | "refund" | "approve_cod" | "collect_payment" {
+): tr is "cancel" | "refund" | "refund_external" | "approve_cod" | "collect_payment" {
   return (
     tr === "cancel" ||
     tr === "refund" ||
+    tr === "refund_external" ||
     tr === "approve_cod" ||
     tr === "collect_payment"
   );
@@ -1086,12 +1118,13 @@ function formatPrice(fmt: Formatters, cents: number, currency = "EUR"): string {
 }
 
 /** Mirrors allowedTransitionsFor() in apps/api/src/services/print/orders.ts —
- *  the 'in_production' step forks on isPickupDelivery, and an unpaid
- *  cash_on_delivery order offers collect_payment instead of refund. */
+ *  the 'in_production' step forks on isPickupDelivery, an unpaid
+ *  cash_on_delivery order offers collect_payment instead of refund, and an
+ *  order with an online payment is refunded rather than cancelled. */
 function transitionsForStatus(
   status: string,
   isPickupDelivery: boolean,
-  payment: { paymentMode: string; paid: boolean }
+  payment: { paymentMode: string; paid: boolean; unrefundedCharge: boolean }
 ): OrderTransition[] {
   const base = ((): OrderTransition[] => {
     switch (status) {
@@ -1114,6 +1147,9 @@ function transitionsForStatus(
         return [];
     }
   })();
+  if (payment.unrefundedCharge) {
+    return [...base.filter((tr) => tr !== "cancel" && tr !== "refund"), "refund"];
+  }
   if (payment.paymentMode !== "cash_on_delivery" || payment.paid) return base;
   const withoutRefund = base.filter((tr) => tr !== "refund");
   return [
@@ -1125,6 +1161,11 @@ function transitionsForStatus(
   ].includes(status)
     ? [...withoutRefund, "collect_payment"]
     : withoutRefund;
+}
+
+/** Whether a refund goes through Stripe, as in transitionOrder(). */
+function isOnlineOrder(order: PrintOrderDetail | null): boolean {
+  return order?.paymentMode === "stripe_connect" || !!order?.stripeChargeId;
 }
 
 function transitionLabel(t: string, isPickupDelivery: boolean): string {
@@ -1149,6 +1190,8 @@ function transitionLabel(t: string, isPickupDelivery: boolean): string {
       return "orderDetail.actCancel";
     case "refund":
       return "orderDetail.actRefund";
+    case "refund_external":
+      return "orderDetail.actRefundExternal";
     default:
       return t;
   }
@@ -1182,6 +1225,14 @@ function eventLabel(t: string, isPickupDelivery: boolean): string {
       return "orderDetail.evNote";
     case "mails_sent_paid":
       return "orderDetail.evMailsPaid";
+    case "payment_failed":
+      return "orderDetail.evPaymentFailed";
+    case "late_payment":
+      return "orderDetail.evLatePayment";
+    case "refund_failed":
+      return "orderDetail.evRefundFailed";
+    case "mails_sent_late_payment":
+      return "orderDetail.evMailsLatePayment";
     default:
       return t;
   }
