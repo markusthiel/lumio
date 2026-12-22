@@ -425,7 +425,7 @@ export const fi = {
     downloadVersions_webDesc: "Asiakkaat saavat vain pienemmän verkkoversion (noin 2560 px JPEG, videot MP4:nä), eivät alkuperäisiä tiedostoja.",
     settingWatermark: "Vesileima esikatselukuviin",
     settingWatermarkDesc:
-      "Luodaan automaattisesti. Määritä vesileiman teksti studion asetuksissa.",
+      "Luodaan automaattisesti kuville ja PDF-tiedostoille; videoihin ei lisätä vesileimaa. Määritä vesileiman teksti studion asetuksissa.",
     settingComments: "Kommentit käytössä",
     settingSelectionLimit: "Valintaraja",
     settingSelectionLimitDesc:
@@ -1116,7 +1116,7 @@ export const fi = {
     noWatermarkImage: "Vesileimakuvaa ei ole lähetetty.",
     watermarkHintPre:
       "Muutos tulee voimaan vasta, kun gallerian vesileima luodaan uudelleen. Kytke",
-    watermarkHintPost: "pois ja takaisin päälle tai odota seuraavaa lähetystä.",
+    watermarkHintPost: "pois ja takaisin päälle. Uudet lähetykset saavat aina nykyisen vesileiman.",
       notifTitle: "Sähköposti-ilmoitukset",
     notifSubtitle:
       "Valitse, mistä Lumio lähettää sinulle sähköpostia. Viestit menevät studion omistajalle.",

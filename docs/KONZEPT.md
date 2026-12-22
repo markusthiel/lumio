@@ -269,7 +269,7 @@ Per photo we generate several variants — **with libvips** (via `pyvips`), whic
 | `thumb`            | Grid view in the gallery       | 400 px long edge | WebP, quality 75 |
 | `preview`          | Lightbox / mobile                  | 1600 px       | WebP/AVIF, qual. 82 |
 | `web`              | Lightbox on large displays      | 2560 px       | WebP/AVIF, qual. 85 |
-| `watermarked`      | When download is disabled         | like `web`     | JPEG + watermark    |
+| `watermarked`      | Replaces `preview`/`web` for visitors without the download right when the watermark is on; PDFs: per page; not for videos | like `web`     | WebP, qual. 85 + watermark |
 | `download` (opt.)  | "Web-resolution" download variant | 2048 px       | JPEG, qual. 92      |
 | Original           | Full download (RAW or full JPEG) | unchanged   | original format      |
 
@@ -487,7 +487,7 @@ Since the target group is professionals with NDAs, this is not an "add-on" but c
 - **HTTPOnly + SameSite=Strict** session cookies.
 - **CSP** headers for the frontend.
 - **EXIF stripping** for web renditions optional (GPS data out).
-- **Watermark mode** when downloads are blocked — the browser element too is protected against "save image" with `pointer-events` and a CSS overlay (no real DRM, but a hurdle).
+- **Watermark mode** when downloads are blocked, for the gallery or for the share link: images and PDF pages are only delivered with the watermark, and not at all until the marked version exists. Not marked: videos, thumbnails (400 px) and the header image. No real DRM, but a hurdle.
 - **Audit log** for: login, gallery creation, share link generated, file deleted, download.
 - **GDPR tools**: "delete a gallery automatically after X days", "export all customer comments", "right to erasure" implementable.
 - **Data residency**: self-hosted — you decide where the data lives (your own server, Hetzner, AWS Frankfurt, Wasabi…).

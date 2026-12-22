@@ -425,7 +425,7 @@ export const en = {
     downloadVersions_webDesc: "Clients get only the smaller web version (about 2560 px JPEG, videos as MP4), not the original files.",
     settingWatermark: "Watermark on previews",
     settingWatermarkDesc:
-      "Generated automatically. Configure the watermark text in studio settings.",
+      "Generated automatically for images and PDFs; videos are not marked. Configure the watermark text in studio settings.",
     settingComments: "Comments enabled",
     settingSelectionLimit: "Selection limit",
     settingSelectionLimitDesc:
@@ -1116,7 +1116,7 @@ export const en = {
     noWatermarkImage: "No watermark image uploaded.",
     watermarkHintPre:
       "A change only takes effect when a gallery's watermark is regenerated. Toggle",
-    watermarkHintPost: "off and on again, or wait for the next upload.",
+    watermarkHintPost: "off and on again. New uploads always get the current watermark.",
       notifTitle: "Email notifications",
     notifSubtitle:
       "Choose what Lumio emails you about. Mail goes to the studio owner.",

@@ -425,7 +425,7 @@ export const fr = {
     downloadVersions_webDesc: "Les clients n'obtiennent que la version Web plus petite (environ 2 560 px JPEG, vidéos au format MP4), pas les fichiers originaux.",
     settingWatermark: "Filigrane sur les aperçus",
     settingWatermarkDesc:
-      "Généré automatiquement. Configurez le texte du filigrane dans les paramètres du studio.",
+      "Généré automatiquement pour les images et les PDF ; les vidéos ne sont pas marquées. Configurez le texte du filigrane dans les paramètres du studio.",
     settingComments: "Commentaires activés",
     settingSelectionLimit: "Limite de sélection",
     settingSelectionLimitDesc:
@@ -1116,7 +1116,7 @@ export const fr = {
     noWatermarkImage: "Aucune image de filigrane importée.",
     watermarkHintPre:
       "Un changement ne prend effet que lorsque le filigrane d'une galerie est régénéré. Basculer",
-    watermarkHintPost: "puis réactivez-le, ou attendez le prochain import.",
+    watermarkHintPost: "puis réactivez-le. Les nouveaux imports reçoivent toujours le filigrane actuel.",
       notifTitle: "Notifications par courrier électronique",
     notifSubtitle:
       "Choisissez le sujet sur lequel Lumio vous envoie des e-mails. Le courrier est envoyé au propriétaire du studio.",

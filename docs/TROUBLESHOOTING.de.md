@@ -257,6 +257,12 @@ Wenn das langsam ist:
 - **Storage im gleichen Datacenter** wie der Server (z.B. Hetzner Cloud + Hetzner Object Storage in Falkenstein)
 - **`UPLOAD_CHUNK_SIZE_MIB`** in `.env` von 8 auf 16 hochsetzen für große Files
 
+### Galerie meldet „Das Bild wird gerade vorbereitet"
+
+Die Galerie hat das Wasserzeichen an, und die markierte Version dieses Bildes gibt es noch nicht. Bis dahin bekommen Besucher ohne Download-Recht kein großes Bild. Neue Uploads werden direkt nach der Verarbeitung markiert; fehlende Versionen werden alle 10 Minuten gesucht und nacheinander erzeugt.
+
+Verschwindet die Meldung nicht, in den Worker-Logs nach `watermark.` suchen (`docker compose logs worker`). Eine Datei, die sich nicht markieren lässt, wird über rund 4 Tage 5-mal versucht und danach in Ruhe gelassen. Das Wasserzeichen der Galerie aus- und wieder einschalten markiert alle ihre Dateien neu und nutzt dafür alle Worker-Slots.
+
 ### Thumbnail-Generierung dauert ewig
 
 Worker-Logs:

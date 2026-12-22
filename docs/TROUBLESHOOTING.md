@@ -253,6 +253,12 @@ If that's slow:
 - **Storage in the same datacenter** as the server (e.g. Hetzner Cloud + Hetzner Object Storage in Falkenstein)
 - **`UPLOAD_CHUNK_SIZE_MIB`** in `.env` raised from 8 to 16 for large files
 
+### Gallery says "This image is being prepared"
+
+The gallery has the watermark on and the marked version of this image does not exist yet. Until it does, visitors without the download right get no large image. New uploads are marked right after processing; missing ones are found every 10 minutes and marked one after the other.
+
+If it does not go away, look for `watermark.` in the worker logs (`docker compose logs worker`). A file that cannot be marked is tried 5 times over about 4 days, then left alone. Switching the watermark of the gallery off and on again marks all its files again, using all worker slots.
+
 ### Thumbnail generation takes forever
 
 Worker logs:

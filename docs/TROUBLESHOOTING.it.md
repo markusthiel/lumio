@@ -255,6 +255,12 @@ Se è lento:
 - **Storage nello stesso datacenter** del server (es. Hetzner Cloud + Hetzner Object Storage a Falkenstein)
 - **`UPLOAD_CHUNK_SIZE_MIB`** in `.env` alzato da 8 a 16 per i file grandi
 
+### La galleria dice "L'immagine è in preparazione"
+
+La galleria ha la filigrana attiva e la versione con filigrana di questa immagine non esiste ancora. Fino ad allora i visitatori senza diritto di download non ricevono l'immagine grande. I nuovi caricamenti vengono marcati subito dopo l'elaborazione; le versioni mancanti vengono cercate ogni 10 minuti e create una dopo l'altra.
+
+Se il messaggio non scompare, cerca `watermark.` nei log del worker (`docker compose logs worker`). Un file che non può essere marcato viene ritentato 5 volte in circa 4 giorni, poi lasciato com'è. Disattivare e riattivare la filigrana della galleria marca di nuovo tutti i suoi file, usando tutti gli slot dei worker.
+
 ### La generazione delle miniature richiede un'eternità
 
 Log del worker:
