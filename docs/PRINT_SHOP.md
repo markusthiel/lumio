@@ -57,6 +57,54 @@ Each studio enters its own lab API credentials under Print shop → Providers.
 
 An order is printed from the original of the photo, so a photo in a print order cannot be deleted or rejected. The studio and the duplicates dialog name the affected photos. The Lightroom plug-in says how many photos could not be removed, and on a re-publish which ones were kept. Larger selections are deleted in batches of 500: a batch that contains an ordered photo is not deleted, the batches before it are. Hiding the photo is always possible and does not affect the order. When an ordered photo is re-published from Lightroom, the previous version stays next to the new one. Only photos that are ready and visible in the gallery can be ordered.
 
+## Online payment (Stripe Connect)
+
+Customers can always order by invoice. Online payment is offered as well when
+the operator has set up Stripe and the studio has connected its account
+(Print shop → Settings). It works with and without `BILLING_ENABLED`. The
+money goes directly to the studio's connected account.
+
+1. In the Stripe Dashboard, activate **Connect** for your account.
+2. Under Developers → Webhooks, add an endpoint that listens to **events on
+   connected accounts** (not "events on your account"):
+   - **Endpoint URL:** `https://<your Lumio domain>/api/v1/billing/webhook`
+   - **Events:** `payment_intent.succeeded`, `payment_intent.payment_failed`, `account.updated`
+3. Set all three values in `.env` and run `docker compose up -d api`
+   (a plain `restart` does not read `.env` again):
+
+   ```bash
+   STRIPE_SECRET_KEY=sk_...
+   STRIPE_PUBLISHABLE_KEY=pk_...
+   STRIPE_CONNECT_WEBHOOK_SECRET=whsec_...   # signing secret of this endpoint
+   ```
+
+If one of the three is missing, the checkout offers payment by invoice only
+and the studio sees a hint in its settings. The endpoint for subscriptions
+(`STRIPE_WEBHOOK_SECRET`, see [SAAS_MODE.md](SAAS_MODE.md)) is a second
+endpoint with the same URL and its own secret.
+
+**What happens to an order**
+
+- A declined card does not end the order; the customer can try again.
+- An online order that stays unpaid for seven days is cancelled, together with
+  its open payment at Stripe. The API checks every six hours and also records
+  payments whose webhook never arrived.
+- Cancelling or manually marking an unpaid online order as paid first cancels
+  the open payment. If the customer has paid in the meantime, Lumio refuses.
+- An order with an online payment is refunded, not cancelled. It only becomes
+  "refunded" when Stripe has confirmed the refund. Money given back another
+  way is recorded with "Record refund made outside Lumio".
+- If a payment still arrives for an order that is no longer waiting for one,
+  the studio gets a mail and can refund it in the order.
+
+**Reconcile with Stripe.** Run this once after updating from a version in
+which payments were not recorded, or after a long webhook outage. It checks
+all orders with an online payment, including closed ones, and never refunds:
+
+```bash
+docker compose exec api npm run print-payments-reconcile
+```
+
 ## Adding a new provider
 
 1. An entry in the registry (`providers.ts`): `key`, `label`, `market`, `credentialFields`, `categories`, initially `stage: "planned"` with `new NotImplementedAdapter("<key>")`.

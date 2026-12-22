@@ -114,13 +114,13 @@ abbonamento viene annullato.
 
 Nella Stripe Dashboard → Developers → Webhooks → Add endpoint:
 
-- **Endpoint URL:** `https://studio.your-saas-domain.com/api/billing/webhook`
+- **Endpoint URL:** `https://studio.your-saas-domain.com/api/v1/billing/webhook`
 - **Eventi:**
   - `customer.subscription.created`
   - `customer.subscription.updated`
   - `customer.subscription.deleted`
   - `customer.subscription.trial_will_end`
-  - `invoice.payment_succeeded`
+  - `invoice.paid`
   - `invoice.payment_failed`
   - `checkout.session.completed`
 
@@ -133,11 +133,16 @@ STRIPE_WEBHOOK_SECRET=whsec_...
 Riavvia l'API:
 
 ```bash
-docker compose restart api
+docker compose up -d api
 ```
 
 Test: nel dettaglio del webhook in Stripe clicca "Send test webhook" →
 l'evento dovrebbe comparire nei log dell'API.
+
+Questo endpoint ascolta gli eventi del tuo account. Il pagamento online nel
+print shop richiede un secondo endpoint per gli account collegati con un
+proprio secret, vedi
+[PRINT_SHOP.it.md](PRINT_SHOP.it.md#pagamento-online-stripe-connect).
 
 ### 6. Crea un super admin
 

@@ -57,6 +57,57 @@ Ogni studio inserisce le proprie credenziali API del laboratorio sotto Print sho
 
 Un ordine viene stampato dall'originale della foto, quindi una foto contenuta in un ordine di stampa non può essere eliminata né rifiutata. Lo studio e la finestra dei duplicati indicano le foto interessate. Il plugin di Lightroom indica quante foto non è stato possibile rimuovere e, in caso di ripubblicazione, quali sono state conservate. Le selezioni grandi vengono eliminate a blocchi di 500: un blocco che contiene una foto ordinata non viene eliminato, quelli precedenti sì. Nascondere la foto è sempre possibile e non modifica l'ordine. Se una foto ordinata viene ripubblicata da Lightroom, la versione precedente resta accanto a quella nuova. Si possono ordinare solo le foto elaborate e visibili nella galleria.
 
+## Pagamento online (Stripe Connect)
+
+I clienti possono sempre ordinare con fattura. Il pagamento online viene
+proposto in aggiunta quando il gestore ha configurato Stripe e lo studio ha
+collegato il proprio account (Print shop → Impostazioni). Funziona con e senza
+`BILLING_ENABLED`. Il denaro va direttamente all'account collegato dello
+studio.
+
+1. Nella Stripe Dashboard attiva **Connect** per il tuo account.
+2. In Developers → Webhooks aggiungi un endpoint che ascolta gli **eventi degli
+   account collegati** (non gli "eventi del tuo account"):
+   - **Endpoint URL:** `https://<il tuo dominio Lumio>/api/v1/billing/webhook`
+   - **Eventi:** `payment_intent.succeeded`, `payment_intent.payment_failed`, `account.updated`
+3. Imposta tutti e tre i valori in `.env` ed esegui `docker compose up -d api`
+   (un semplice `restart` non rilegge `.env`):
+
+   ```bash
+   STRIPE_SECRET_KEY=sk_...
+   STRIPE_PUBLISHABLE_KEY=pk_...
+   STRIPE_CONNECT_WEBHOOK_SECRET=whsec_...   # signing secret di questo endpoint
+   ```
+
+Se manca uno dei tre valori, il checkout propone solo il pagamento con fattura
+e lo studio vede un avviso nelle impostazioni. L'endpoint per gli abbonamenti
+(`STRIPE_WEBHOOK_SECRET`, vedi [SAAS_MODE.it.md](SAAS_MODE.it.md)) è un secondo
+endpoint con lo stesso URL e un proprio secret.
+
+**Cosa succede a un ordine**
+
+- Una carta rifiutata non chiude l'ordine; il cliente può riprovare.
+- Un ordine online non pagato per sette giorni viene annullato insieme al
+  pagamento aperto su Stripe. L'API controlla ogni sei ore e registra anche i
+  pagamenti il cui webhook non è mai arrivato.
+- Se annulli un ordine online non pagato o lo segni a mano come pagato, Lumio
+  annulla prima il pagamento aperto. Se nel frattempo il cliente ha pagato,
+  Lumio rifiuta.
+- Un ordine con pagamento online viene rimborsato, non annullato. Risulta
+  rimborsato solo quando Stripe ha confermato. Il denaro restituito in altro
+  modo si registra con "Registra rimborso fatto fuori da Lumio".
+- Se arriva comunque un pagamento per un ordine che non lo attende più, lo
+  studio riceve un'email e può rimborsarlo nell'ordine.
+
+**Riconciliazione con Stripe.** Da eseguire una volta dopo l'aggiornamento da
+una versione in cui i pagamenti non venivano registrati, o dopo una lunga
+interruzione dei webhook. Controlla tutti gli ordini con pagamento online,
+anche quelli chiusi, e non rimborsa mai nulla:
+
+```bash
+docker compose exec api npm run print-payments-reconcile
+```
+
 ## Aggiungere un nuovo provider
 
 1. Una voce nel registry (`providers.ts`): `key`, `label`, `market`, `credentialFields`, `categories`, inizialmente `stage: "planned"` con `new NotImplementedAdapter("<key>")`.

@@ -88,6 +88,59 @@ Foto aus Lightroom erneut veröffentlicht, bleibt die alte Version neben der
 neuen stehen. Bestellbar sind nur Fotos, die fertig verarbeitet und in der
 Galerie sichtbar sind.
 
+## Online-Zahlung (Stripe Connect)
+
+Bestellungen auf Rechnung sind immer möglich. Online-Zahlung wird zusätzlich
+angeboten, wenn der Betreiber Stripe eingerichtet und das Studio sein Konto
+verbunden hat (Print-Shop → Einstellungen). Das funktioniert mit und ohne
+`BILLING_ENABLED`. Das Geld geht direkt auf das verbundene Konto des Studios.
+
+1. Im Stripe Dashboard **Connect** für dein Konto aktivieren.
+2. Unter Developers → Webhooks einen Endpoint anlegen, der auf **Events
+   verbundener Konten** hört (nicht auf "Events deines Kontos"):
+   - **Endpoint-URL:** `https://<deine Lumio-Domain>/api/v1/billing/webhook`
+   - **Events:** `payment_intent.succeeded`, `payment_intent.payment_failed`, `account.updated`
+3. Alle drei Werte in die `.env` eintragen und `docker compose up -d api`
+   ausführen (ein bloßes `restart` liest die `.env` nicht neu ein):
+
+   ```bash
+   STRIPE_SECRET_KEY=sk_...
+   STRIPE_PUBLISHABLE_KEY=pk_...
+   STRIPE_CONNECT_WEBHOOK_SECRET=whsec_...   # Signing-Secret dieses Endpoints
+   ```
+
+Fehlt einer der drei Werte, bietet der Checkout nur die Zahlung auf Rechnung
+an, und das Studio sieht einen Hinweis in den Einstellungen. Der Endpoint für
+Abos (`STRIPE_WEBHOOK_SECRET`, siehe [SAAS_MODE.de.md](SAAS_MODE.de.md)) ist
+ein zweiter Endpoint mit derselben URL und eigenem Secret.
+
+**Was mit einer Bestellung passiert**
+
+- Eine abgelehnte Karte beendet die Bestellung nicht; der Kunde kann es noch
+  einmal versuchen.
+- Eine Online-Bestellung, die sieben Tage unbezahlt bleibt, wird samt der
+  offenen Zahlung bei Stripe storniert. Die API prüft das alle sechs Stunden
+  und trägt dabei auch Zahlungen nach, deren Webhook nie ankam.
+- Wird eine unbezahlte Online-Bestellung storniert oder von Hand als bezahlt
+  markiert, storniert Lumio zuerst die offene Zahlung. Hat der Kunde
+  inzwischen bezahlt, lehnt Lumio ab.
+- Eine Bestellung mit Online-Zahlung wird erstattet, nicht storniert. Sie gilt
+  erst als erstattet, wenn Stripe die Erstattung bestätigt hat. Auf anderem
+  Weg zurückgegebenes Geld wird in der Bestellung ausdrücklich als Erstattung
+  außerhalb von Lumio erfasst.
+- Kommt doch noch eine Zahlung für eine Bestellung an, die nicht mehr darauf
+  wartet, bekommt das Studio eine Mail und kann sie in der Bestellung
+  erstatten.
+
+**Abgleich mit Stripe.** Einmal ausführen nach dem Update von einer Version,
+in der Zahlungen nicht eingetragen wurden, oder nach einem längeren
+Webhook-Ausfall. Der Befehl prüft alle Bestellungen mit Online-Zahlung, auch
+abgeschlossene, und erstattet nie etwas:
+
+```bash
+docker compose exec api npm run print-payments-reconcile
+```
+
 ## Einen neuen Provider hinzufügen
 
 1. Eintrag in der Registry (`providers.ts`): `key`, `label`, `market`,

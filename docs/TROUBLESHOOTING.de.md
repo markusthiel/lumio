@@ -236,10 +236,11 @@ Das Script ist idempotent, kann mehrfach laufen. Legt drei Plans (Solo, Studio, 
 
 Im Stripe Dashboard → Developers → Webhooks prüfen:
 
-- Endpoint-URL korrekt: `https://deine-domain.de/api/billing/webhook`
-- Events abonniert: mindestens `customer.subscription.*`, `invoice.payment_*`, `checkout.session.completed`
+- Endpoint-URL korrekt: `https://deine-domain.de/api/v1/billing/webhook`
+- Events abonniert: mindestens `customer.subscription.*`, `invoice.paid`, `invoice.payment_failed`, `checkout.session.completed`
 - Signing-Secret in `.env` als `STRIPE_WEBHOOK_SECRET`
-- API-Container neu starten nach .env-Änderung: `docker compose restart api`
+- Print-Shop-Zahlungen: zweiter Endpoint für verbundene Konten mit `STRIPE_CONNECT_WEBHOOK_SECRET`, siehe [PRINT_SHOP.de.md](PRINT_SHOP.de.md#online-zahlung-stripe-connect)
+- API-Container neu starten nach .env-Änderung: `docker compose up -d api`
 
 Test: im Stripe Dashboard kann man Test-Events triggern und sieht ob Lumio sie annimmt.
 
