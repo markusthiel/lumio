@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-22
+
+First major release. **Not a plain pull for every installation:** please read the upgrade notes below before updating, especially if you run Lumio behind your own proxy, with external S3 or with the S3 keys from `.env.example`. Update the main server and all worker nodes; two database migrations run automatically.
+
 ### ⚠️ Upgrade notes
 Most installations only need the usual update on the main server and all worker nodes. Please check these points first:
 - **S3 keys.** If `S3_ACCESS_KEY` or `S3_SECRET_KEY` in your `.env` still contain `CHANGEME` (or another placeholder), the API refuses to start. Check: `grep -E '^S3_(ACCESS|SECRET)_KEY=' .env`. Set real values and recreate the storage together with the API: `docker compose up -d --force-recreate minio minio_init api worker` (add your own `-f` files if you use them). Your files are kept. Details: `docs/OPERATIONS.md`, "Boot guard". If you cannot change them right away, `ALLOW_PLACEHOLDER_S3_KEYS=true` lets the API start and logs a warning on every start; the storage stays open until the keys are changed. Installations set up with the README commands already have random keys.
