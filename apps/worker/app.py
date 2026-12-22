@@ -16,11 +16,17 @@ import os
 
 import structlog
 from celery import Celery
+from celery.signals import worker_process_init
 from dotenv import load_dotenv
 
+from isolation import make_undumpable
 from version import __version__
 
 load_dotenv()
+
+# Before any upload is processed: decoders running as the same user must not
+# read this process's environment, see isolation.py.
+make_undumpable()
 
 REDIS_URL = os.environ.get("REDIS_URL", "redis://redis:6379")
 CONCURRENCY = int(os.environ.get("WORKER_CONCURRENCY", "4"))
@@ -136,6 +142,14 @@ app.conf.update(
     },
     task_default_queue="default",
 )
+
+
+@worker_process_init.connect
+def _guard_pool_process(**_kwargs) -> None:
+    # A forked pool process inherits the flag; set it again so this does not
+    # depend on how the pool starts its processes.
+    make_undumpable()
+
 
 if __name__ == "__main__":
     log.info("starting_worker", concurrency=CONCURRENCY)

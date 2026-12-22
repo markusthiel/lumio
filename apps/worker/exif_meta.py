@@ -41,6 +41,8 @@ from datetime import datetime
 
 import structlog
 
+from isolation import tool_env
+
 log = structlog.get_logger(__name__)
 
 # Preferred tags: capture > digitization > file modification date.
@@ -131,6 +133,7 @@ def _run_exiftool(src_path: str) -> dict | None:
             cmd,
             capture_output=True,
             text=True,
+            env=tool_env(),
             timeout=_EXIFTOOL_TIMEOUT_S,
             check=False,
         )

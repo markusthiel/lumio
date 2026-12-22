@@ -38,6 +38,7 @@ from db import (
 )
 from hashing import sha256_file
 from imaging import render_image_sizes
+from isolation import tool_env
 from rt import file_status as _publish_status
 from storage import download_to_file, rendition_key, upload_file
 from watermark_queue import queue_watermark
@@ -104,6 +105,7 @@ def _render_pages_to_png(src_path: str, out_dir: str) -> list[str]:
         ],
         check=True,
         capture_output=True,
+        env=tool_env(),
         timeout=600,
     )
     # pdftoppm benennt page-1.png … bzw. page-01.png je nach Seitenzahl.

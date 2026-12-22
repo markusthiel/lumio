@@ -51,6 +51,7 @@ from db import (
 from encoder_profile import profile_for
 from ffmpeg_input import JPEG_FORMATS, local_input_args
 from hashing import sha256_file
+from isolation import tool_env
 from rt import file_status as _publish_status
 from storage import (
     download_to_file,
@@ -344,7 +345,7 @@ def _probe(path: Path) -> dict:
             "-show_format", "-show_streams",
             "-of", "json",
         ],
-        capture_output=True, text=True, check=True,
+        capture_output=True, text=True, check=True, env=tool_env(),
         timeout=FFPROBE_TIMEOUT_S,
     )
     data = json.loads(result.stdout)
@@ -381,6 +382,7 @@ def _make_poster(src: Path, dest: Path, timestamp_s: float) -> None:
             str(dest),
         ],
         check=True,
+        env=tool_env(),
         timeout=FFMPEG_FRAME_TIMEOUT_S,
     )
 
@@ -553,7 +555,7 @@ def _run_ffmpeg(cmd: list[str], *,
     """
     try:
         subprocess.run(cmd, check=True, stderr=subprocess.PIPE, text=True,
-                       timeout=timeout)
+                       env=tool_env(), timeout=timeout)
     except subprocess.CalledProcessError as err:
         log.error("process_video.ffmpeg_stderr",
                   returncode=err.returncode,
@@ -648,6 +650,7 @@ def _make_sprite(src: Path, dest: Path, duration_s: float) -> dict | None:
                 str(dest),
             ],
             check=True,
+            env=tool_env(),
             # Decodes the whole video (fps filter), so it gets the same
             # budget as an encode, not the short probe timeout.
             timeout=FFMPEG_ENCODE_TIMEOUT_S,
@@ -670,6 +673,7 @@ def _make_sprite(src: Path, dest: Path, duration_s: float) -> dict | None:
              "-show_entries", "stream=width,height",
              "-of", "csv=p=0:s=x"],
             text=True,
+            env=tool_env(),
             timeout=FFPROBE_TIMEOUT_S,
         ).strip()
         _sheet_w, sheet_h = (int(x) for x in out.split("x"))

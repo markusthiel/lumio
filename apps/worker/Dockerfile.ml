@@ -89,5 +89,12 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 # (z.B. Re-Tag-Galerie aus dem Studio) nie an — die Tasks waeren zwar
 # registriert, aber kein Prozess wuerde sie aus Redis lesen.
 RUN chmod +x /app/entrypoint.sh
-ENTRYPOINT ["tini", "--"]
+
+# Hide the environment of tini and bash from decoders, as in the standard
+# image (see the comment there). This image runs as root, and root ignores
+# file modes as long as it holds CAP_DAC_OVERRIDE, so that capability and its
+# read-only sibling are dropped first.
+RUN chmod 0111 /usr/bin/tini /bin/bash
+ENTRYPOINT ["/usr/bin/setpriv", "--bounding-set=-dac_override,-dac_read_search", \
+            "/usr/bin/env", "/usr/bin/tini", "--"]
 CMD ["/app/entrypoint.sh"]

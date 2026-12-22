@@ -36,6 +36,7 @@ from app import app  # isort: skip
 import db
 import storage
 from imaging import open_image, probe_dimensions
+from raw_decoder import decode_raw
 
 log = structlog.get_logger("lumio.process_appearance_asset")
 
@@ -66,7 +67,7 @@ MAX_EDGE_BY_KIND = {
 }
 
 # Kamera-RAW-Formate: libvips kann die nicht direkt öffnen, deshalb
-# demosaicen wir sie vorab über rawpy (gleiche Logik wie process_raw)
+# demosaicen wir sie vorab über raw_decoder (gleiche Logik wie process_raw)
 # zu einem JPEG und konvertieren das dann zu WebP.
 RAW_EXTENSIONS = {
     ".cr2", ".cr3", ".nef", ".nrw", ".arw", ".sr2", ".srf",
@@ -138,16 +139,14 @@ def optimize(self, tenant_id: str, kind: str) -> dict:
             )
             return {"ok": False, "reason": "download_failed"}
 
-        # RAW vorab via rawpy zu JPEG demosaicen (libvips öffnet RAW
+        # RAW vorab via raw_decoder zu JPEG demosaicen (libvips öffnet RAW
         # nicht direkt). Wir nehmen das eingebettete Preview, sonst volles
         # Demosaicing — danach läuft der normale WebP-Pfad.
         work_path = src_path
         if any(src_key.lower().endswith(ext) for ext in RAW_EXTENSIONS):
             jpeg_path = os.path.join(tmpdir, "demosaiced.jpg")
             try:
-                from tasks.process_raw import _extract_or_demosaic
-
-                _extract_or_demosaic(src_path, jpeg_path)
+                decode_raw(src_path, jpeg_path)
                 work_path = jpeg_path
                 already_target = False
             except Exception as err:
