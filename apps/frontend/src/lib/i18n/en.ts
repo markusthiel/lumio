@@ -3472,6 +3472,9 @@ export const en = {
     tdDeleteFinalHint:
       "You can now delete this tenant permanently. All data, galleries, files and S3 objects will be removed — this is irreversible.",
     tdTriggerExport: "Trigger data export",
+    tdBillingPurge: "Suspended by billing — final deletion on {date}",
+    tdBillingPurgeHint:
+      "Only after both reminders have reached all owners; otherwise it moves back. A payment keeps the studio.",
     tdCancelFailed:
       "The Stripe subscription could not be cancelled (since {date}). It may still be charged. Lumio tries again and deletes nothing until it works.",
     tdCancelGraceHint:

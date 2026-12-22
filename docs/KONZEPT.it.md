@@ -448,7 +448,7 @@ Prima di ogni **init di caricamento** l'API verifica se `storage_bytes_used + su
 
 In caso di **superamento della banda** il tenant non viene bloccato duramente (sarebbe ostile verso il cliente se proprio in quel momento è in corso uno shooting), ma gli owner vengono informati via email. Il provider può opzionalmente configurare un throttling a partire dal giorno X in caso di superamento persistente.
 
-In caso di **pagamento fallito** (`status=past_due`) il tenant resta pienamente funzionante per 7 giorni, poi le gallerie vengono impostate su "expired" per i clienti finali (il login dello studio viene preservato in modo che nessuno perda dati). Dopo 30 giorni `unpaid`: sospensione forzata, dopo 90 giorni un avviso di eliminazione imminente.
+In caso di **pagamento fallito** (`status=past_due`) il tenant resta pienamente funzionante fino a 30 giorni, poi lo studio passa in sola lettura (il login dello studio viene preservato). Dopo 30 giorni in sola lettura: sospensione, gallerie offline. Dopo 90 giorni di sospensione: eliminazione definitiva, preceduta da due email ai proprietari.
 
 ### 8.4 Add-on basati sull'utilizzo (fase 2)
 

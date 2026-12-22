@@ -1674,14 +1674,15 @@ export const api = {
   /** Startet einen Plan-Wechsel oder ein erstmaliges Abo nach Trial.
    * Bei aktiver Subscription: Server macht in-place-Update und gibt
    * { upgraded: true } zurück. Bei fehlender Subscription: Server
-   * gibt eine Stripe-Checkout-URL zurück, der Client redirected. */
+   * gibt eine Stripe-Checkout-URL zurück, der Client redirected. For a
+   * studio locked for being past due, the URL is its open invoice. */
   startSubscription: (input: {
     plan: "solo" | "studio" | "pro";
     interval?: "monthly" | "yearly";
   }) =>
     request<
       | { upgraded: true; message?: string }
-      | { checkoutUrl: string; sessionId: string }
+      | { checkoutUrl: string; sessionId?: string }
     >(`/billing/subscription`, {
       method: "POST",
       body: JSON.stringify(input),
@@ -5132,6 +5133,8 @@ export interface SuperTenantDetail {
     deletableAt: string;
     remainingDays: number;
   } | null;
+  /** Planned final deletion of a studio suspended by billing. */
+  billingPurgeAt: string | null;
   customDomain: string | null;
   createdAt: string;
   updatedAt: string;

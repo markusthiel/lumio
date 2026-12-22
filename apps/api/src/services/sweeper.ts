@@ -69,6 +69,10 @@ import {
   sendPurgeReminders,
   purgeDueArchives,
 } from "./billing-archive.js";
+import {
+  purgeSuspendedStudios,
+  sendSuspensionPurgeReminders,
+} from "./suspension-purge.js";
 import { normalizeLocale, localeTag} from "./mail-i18n.js";
 
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
@@ -125,6 +129,8 @@ async function runOnce() {
           dropArchivedDerivatives(),
           sendPurgeReminders(),
           purgeDueArchives(),
+          // Studios suspended by billing: two mails, then the deletion.
+          sendSuspensionPurgeReminders().then(purgeSuspendedStudios),
           // Marketing / Lifecycle-Mails (Trial, Winback)
           sendTrialReminders(),
           sendTrialCancelledMails(),

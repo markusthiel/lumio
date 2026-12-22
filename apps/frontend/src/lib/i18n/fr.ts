@@ -3472,6 +3472,9 @@ export const fr = {
     tdDeleteFinalHint:
       "Vous pouvez désormais supprimer définitivement ce studio. Toutes les données, galeries, fichiers et objets S3 seront supprimés – ceci est irréversible.",
     tdTriggerExport: "Déclencher l'exportation des données",
+    tdBillingPurge: "Suspendu pour non-paiement – suppression définitive le {date}",
+    tdBillingPurgeHint:
+      "Seulement une fois que les deux rappels ont atteint tous les propriétaires, sinon elle est repoussée. Un paiement conserve le studio.",
     tdCancelFailed:
       "L'abonnement Stripe n'a pas pu être résilié (depuis le {date}). Il est peut-être encore facturé. Lumio réessaie et ne supprime rien d'ici là.",
     tdCancelGraceHint:

@@ -448,7 +448,7 @@ Before every **upload init** the API checks whether `storage_bytes_used + sum(ne
 
 On **bandwidth overage** the tenant is not hard-blocked (that would be customer-hostile if a shoot is running right then), but the owners are informed by email. Optionally the provider can configure throttling from day X on permanent overage.
 
-On a **failed payment** (`status=past_due`) the tenant stays fully functional for 7 days, then galleries are set to "expired" for end customers (the studio login is preserved so nobody loses data). After 30 days `unpaid`: hard suspension, after 90 days a notice of imminent deletion.
+On a **failed payment** (`status=past_due`) the tenant stays fully functional for up to 30 days, then the studio becomes read-only (the studio login is preserved). After 30 days read-only: suspension, galleries offline. After 90 days of suspension: final deletion, with two mails to the owners before.
 
 ### 8.4 Usage-based add-ons (phase 2)
 

@@ -396,6 +396,17 @@ function TenantDetail() {
         </div>
       )}
 
+      {tenant.billingPurgeAt && (
+        <div className="rounded-md border border-semantic-warning/30 bg-semantic-warning/8 px-4 py-3 mb-6">
+          <div className="text-ui-sm font-medium text-ink-primary">
+            {t("super.tdBillingPurge", { date: fmt.date(tenant.billingPurgeAt) })}
+          </div>
+          <div className="text-ui-xs text-ink-tertiary mt-1">
+            {t("super.tdBillingPurgeHint")}
+          </div>
+        </div>
+      )}
+
       {tenant.stripeCancelFailedAt && (
         <div className="rounded-md border border-semantic-danger/30 bg-semantic-danger/8 px-4 py-3 mb-6">
           <div className="text-ui-sm font-medium text-ink-primary">

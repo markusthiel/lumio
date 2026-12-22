@@ -3486,6 +3486,9 @@ export const de: LocaleDict = {
     tdDeleteFinalHint:
       "Du kannst den Tenant jetzt endgültig löschen. Alle Daten, Galerien, Files und S3-Objekte werden entfernt — das ist irreversibel.",
     tdTriggerExport: "Datenexport anstoßen",
+    tdBillingPurge: "Vom Billing gesperrt — endgültige Löschung am {date}",
+    tdBillingPurgeHint:
+      "Erst wenn beide Erinnerungen alle Owner erreicht haben, sonst verschiebt sie sich nach hinten. Eine Zahlung erhält das Studio.",
     tdCancelFailed:
       "Das Stripe-Abo konnte nicht gekündigt werden (seit {date}). Es wird möglicherweise weiter abgerechnet. Lumio versucht es erneut und löscht bis dahin nichts.",
     tdCancelGraceHint:

@@ -35,6 +35,8 @@ def stored(status="active", sub_id: str | None = "sub_1", **kw) -> dict:
         "stripeStateAt": T0,
         "stripeSubscriptionCreatedAt": at(-1000),
         "currentPeriodStart": at(-500),
+        "pastDueSince": None,
+        "readOnlySince": None,
         **kw,
     }
 
@@ -155,6 +157,19 @@ def test_an_older_paid_subscription_counts_when_the_stored_one_gives_no_access()
         row = stored(status)
         assert decide(row, "active", sub_id="sub_0", created=-2000) is APPLIED
         assert decide(row, "active", when=-1, sub_id="sub_0", created=-2000) is not APPLIED
+
+
+def test_an_older_paid_subscription_replaces_one_past_due_for_too_long():
+    def older(row, when=10):
+        return decide(row, "active", when=when, sub_id="sub_0", created=-2000)
+
+    limit = timedelta(days=billing.PAST_DUE_LIMIT_DAYS)
+    assert older(stored("past_due", pastDueSince=at(10) - limit)) is APPLIED
+    assert older(stored("past_due", pastDueSince=at(11) - limit)) is not APPLIED
+    assert older(stored("past_due", pastDueSince=None)) is not APPLIED
+    locked = stored("past_due", pastDueSince=T0, readOnlySince=T0)
+    assert older(locked) is APPLIED
+    assert older(locked, when=-1) is not APPLIED
 
 
 def test_new_subscription_is_adopted_although_the_old_end_arrived_first():

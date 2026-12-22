@@ -63,6 +63,10 @@ UNPAID_STATUSES = ("unpaid", "paused")
 # that never paid for the current period keeps access for at most this long
 # after Stripe gave up, and never longer than the period itself.
 PAYMENT_FAILED_GRACE_DAYS = 30
+# Stripe keeps a subscription past_due while it retries the payment, and then
+# ends it or marks it as unpaid. If it does neither, the studio becomes
+# read-only after this time.
+PAST_DUE_LIMIT_DAYS = 30
 
 
 # =============================================================================
@@ -121,7 +125,8 @@ def _reactivate(conn: psycopg.Connection, tenant_id: str) -> None:
     conn.execute(
         'UPDATE billing_subscriptions '
         'SET "readOnlySince" = NULL, "archivedSince" = NULL, '
-        '    "purgeScheduledFor" = NULL, "archiveNoticeMailedAt" = NULL, '
+        '    "purgeScheduledFor" = NULL, "purgeDateAnnounced" = FALSE, '
+        '    "archiveNoticeMailedAt" = NULL, '
         '    "purgeReminderMailedAt" = NULL, "reclaimGraceAt" = NULL, '
         '    "updatedAt" = NOW() '
         'WHERE "tenantId" = %s '
@@ -130,7 +135,9 @@ def _reactivate(conn: psycopg.Connection, tenant_id: str) -> None:
     )
     unsuspended = conn.execute(
         "UPDATE tenants SET status = 'active', "
-        '"billingSuspendedAt" = NULL, "updatedAt" = NOW() '
+        '"billingSuspendedAt" = NULL, "billingPurgeAt" = NULL, '
+        '"billingPurgeNoticeMailedAt" = NULL, "billingPurgeFinalMailedAt" = NULL, '
+        '"billingPurgeMailedTo" = DEFAULT, "updatedAt" = NOW() '
         "WHERE id = %s AND status = 'suspended' "
         'AND "billingSuspendedAt" IS NOT NULL RETURNING id',
         (tenant_id,),
@@ -191,6 +198,14 @@ def _is_end(event: dict[str, Any]) -> bool:
     )
 
 
+def _past_due_too_long(stored: dict[str, Any], at: datetime) -> bool:
+    since = stored["pastDueSince"]
+    return stored["status"] == "past_due" and bool(
+        stored["readOnlySince"]
+        or (since and since <= at - timedelta(days=PAST_DUE_LIMIT_DAYS))
+    )
+
+
 def _ignore_reason(
     stored: dict[str, Any] | None, event: dict[str, Any]
 ) -> str | None:
@@ -244,7 +259,10 @@ def _ignore_reason(
         return "other_subscription_running"
     if newer_subscription:
         return None
-    if stored["status"] in UNPAID_STATUSES and newer_state:
+    # An older one that is still paid counts once the stored one gives no access.
+    if newer_state and (
+        stored["status"] in UNPAID_STATUSES or _past_due_too_long(stored, at)
+    ):
         return None
     return "other_subscription_running"
 
@@ -283,7 +301,7 @@ def _lock_subscription(
     query = (
         'SELECT "stripeSubscriptionId", status, comped, "stripeStateAt", '
         '       "stripeSubscriptionCreatedAt", "currentPeriodStart", '
-        '       "currentPeriodEnd", "readOnlySince" '
+        '       "currentPeriodEnd", "readOnlySince", "pastDueSince" '
         'FROM billing_subscriptions WHERE "tenantId" = %s FOR UPDATE'
     )
     row = conn.execute(query, (tenant_id,)).fetchone()
@@ -311,11 +329,12 @@ def _is_foreign(
 
 
 def _other_paid_subscription(
-    conn: psycopg.Connection, tenant_id: str, event: dict[str, Any]
+    conn: psycopg.Connection, tenant_id: str, subscription_id: str, at: int
 ) -> dict[str, Any] | None:
     """The newest event of another Lumio subscription of the studio that is
-    still paid for, when the stored one ends. Usually None: a second one only
-    exists if the studio went through the checkout twice."""
+    still paid for at the time `at`, when the given one ends or gives no
+    access any more. Usually None: a second one only exists if the studio went
+    through the checkout twice."""
     rows = conn.execute(
         """
         SELECT DISTINCT ON (payload #>> '{data,object,id}') payload
@@ -328,7 +347,7 @@ def _other_paid_subscription(
                  (type = 'customer.subscription.deleted') DESC,
                  (payload->>'created')::bigint DESC
         """,
-        (tenant_id, event["data"]["object"]["id"]),
+        (tenant_id, subscription_id),
     ).fetchall()
     paid = []
     for row in rows:
@@ -342,10 +361,47 @@ def _other_paid_subscription(
             and sub["status"] in ("active", "trialing")
             and not _is_foreign(None, tenant_id, sub)
             # A renewal would have sent an event: without one, it is over.
-            and max(ends, default=0) + MAX_EVENT_AGE_DAYS * 86400 > event["created"]
+            and max(ends, default=0) + MAX_EVENT_AGE_DAYS * 86400 > at
         ):
             paid.append(row["payload"])
     return max(paid, key=lambda e: e["data"]["object"]["created"], default=None)
+
+
+def _switch_to_paid_subscriptions(conn: psycopg.Connection) -> list[Any]:
+    """Studios whose stored subscription is unpaid, or past_due for too long,
+    while they pay for another one: that one takes over, which also lifts a
+    lock. Returns these studios; the caller must not lock them, even if the
+    switch failed."""
+    rows = conn.execute(
+        """
+        SELECT "tenantId", "stripeSubscriptionId"
+        FROM billing_subscriptions
+        WHERE comped = FALSE
+          AND "stripeSubscriptionId" IS NOT NULL
+          AND (status = ANY(%s)
+               OR (status = 'past_due'
+                   AND ("readOnlySince" IS NOT NULL
+                        OR "pastDueSince" < NOW() - make_interval(days => %s))))
+        FOR UPDATE
+        """,
+        ([*UNPAID_STATUSES], PAST_DUE_LIMIT_DAYS),
+    ).fetchall()
+    paying = []
+    now = int(datetime.now(UTC).timestamp())
+    for row in rows:
+        tenant_id = str(row["tenantId"])
+        other = _other_paid_subscription(
+            conn, tenant_id, row["stripeSubscriptionId"], now
+        )
+        if not other:
+            continue
+        paying.append(row["tenantId"])
+        try:
+            with conn.transaction():
+                _sync_subscription(conn, tenant_id, None, other)
+        except Exception:
+            log.exception("billing.switch_subscription_failed", tenant_id=tenant_id)
+    return paying
 
 
 def _unpaid_period_end(
@@ -377,6 +433,7 @@ def _end_subscription(
     conn.execute(
         'UPDATE billing_subscriptions '
         'SET status = %s, comped = FALSE, "currentPeriodEnd" = %s, '
+        '    "pastDueSince" = NULL, '
         '    "stripeStateAt" = GREATEST("stripeStateAt", %s), "updatedAt" = NOW() '
         'WHERE "tenantId" = %s',
         (status, period_end, at, tenant_id),
@@ -479,6 +536,18 @@ def _sync_subscription(
             # Still unpaid: another event does not extend the access.
             period_end = min(period_end, stored["currentPeriodEnd"])
 
+    past_due_since = None
+    if status == "past_due":
+        past_due_since = _utc(event["created"])
+        if (
+            stored
+            and stored["stripeSubscriptionId"] == sub["id"]
+            and stored["status"] == "past_due"
+            and stored["pastDueSince"]
+        ):
+            # Still past due: another event does not extend the access.
+            past_due_since = stored["pastDueSince"]
+
     conn.execute(
         '''
         INSERT INTO billing_subscriptions (
@@ -487,10 +556,10 @@ def _sync_subscription(
           "stripeStorageAddonItemId", "storageAddonGib",
           "currentPeriodStart", "currentPeriodEnd",
           "cancelAtPeriodEnd", "trialEndsAt",
-          "stripeSubscriptionCreatedAt", "stripeStateAt",
+          "stripeSubscriptionCreatedAt", "stripeStateAt", "pastDueSince",
           "createdAt", "updatedAt"
         ) VALUES (
-          %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), NOW()
+          %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), NOW()
         )
         ON CONFLICT ("tenantId") DO UPDATE SET
           "planId" = EXCLUDED."planId",
@@ -507,6 +576,7 @@ def _sync_subscription(
           "trialEndsAt" = EXCLUDED."trialEndsAt",
           "stripeSubscriptionCreatedAt" = EXCLUDED."stripeSubscriptionCreatedAt",
           "stripeStateAt" = EXCLUDED."stripeStateAt",
+          "pastDueSince" = EXCLUDED."pastDueSince",
           "updatedAt" = NOW()
         ''',
         (
@@ -514,7 +584,7 @@ def _sync_subscription(
             sub["id"], plan_item["id"], storage_item_id,
             storage_addon_gib, period_start, period_end,
             cancel_at_period_end, trial_end,
-            _utc(sub["created"]), _utc(event["created"]),
+            _utc(sub["created"]), _utc(event["created"]), past_due_since,
         ),
     )
     if status in ("active", "trialing"):
@@ -575,7 +645,7 @@ def _handle_subscription_event(
         )
     elif _is_end(event):
         _end_subscription(conn, tenant_id, stored, event)
-        other = _other_paid_subscription(conn, tenant_id, event)
+        other = _other_paid_subscription(conn, tenant_id, sub["id"], event["created"])
         if other:
             try:
                 with conn.transaction():
@@ -614,14 +684,26 @@ def _handle_invoice_paid(
     # not without a payment: a credit, for example from a plan change, settles
     # an invoice with amount_paid 0.
     stored = _lock_subscription(conn, tenant_id)
-    if (
-        stored
+    pays_current = bool(
+        (invoice.get("amount_paid") or 0) > 0
+        and stored
         and stored["stripeSubscriptionId"]
         and stored["stripeSubscriptionId"] == _invoice_subscription_id(invoice)
+    )
+    if pays_current and stored["status"] == "past_due":
+        # Or the next billing run would lock the studio again before the new
+        # status is here.
+        conn.execute(
+            'UPDATE billing_subscriptions '
+            'SET "pastDueSince" = GREATEST("pastDueSince", %s), "updatedAt" = NOW() '
+            'WHERE "tenantId" = %s',
+            (_utc(event["created"]), tenant_id),
+        )
+    if (
+        pays_current
         and stored["status"] in ("past_due", "unpaid")
         and stored["readOnlySince"]
         and _utc(event["created"]) > stored["readOnlySince"]
-        and (invoice.get("amount_paid") or 0) > 0
     ):
         _reactivate(conn, tenant_id)
     log.info(
@@ -1095,12 +1177,18 @@ def enforce_limits() -> dict:
     Wird stündlich von Celery Beat aufgerufen.
 
     Logik:
+      0. Studios whose stored subscription is unpaid, or past_due for too
+         long, but that pay for another one -> that one takes over
+
       1. Tenants mit billing_subscriptions.status='trialing' AND
          trialEndsAt < NOW() AND NO stripeSubscriptionId
          -> readOnlySince=NOW() (hart, kein Grace)
          (Wenn stripeSubscriptionId gesetzt ist, hat der User die
           Karte hinterlegt — Stripe macht den Lifecycle dann selbst,
           past_due-Webhook kommt eh.)
+
+      1c. Subscriptions that Stripe has left past_due for more than
+         PAST_DUE_LIMIT_DAYS -> readOnlySince=NOW()
 
       2. Tenants mit readOnlySince < NOW() - 30 days
          -> Galerien archivieren (status='archived', billingArchivedAt)
@@ -1110,6 +1198,7 @@ def enforce_limits() -> dict:
          -> tenant.status='suspended', billingSuspendedAt
          (Customer-Subdomain antwortet 404, no studio login
          except for the owner, who only reaches the billing page.)
+         90 days later the API deletes it (services/suspension-purge.ts).
 
       4. Studios that pay but still carry restrictions from before
          -> _reactivate
@@ -1123,6 +1212,9 @@ def enforce_limits() -> dict:
     counts = {"to_readonly": 0, "to_archived": 0, "to_suspended": 0, "reactivated": 0}
 
     with get_conn() as conn:
+        # 0) Never lock a studio that pays for another subscription.
+        paying = _switch_to_paid_subscriptions(conn)
+
         # 1) Trial abgelaufen ohne Subscription → read-only
         result = conn.execute(
             '''
@@ -1162,9 +1254,10 @@ def enforce_limits() -> dict:
               AND comped = FALSE
               AND ("currentPeriodEnd" IS NULL OR "currentPeriodEnd" < NOW())
               AND "readOnlySince" IS NULL
+              AND NOT "tenantId" = ANY(%s)
             RETURNING "tenantId"
             ''',
-            ([*ENDED_STATUSES, *UNPAID_STATUSES],),
+            ([*ENDED_STATUSES, *UNPAID_STATUSES], paying),
         ).fetchall()
         counts["to_readonly"] += len(result)
         for row in result:
@@ -1172,6 +1265,33 @@ def enforce_limits() -> dict:
                 "billing.subscription_ended_readonly",
                 tenant_id=str(row["tenantId"]),
             )
+
+        # 1c) Past due for too long. pastDueSince is set and cleared with the
+        # status; where it is not (an older worker, or the API, changed the
+        # status), the time starts now.
+        conn.execute(
+            '''
+            UPDATE billing_subscriptions
+            SET "pastDueSince" = CASE WHEN status = 'past_due' THEN NOW() END
+            WHERE (status = 'past_due') = ("pastDueSince" IS NULL)
+            '''
+        )
+        result = conn.execute(
+            '''
+            UPDATE billing_subscriptions
+            SET "readOnlySince" = NOW(), "updatedAt" = NOW()
+            WHERE status = 'past_due'
+              AND comped = FALSE
+              AND "pastDueSince" < NOW() - make_interval(days => %s)
+              AND "readOnlySince" IS NULL
+              AND NOT "tenantId" = ANY(%s)
+            RETURNING "tenantId"
+            ''',
+            (PAST_DUE_LIMIT_DAYS, paying),
+        ).fetchall()
+        counts["to_readonly"] += len(result)
+        for row in result:
+            log.warning("billing.past_due_readonly", tenant_id=str(row["tenantId"]))
 
         # 2) + 3) Read-only > 30 days. The subscription rows are locked first,
         # so a payment being recorded right now is waited for and wins.
@@ -1184,8 +1304,10 @@ def enforce_limits() -> dict:
                 JOIN tenants t ON t.id = bs."tenantId"
                 WHERE bs."readOnlySince" < NOW() - INTERVAL '30 days'
                   AND t.status <> 'pending_deletion'
+                  AND NOT bs."tenantId" = ANY(%s)
                 FOR UPDATE OF bs
-                '''
+                ''',
+                (paying,),
             ).fetchall()
         ]
 
@@ -1204,7 +1326,10 @@ def enforce_limits() -> dict:
         result = conn.execute(
             '''
             UPDATE tenants
-            SET status = 'suspended', "billingSuspendedAt" = NOW(), "updatedAt" = NOW()
+            SET status = 'suspended', "billingSuspendedAt" = NOW(),
+                "billingPurgeAt" = NULL, "billingPurgeNoticeMailedAt" = NULL,
+                "billingPurgeFinalMailedAt" = NULL, "billingPurgeMailedTo" = DEFAULT,
+                "updatedAt" = NOW()
             WHERE id = ANY(%s) AND status = 'active'
             RETURNING id
             ''',

@@ -38,6 +38,14 @@ vi.mock("../logger.js", () => ({
 
 import { registerSuperTenantRoutes } from "./super-tenants.js";
 
+const RESET = {
+  billingSuspendedAt: null,
+  billingPurgeAt: null,
+  billingPurgeNoticeMailedAt: null,
+  billingPurgeFinalMailedAt: null,
+  billingPurgeMailedTo: [],
+};
+
 const app = Fastify();
 app.decorateRequest("requireSuperAdmin", function () {
   return { admin: { id: "sa1" } };
@@ -57,13 +65,13 @@ beforeEach(() => {
 describe("suspend", () => {
   it("counts as a suspension by hand, also for a studio billing had suspended", async () => {
     await post("suspend");
-    expect(m.calls).toEqual([{ status: "suspended", billingSuspendedAt: null }]);
+    expect(m.calls).toEqual([{ status: "suspended", ...RESET }]);
   });
 });
 
 describe("unsuspend", () => {
   it("restarts the read-only clock first", async () => {
     await post("unsuspend");
-    expect(m.calls).toEqual(["restart", { status: "active", billingSuspendedAt: null }]);
+    expect(m.calls).toEqual(["restart", { status: "active", ...RESET }]);
   });
 });

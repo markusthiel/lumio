@@ -232,7 +232,8 @@ const envSchema = z.object({
    * offline, Renditions aus dem Bucket gelöscht). */
   BILLING_ARCHIVE_AFTER_DAYS: z.coerce.number().int().positive().default(30),
   /** Monate ab Abo-Ende (readOnlySince), bis ein archiviertes Studio
-   * endgültig gelöscht wird. */
+   * endgültig gelöscht wird. Only for studios billing has not suspended;
+   * suspended ones follow services/suspension-purge.ts. */
   BILLING_PURGE_AFTER_MONTHS: z.coerce.number().int().positive().default(12),
 });
 

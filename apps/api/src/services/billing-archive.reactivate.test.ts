@@ -18,8 +18,18 @@ const m = vi.hoisted(() => ({
   calls: [] as string[],
   enqueue: vi.fn(),
   sendMail: vi.fn(),
+  archivedMail: vi.fn((opts: { reactivateUrl: string; purgeDate: Date }): object => ({
+    text: opts.reactivateUrl,
+  })),
   deleteObject: vi.fn(),
   subFindMany: vi.fn(),
+  config: {
+    BILLING_ARCHIVE_AFTER_DAYS: 30,
+    BILLING_PURGE_AFTER_MONTHS: 12,
+    PUBLIC_URL: "https://studio.lumio.example",
+    DEPLOYMENT_MODE: "multi",
+    LUMIO_DOMAIN_BASE: "lumio.example",
+  },
   /** Answer of the row lock: is the studio still archived? */
   locked: [] as unknown[],
   renditions: [] as { id: string; storageKey: string }[],
@@ -67,22 +77,13 @@ vi.mock("../db.js", () => {
 vi.mock("./queue.js", () => ({ enqueue: m.enqueue, Queues: { BACKFILL: "backfill" } }));
 vi.mock("./storage.js", () => ({ deleteObject: m.deleteObject }));
 vi.mock("./audit.js", () => ({ logEvent: vi.fn() }));
-vi.mock("./mail.js", () => ({
-  sendMail: m.sendMail,
-  tmplBillingArchived: (opts: { reactivateUrl: string }) => ({ text: opts.reactivateUrl }),
-}));
+vi.mock("./mail.js", () => ({ sendMail: m.sendMail, tmplBillingArchived: m.archivedMail }));
 vi.mock("./mail-i18n.js", () => ({ normalizeLocale: () => "en" }));
 vi.mock("../logger.js", () => ({
   logger: { info: () => {}, warn: () => {}, error: () => {} },
 }));
 vi.mock("../config.js", () => ({
-  config: {
-    BILLING_ARCHIVE_AFTER_DAYS: 30,
-    BILLING_PURGE_AFTER_MONTHS: 12,
-    PUBLIC_URL: "https://studio.lumio.example",
-    DEPLOYMENT_MODE: "multi",
-    LUMIO_DOMAIN_BASE: "lumio.example",
-  },
+  config: m.config,
 }));
 
 import {
@@ -116,7 +117,14 @@ describe("liftBillingRestrictions", () => {
       "tenant",
       {
         where: { id: TENANT, status: "suspended", billingSuspendedAt: { not: null } },
-        data: { status: "active", billingSuspendedAt: null },
+        data: {
+          status: "active",
+          billingSuspendedAt: null,
+          billingPurgeAt: null,
+          billingPurgeNoticeMailedAt: null,
+          billingPurgeFinalMailedAt: null,
+          billingPurgeMailedTo: [],
+        },
       },
     ]);
     expect(m.writes).toContainEqual([
@@ -239,4 +247,26 @@ describe("markDueArchives", () => {
       "https://studio-a.lumio.example/studio/billing"
     );
   });
+
+  // The billing run suspends it now, and it is deleted 90 days after that.
+  it.each([[12], [1]])(
+    "names the date a suspended studio is deleted, not the one after %i months",
+    async (months) => {
+      m.config.BILLING_PURGE_AFTER_MONTHS = months;
+      m.archivedMail.mockReset().mockReturnValue({});
+      m.counts.sub = 1;
+      await markDueArchives();
+      m.config.BILLING_PURGE_AFTER_MONTHS = 12;
+      const told: Date = m.archivedMail.mock.calls[0][0].purgeDate;
+      const expected = Date.now() + 90 * 86_400_000;
+      expect(Math.abs(told.getTime() - expected)).toBeLessThan(60_000);
+      // Never deleted earlier than the owners were told.
+      expect(subWrites()[0]).toMatchObject({
+        purgeScheduledFor: expect.any(Date),
+        purgeDateAnnounced: false,
+      });
+      const { purgeScheduledFor } = subWrites()[0] as { purgeScheduledFor: Date };
+      expect(purgeScheduledFor.getTime()).toBeGreaterThanOrEqual(told.getTime());
+    }
+  );
 });

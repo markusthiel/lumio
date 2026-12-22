@@ -3474,6 +3474,9 @@ export const fi = {
     tdDeleteFinalHint:
       "Voit nyt poistaa tämän studion lopullisesti. Kaikki tiedot, galleriat, tiedostot ja S3-objektit poistetaan — tätä ei voi perua.",
     tdTriggerExport: "Käynnistä tietojen vienti",
+    tdBillingPurge: "Suljettu maksamattomuuden vuoksi — lopullinen poisto {date}",
+    tdBillingPurgeHint:
+      "Vasta kun molemmat muistutukset ovat tavoittaneet kaikki omistajat, muuten poisto siirtyy. Maksu säilyttää studion.",
     tdCancelFailed:
       "Stripe-tilausta ei voitu peruuttaa ({date} alkaen). Sitä saatetaan yhä veloittaa. Lumio yrittää uudelleen eikä poista mitään ennen kuin se onnistuu.",
     tdCancelGraceHint:
