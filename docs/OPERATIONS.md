@@ -496,17 +496,20 @@ Two reasons are stored as a code in `files."errorMessage"`; the studio shows the
 
 | Code | Meaning |
 |---|---|
-| `image_too_large` | More than 250 megapixels (or a decoded size above 2 GB), or a video frame larger than 8192 × 8192 pixels. Checked from the header, before decoding. RAW files are only refused if they contain no preview image. |
+| `image_too_large` | More than 250 megapixels (or a decoded size above 2 GB), or a video frame larger than 8192 × 8192 pixels. Checked from the header, before decoding. RAW files are only refused if they contain no preview image, but then possibly earlier: decoding them may use at most 4 GB of memory (in a test 204 megapixels worked, 248 did not). |
 | `file_processing_crashed` | The worker process died three times on this file, usually because it ran out of memory. Look for `redelivery.gave_up` in the worker log. Deploys and restarts do not count. |
 
-The limits are constants in `apps/worker/image_limits.py`, `psd.py` and `ffmpeg_input.py`. A 250-megapixel image can still need 2 to 3 GB of memory per worker slot. The compose files set no memory limit for the worker; on a host shared with other services, consider one that fits your `WORKER_CONCURRENCY`.
+Files over the limit that were processed by an earlier version stay as they are, and cropped print orders for them still work. The limits are constants in `apps/worker/image_limits.py`, `psd.py` and `ffmpeg_input.py`. A 250-megapixel image can still need 2 to 3 GB of memory per worker slot. The compose files set no memory limit for the worker; on a host shared with other services, consider one that fits your `WORKER_CONCURRENCY`.
 
 ### What the RAW decoder can reach
 
 RAW files are decoded in a short-lived process of their own, without the worker's environment and with limits on memory, CPU time, file size and open files. It cannot read the database URL, the S3 keys or the Redis URL from the worker's processes. It does run as the same user in the same container, so these stay reachable if a crafted file takes it over:
 
 - the network of the worker, including Redis, which has **no password** in the default setup,
-- the temp files of tasks running at the same time.
+- the temp files of tasks running at the same time; in the image for AI tagging also the model cache,
+- the worker's other processes: it cannot read them, but it can end them. The container then restarts.
+
+What it can write is not run as code later: program files, the worker's home directory and system settings belong to root, and models are only loaded as `safetensors`.
 
 In the standard image, commands run with `docker compose exec` briefly hold the container's environment as well. In the ML image these run as root, like its health check, and the decoder cannot read them.
 

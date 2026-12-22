@@ -554,17 +554,20 @@ Zwei Gründe stehen als Code in `files."errorMessage"`; das Studio zeigt sie üb
 
 | Code | Bedeutung |
 |---|---|
-| `image_too_large` | Mehr als 250 Megapixel (oder dekodiert über 2 GB), oder ein Videobild größer als 8192 × 8192 Pixel. Wird am Header geprüft, vor dem Dekodieren. RAW-Dateien werden nur abgelehnt, wenn sie kein Vorschaubild enthalten. |
+| `image_too_large` | Mehr als 250 Megapixel (oder dekodiert über 2 GB), oder ein Videobild größer als 8192 × 8192 Pixel. Wird am Header geprüft, vor dem Dekodieren. RAW-Dateien werden nur abgelehnt, wenn sie kein Vorschaubild enthalten, dann aber womöglich früher: Das Dekodieren darf höchstens 4 GB Speicher belegen (im Test gingen 204 Megapixel, 248 nicht). |
 | `file_processing_crashed` | Der Worker-Prozess ist dreimal an dieser Datei gestorben, meist weil der Speicher nicht reichte. Im Worker-Log nach `redelivery.gave_up` suchen. Deploys und Neustarts zählen nicht. |
 
-Die Grenzen sind Konstanten in `apps/worker/image_limits.py`, `psd.py` und `ffmpeg_input.py`. Ein Bild mit 250 Megapixeln kann weiterhin 2 bis 3 GB Speicher pro Worker-Slot brauchen. Die Compose-Dateien setzen kein Speicherlimit für den Worker; auf einem Host mit weiteren Diensten empfiehlt sich eines, das zu `WORKER_CONCURRENCY` passt.
+Dateien über der Grenze, die eine frühere Version verarbeitet hat, bleiben unverändert, und zugeschnittene Druckbestellungen dafür funktionieren weiter. Die Grenzen sind Konstanten in `apps/worker/image_limits.py`, `psd.py` und `ffmpeg_input.py`. Ein Bild mit 250 Megapixeln kann weiterhin 2 bis 3 GB Speicher pro Worker-Slot brauchen. Die Compose-Dateien setzen kein Speicherlimit für den Worker; auf einem Host mit weiteren Diensten empfiehlt sich eines, das zu `WORKER_CONCURRENCY` passt.
 
 ### Was der RAW-Decoder erreichen kann
 
 RAW-Dateien werden in einem eigenen, kurzlebigen Prozess dekodiert, ohne die Umgebung des Workers und mit Grenzen für Speicher, CPU-Zeit, Dateigröße und offene Dateien. Er kann Datenbank-URL, S3-Schlüssel und Redis-URL nicht aus den Prozessen des Workers lesen. Er läuft aber als derselbe Benutzer im selben Container. Übernimmt ihn eine präparierte Datei, bleiben erreichbar:
 
 - das Netzwerk des Workers, auch Redis, das im Standard-Setup **kein Passwort** hat,
-- die temporären Dateien gleichzeitig laufender Tasks.
+- die temporären Dateien gleichzeitig laufender Tasks, im Image für KI-Auto-Tagging auch der Modell-Cache,
+- die übrigen Prozesse des Workers: Er kann sie nicht auslesen, aber beenden. Der Container startet dann neu.
+
+Was er schreiben kann, wird später nicht als Code ausgeführt: Programmdateien, das Home-Verzeichnis des Workers und Systemeinstellungen gehören root, und Modelle werden nur als `safetensors` geladen.
 
 Im Standard-Image haben auch mit `docker compose exec` gestartete Befehle kurzzeitig die Umgebung des Containers. Im ML-Image laufen diese wie der Healthcheck als root, und der Decoder kann sie nicht lesen.
 
