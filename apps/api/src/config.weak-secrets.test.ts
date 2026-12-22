@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { findWeakSecrets } from "./config.js";
+import { checkBootSecrets, findWeakSecrets } from "./config.js";
 
 /**
  * Production boot guard: values that still look like the publicly known
@@ -65,5 +65,72 @@ describe("findWeakSecrets", () => {
         S3_SECRET_KEY: "",
       })
     ).toEqual([]);
+  });
+});
+
+/**
+ * ALLOW_PLACEHOLDER_S3_KEYS lets an existing installation start until its
+ * storage keys are changed. It must never cover the signing secrets.
+ */
+describe("checkBootSecrets", () => {
+  const s3Placeholders = {
+    ...strong,
+    S3_ACCESS_KEY: "CHANGEME_random_string",
+    S3_SECRET_KEY: "CHANGEME_random_string",
+  };
+
+  it("passes silently with strong secrets, with or without the override", () => {
+    expect(checkBootSecrets(strong, false)).toEqual({ ok: true });
+    expect(checkBootSecrets(strong, true)).toEqual({ ok: true });
+  });
+
+  it("refuses placeholder S3 keys and explains the way out", () => {
+    const r = checkBootSecrets(s3Placeholders, false);
+    expect(r.ok).toBe(false);
+    expect(r.message).toContain("Refusing to start");
+    expect(r.message).toContain("S3_ACCESS_KEY, S3_SECRET_KEY");
+    expect(r.message).toContain("stored files are kept");
+    expect(r.message).toContain(
+      "docker compose up -d --force-recreate minio minio_init api worker"
+    );
+    expect(r.message).toContain("ALLOW_PLACEHOLDER_S3_KEYS=true");
+    expect(r.message).toContain("docker compose up -d api");
+    expect(r.message).toContain("docs/OPERATIONS.md");
+  });
+
+  it("starts with placeholder S3 keys when allowed, but warns", () => {
+    const r = checkBootSecrets(s3Placeholders, true);
+    expect(r.ok).toBe(true);
+    expect(r.message).toContain("WARNING");
+    expect(r.message).toContain("S3_ACCESS_KEY, S3_SECRET_KEY");
+    expect(r.message).toContain("docs/OPERATIONS.md");
+  });
+
+  it("never lets the override cover JWT_SECRET or SESSION_SECRET", () => {
+    for (const key of ["JWT_SECRET", "SESSION_SECRET"] as const) {
+      const r = checkBootSecrets(
+        { ...s3Placeholders, [key]: "CHANGEME_random_string" },
+        true
+      );
+      expect(r.ok).toBe(false);
+      expect(r.message).toContain(`detected: ${key}.`);
+    }
+  });
+
+  it("does not offer the override when only a signing secret is weak", () => {
+    const r = checkBootSecrets(
+      { ...strong, JWT_SECRET: "CHANGEME_random_string" },
+      false
+    );
+    expect(r.ok).toBe(false);
+    expect(r.message).not.toContain("ALLOW_PLACEHOLDER_S3_KEYS");
+    expect(r.message).not.toContain("stored files");
+  });
+
+  it("never prints a secret value", () => {
+    for (const allow of [false, true]) {
+      const r = checkBootSecrets(s3Placeholders, allow);
+      expect(r.message).not.toContain("CHANGEME_random_string");
+    }
   });
 });

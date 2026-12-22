@@ -156,7 +156,7 @@ docker compose \
 | `BILLING_ENABLED`, `STRIPE_*` | `api` |
 | `LUMIO_DOMAIN_BASE`, `PUBLIC_URL` | `api`, `frontend` |
 | Caddy domain configuration | `caddy` |
-| `S3_*`, `MINIO_*` | `api`, `worker` |
+| `S3_*`, `MINIO_*` | `api`, `worker`; to change the S3 keys see "Boot guard" below |
 | Worker tuning (concurrency etc.) | `worker` |
 | Postgres credentials | `api`, `worker`, `postgres` |
 | When in doubt | all: `docker compose restart` |
@@ -194,7 +194,9 @@ openssl rand -base64 32 | tr -d '/+='   # → S3_SECRET_KEY
 docker compose up -d --force-recreate minio minio_init api worker
 ```
 
-If only `api` and `worker` are recreated, the storage keeps the old keys and every upload and download fails. Worker nodes on other machines need the same two values in their `.env.worker`. With an external S3 provider the keys come from the provider and none of this applies.
+If you start Lumio with your own `-f` files (e.g. `docker-compose.prod.yml`), add the same ones here and below. If only `api` and `worker` are recreated, the storage keeps the old keys and every upload and download fails. Worker nodes on other machines need the same two values in their `.env.worker`. With an external S3 provider the keys come from the provider and none of this applies.
+
+**If you cannot change the S3 keys right away**, set `ALLOW_PLACEHOLDER_S3_KEYS=true` in `.env` and run `docker compose up -d api`. The API then starts with the placeholder keys and logs a warning on every start. Until the keys are changed, anyone who can reach the storage can read and delete all files, so use it only as a stopgap and remove the variable afterwards. It does not cover `JWT_SECRET` and `SESSION_SECRET`.
 
 ### Rotating app secrets (`JWT_SECRET` / `SESSION_SECRET`)
 
