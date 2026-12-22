@@ -10,6 +10,8 @@
  *   - ipAddress (gegen einfaches Diebstahl-Replay)
  *   - userAgentHash (gegen einfaches Diebstahl-Replay)
  *   - exp (kurzlebig)
+ *   - the password it was issued for (studio login), so that it is void
+ *     after a password change
  *
  * HMAC über config.SESSION_SECRET — gleiche Strategie wie Visitor-Cookies.
  */
@@ -28,6 +30,7 @@ export interface ChallengeClaims {
   scp?: ChallengeScope;
   ipHash: string;
   uaHash: string;
+  pwHash?: string;
   exp: number;
 }
 
@@ -41,8 +44,22 @@ function fingerprint(value: string): string {
   return createHash("sha256").update(value).digest("base64url").slice(0, 16);
 }
 
+/** Keyed, because the client can read the claims. */
+function passwordFingerprint(passwordHash: string): string {
+  return sign(`password:${passwordHash}`);
+}
+
+/** Was the challenge issued for the password that is current now? */
+export function challengeMatchesPassword(
+  claims: ChallengeClaims,
+  passwordHash: string
+): boolean {
+  return claims.pwHash === passwordFingerprint(passwordHash);
+}
+
 export function createLoginChallenge(opts: {
   userId: string;
+  passwordHash?: string;
   ipAddress: string;
   userAgent: string | null;
   scope?: ChallengeScope;
@@ -52,6 +69,9 @@ export function createLoginChallenge(opts: {
     ...(opts.scope === "super" ? { scp: "super" as const } : {}),
     ipHash: fingerprint(opts.ipAddress),
     uaHash: fingerprint(opts.userAgent ?? ""),
+    ...(opts.passwordHash
+      ? { pwHash: passwordFingerprint(opts.passwordHash) }
+      : {}),
     exp: Date.now() + CHALLENGE_TTL_MS,
   };
   const payload = Buffer.from(JSON.stringify(claims)).toString("base64url");

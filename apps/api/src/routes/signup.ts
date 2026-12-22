@@ -455,12 +455,14 @@ export async function registerSignupRoutes(app: FastifyInstance) {
     // zurück auf lumio-cloud.de/signup-cancelled, kann sich aber
     // jederzeit in studio.lumio-cloud.de einloggen (read-only-Modus
     // greift erst nach Tag 14 wenn keine Karte hinterlegt).
-    const { token } = await createSession({
+    const created = await createSession({
       userId,
       ipAddress: req.ip,
       userAgent: req.headers["user-agent"] ?? null,
     });
-    reply.setCookie(SESSION_COOKIE, token, cookieOpts(30, req));
+    if (created) {
+      reply.setCookie(SESSION_COOKIE, created.token, cookieOpts(30, req));
+    }
 
     // Welcome-Mail fire-and-forget — Response soll nicht auf SMTP warten
     // (3-5s Latenz waeren UX-Killer beim Checkout-Redirect).

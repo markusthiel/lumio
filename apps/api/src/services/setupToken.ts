@@ -21,6 +21,7 @@ import { Prisma } from "@prisma/client";
 
 import { prisma } from "../db.js";
 import { config } from "../config.js";
+import { isTenantOperational } from "./tenant.js";
 
 function newToken(): string {
   // 32 bytes base64url = 43 chars, ausreichend Entropie + URL-safe.
@@ -100,7 +101,7 @@ export interface LockedUser {
 /** Locks the user row for the rest of the transaction and reads its current
  *  state. Returns null if the user is gone.
  *
- *  Lock order: tenant, user, tokens. Every transaction that changes the
+ *  Lock order: tenant, user, then tokens and sessions. Every transaction that changes the
  *  password, the address or the status and also writes tokens starts with
  *  this lock. Without it, two links of one user, or a link and a password
  *  change, could each hold a token the other one needs. */
@@ -113,6 +114,23 @@ export async function lockUser(
     FROM users WHERE id = ${userId}::uuid
     FOR NO KEY UPDATE`;
   return rows[0] ?? null;
+}
+
+/** Locks studio and user before a session or an API token is created. Returns
+ *  null if the user may not log in (any more). A password change, a disable
+ *  or archiving the studio deletes what exists by then, so a login checked
+ *  earlier must not add something afterwards. */
+export async function lockLoginUser(
+  tx: Prisma.TransactionClient,
+  userId: string
+): Promise<LockedUser | null> {
+  const [tenant] = await tx.$queryRaw<{ status: string }[]>`
+    SELECT status::text AS status FROM tenants
+    WHERE id = (SELECT "tenantId" FROM users WHERE id = ${userId}::uuid)
+    FOR SHARE`;
+  if (!isTenantOperational(tenant?.status)) return null;
+  const user = await lockUser(tx, userId);
+  return user?.status === "active" ? user : null;
 }
 
 /** Creates a link only if `holds` accepts the user row, read under its lock.

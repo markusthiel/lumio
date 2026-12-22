@@ -16,6 +16,7 @@ import argon2 from "argon2";
 import type { Session, User } from "@prisma/client";
 
 import { prisma } from "../db.js";
+import { lockLoginUser } from "./setupToken.js";
 import { isTenantOperational } from "./tenant.js";
 
 const SESSION_BYTES = 32;
@@ -74,13 +75,18 @@ export interface SessionContext {
  *
  *  Wenn `impersonatedBySuperAdminId` gesetzt ist, gilt eine kuerzere
  *  TTL (1h) und die Session ist als Support-Session markiert.
+ *
+ *  Returns null, and creates nothing, if the user or the studio is no longer
+ *  active or if `passwordHash` (the hash the login was checked against) is no
+ *  longer the current one. The caller answers like a failed login.
  */
 export async function createSession(opts: {
   userId: string;
   ipAddress?: string | null;
   userAgent?: string | null;
   impersonatedBySuperAdminId?: string | null;
-}): Promise<{ token: string; session: Session }> {
+  passwordHash?: string;
+}): Promise<{ token: string; session: Session } | null> {
   const token = generateSessionToken();
   const tokenHash = hashToken(token);
   const ttl = opts.impersonatedBySuperAdminId
@@ -88,28 +94,36 @@ export async function createSession(opts: {
     : SESSION_TTL_MS;
   const expiresAt = new Date(Date.now() + ttl);
 
-  const session = await prisma.session.create({
-    data: {
-      userId: opts.userId,
-      tokenHash,
-      ipAddress: opts.ipAddress ?? null,
-      userAgent: opts.userAgent ?? null,
-      impersonatedBySuperAdminId: opts.impersonatedBySuperAdminId ?? null,
-      expiresAt,
-    },
-  });
+  return prisma.$transaction(async (tx) => {
+    const user = await lockLoginUser(tx, opts.userId);
+    if (!user) return null;
+    if (opts.passwordHash !== undefined && opts.passwordHash !== user.passwordHash) {
+      return null;
+    }
 
-  // lastLoginAt NUR bei echten Logins aktualisieren. Bei Impersonate
-  // wollen wir nicht den Eindruck erwecken dass der User selbst aktiv
-  // war — das wuerde Account-Aktivitaets-Statistiken verfaelschen.
-  if (!opts.impersonatedBySuperAdminId) {
-    await prisma.user.update({
-      where: { id: opts.userId },
-      data: { lastLoginAt: new Date() },
+    const session = await tx.session.create({
+      data: {
+        userId: opts.userId,
+        tokenHash,
+        ipAddress: opts.ipAddress ?? null,
+        userAgent: opts.userAgent ?? null,
+        impersonatedBySuperAdminId: opts.impersonatedBySuperAdminId ?? null,
+        expiresAt,
+      },
     });
-  }
 
-  return { token, session };
+    // lastLoginAt NUR bei echten Logins aktualisieren. Bei Impersonate
+    // wollen wir nicht den Eindruck erwecken dass der User selbst aktiv
+    // war — das wuerde Account-Aktivitaets-Statistiken verfaelschen.
+    if (!opts.impersonatedBySuperAdminId) {
+      await tx.user.update({
+        where: { id: opts.userId },
+        data: { lastLoginAt: new Date() },
+      });
+    }
+
+    return { token, session };
+  });
 }
 
 /** Validiert ein Token aus dem Cookie und gibt User + Session zurück.

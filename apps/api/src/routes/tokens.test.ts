@@ -23,7 +23,7 @@ import { ImpersonationNotAllowedError } from "../plugins/auth.js";
 async function buildApp(isImpersonated: boolean) {
   const app = Fastify();
   app.decorateRequest("tenantId", "t1");
-  const session = { user: { id: "u1", tenantId: "t1", role: "owner" }, isImpersonated };
+  const session = { user: { id: "u1", tenantId: "t1", role: "owner" }, session: { id: "s1" }, isImpersonated };
   app.decorateRequest("requireAuth", function () {
     return session;
   });

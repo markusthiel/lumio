@@ -41,6 +41,7 @@ import { sendMail, tmplPasswordReset,
 } from "../services/mail.js";
 import { tenantDisplayName, isTenantOperational } from "../services/tenant.js";
 import {
+  challengeMatchesPassword,
   createLoginChallenge,
   verifyLoginChallenge,
 } from "../services/loginChallenge.js";
@@ -274,6 +275,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       if (has2fa) {
         const challenge = createLoginChallenge({
           userId: user.id,
+          passwordHash: user.passwordHash,
           ipAddress: req.ip,
           userAgent: req.headers["user-agent"] ?? null,
         });
@@ -284,13 +286,21 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         };
       }
 
-      const { token } = await createSession({
+      const created = await createSession({
         userId: user.id,
+        passwordHash: user.passwordHash,
         ipAddress: req.ip,
         userAgent: req.headers["user-agent"] ?? null,
       });
+      // Password changed or account disabled since the check above.
+      if (!created) {
+        return reply.status(401).send({
+          error: "invalid_credentials",
+          message: "Invalid email or password",
+        });
+      }
 
-      reply.setCookie(SESSION_COOKIE, token, cookieOpts(30, req));
+      reply.setCookie(SESSION_COOKIE, created.token, cookieOpts(30, req));
 
       await logEvent({
         tenantId,
@@ -334,6 +344,22 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           .send({ error: "invalid_challenge", message: "Bitte erneut anmelden." });
       }
 
+      const user = await prisma.user.findUnique({
+        where: { id: claims.uid },
+        include: { tenant: { select: { status: true } } },
+      });
+      // Login waehrend pending_deletion erlaubt — siehe Begruendung
+      // im POST /auth/login oben.
+      if (
+        !user ||
+        user.status !== "active" ||
+        !isTenantOperational(user.tenant.status) ||
+        // The password was changed after it was checked in step 1.
+        !challengeMatchesPassword(claims, user.passwordHash)
+      ) {
+        return reply.status(401).send({ error: "invalid_credentials" });
+      }
+
       // Per account, on top of the per-address route limit above.
       const wait = await reserveSecondFactorAttempt("user-login", claims.uid);
       if (wait > 0) return replySecondFactorThrottled(reply, wait);
@@ -353,27 +379,17 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       }
       await clearSecondFactorAttempts("user-login", claims.uid);
 
-      const user = await prisma.user.findUnique({
-        where: { id: claims.uid },
-        include: { tenant: { select: { status: true } } },
-      });
-      // Login waehrend pending_deletion erlaubt — siehe Begruendung
-      // im POST /auth/login oben.
-      if (
-        !user ||
-        user.status !== "active" ||
-        !isTenantOperational(user.tenant.status)
-      ) {
-        return reply.status(401).send({ error: "invalid_credentials" });
-      }
-
-      const { token } = await createSession({
+      const created = await createSession({
         userId: user.id,
+        passwordHash: user.passwordHash,
         ipAddress: req.ip,
         userAgent: req.headers["user-agent"] ?? null,
       });
+      if (!created) {
+        return reply.status(401).send({ error: "invalid_credentials" });
+      }
 
-      reply.setCookie(SESSION_COOKIE, token, cookieOpts(30, req));
+      reply.setCookie(SESSION_COOKIE, created.token, cookieOpts(30, req));
 
       await logEvent({
         tenantId: user.tenantId,
@@ -552,6 +568,21 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         return reply.status(401).send({ error: "invalid_challenge" });
       }
 
+      const user = await prisma.user.findUnique({
+        where: { id: claims.uid },
+        include: { tenant: { select: { status: true } } },
+      });
+      // pending_deletion erlauben — siehe Begruendung im POST /auth/login
+      if (
+        !user ||
+        user.status !== "active" ||
+        !isTenantOperational(user.tenant.status) ||
+        // The password was changed after it was checked in step 1.
+        !challengeMatchesPassword(claims, user.passwordHash)
+      ) {
+        return reply.status(401).send({ error: "invalid_credentials" });
+      }
+
       const result = await webauthnFinishAuthentication({
         challengeId: body.challengeId,
         response: body.response,
@@ -570,25 +601,16 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           .send({ error: "verification_failed", reason: result.reason });
       }
 
-      const user = await prisma.user.findUnique({
-        where: { id: result.userId },
-        include: { tenant: { select: { status: true } } },
-      });
-      // pending_deletion erlauben — siehe Begruendung im POST /auth/login
-      if (
-        !user ||
-        user.status !== "active" ||
-        !isTenantOperational(user.tenant.status)
-      ) {
-        return reply.status(401).send({ error: "invalid_credentials" });
-      }
-
-      const { token } = await createSession({
+      const created = await createSession({
         userId: user.id,
+        passwordHash: user.passwordHash,
         ipAddress: req.ip,
         userAgent: req.headers["user-agent"] ?? null,
       });
-      reply.setCookie(SESSION_COOKIE, token, cookieOpts(30, req));
+      if (!created) {
+        return reply.status(401).send({ error: "invalid_credentials" });
+      }
+      reply.setCookie(SESSION_COOKIE, created.token, cookieOpts(30, req));
 
       await logEvent({
         tenantId: user.tenantId,
@@ -920,14 +942,15 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       return reply.status(400).send({ error: "invalid_payload" });
     }
 
-    const { token: sessionToken } = await createSession({
+    const created = await createSession({
       userId: user.id,
       ipAddress: req.ip,
       userAgent: req.headers["user-agent"] ?? null,
       impersonatedBySuperAdminId: payload.superAdminId,
     });
+    if (!created) return reply.status(400).send({ error: "user_inactive" });
 
-    reply.setCookie(SESSION_COOKIE, sessionToken, {
+    reply.setCookie(SESSION_COOKIE, created.token, {
       ...cookieOpts(0, req),
       // 60min — passt zur Server-Side-Session-TTL fuer Impersonate
       maxAge: 60 * 60,
@@ -1079,12 +1102,16 @@ export async function registerAuthRoutes(app: FastifyInstance) {
 
       // Direkt einloggen — Setup ist Onboarding, der erste Studio-Klick
       // soll nicht zur Login-Maske zurückspringen.
-      const { token } = await createSession({
+      const created = await createSession({
         userId: user.id,
+        passwordHash: newHash,
         ipAddress: req.ip,
         userAgent: req.headers["user-agent"] ?? null,
       });
-      reply.setCookie(SESSION_COOKIE, token, {
+      if (!created) {
+        return reply.status(401).send({ error: "invalid_credentials" });
+      }
+      reply.setCookie(SESSION_COOKIE, created.token, {
         httpOnly: true,
         secure: req.protocol === "https",
         sameSite: "lax",
@@ -1694,12 +1721,15 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         }
 
         // Session-Cookie ausstellen. 30 Tage wie bei /auth/login.
-        const { token } = await createSession({
+        const created = await createSession({
           userId: owner.id,
           ipAddress: req.ip,
           userAgent: req.headers["user-agent"] ?? null,
         });
-        reply.setCookie(SESSION_COOKIE, token, cookieOpts(30, req));
+        if (!created) {
+          return reply.status(403).send({ error: "session_not_eligible" });
+        }
+        reply.setCookie(SESSION_COOKIE, created.token, cookieOpts(30, req));
 
         await logEvent({
           tenantId,

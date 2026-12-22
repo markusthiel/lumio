@@ -15,6 +15,7 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "../db.js";
+import { lockLoginUser } from "./setupToken.js";
 
 const TOKEN_PREFIX = "lumio_";
 const TOKEN_BYTES = 32; // 64 hex chars
@@ -26,24 +27,42 @@ export function hashToken(plaintext: string): string {
 /**
  * Neuen Token erzeugen. Gibt Plaintext + DB-Eintrag zurück.
  * Plaintext wird NICHT in der DB gespeichert.
+ *
+ * `sessionId` is the session (or, for a Bearer request, the API token) the
+ * request is made with. Returns null if it was ended meanwhile, for example
+ * by a password change, so that it cannot leave a new token behind.
  */
 export async function createApiToken(opts: {
   userId: string;
+  sessionId: string;
   name: string;
   expiresAt?: Date | null;
-}): Promise<{ plaintext: string; record: { id: string; name: string; createdAt: Date } }> {
+}): Promise<{
+  plaintext: string;
+  record: { id: string; name: string; createdAt: Date };
+} | null> {
   const plaintext = TOKEN_PREFIX + randomBytes(TOKEN_BYTES).toString("hex");
   const tokenHash = hashToken(plaintext);
-  const record = await prisma.apiToken.create({
-    data: {
-      userId: opts.userId,
-      name: opts.name.slice(0, 100),
-      tokenHash,
-      expiresAt: opts.expiresAt ?? null,
-    },
-    select: { id: true, name: true, createdAt: true },
+  return prisma.$transaction(async (tx) => {
+    if (!(await lockLoginUser(tx, opts.userId))) return null;
+    const where = { id: opts.sessionId, userId: opts.userId };
+    if (
+      (await tx.session.count({ where })) === 0 &&
+      (await tx.apiToken.count({ where })) === 0
+    ) {
+      return null;
+    }
+    const record = await tx.apiToken.create({
+      data: {
+        userId: opts.userId,
+        name: opts.name.slice(0, 100),
+        tokenHash,
+        expiresAt: opts.expiresAt ?? null,
+      },
+      select: { id: true, name: true, createdAt: true },
+    });
+    return { plaintext, record };
   });
-  return { plaintext, record };
 }
 
 /**

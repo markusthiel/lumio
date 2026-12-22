@@ -35,6 +35,7 @@ vi.mock("../services/totp.js", () => totp);
 vi.mock("../services/super-totp.js", () => superTotp);
 vi.mock("../services/loginChallenge.js", () => ({
   verifyLoginChallenge,
+  challengeMatchesPassword: () => true,
   createLoginChallenge: vi.fn(),
 }));
 vi.mock("../services/auth.js", () => ({

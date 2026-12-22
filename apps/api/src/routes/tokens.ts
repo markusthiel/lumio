@@ -41,11 +41,14 @@ export async function registerTokenRoutes(app: FastifyInstance) {
     // it would outlive the time-limited impersonation session.
     const s = req.requireNotImpersonated();
     const body = createSchema.parse(req.body);
-    const { plaintext, record } = await createApiToken({
+    const created = await createApiToken({
       userId: s.user.id,
+      sessionId: s.session.id,
       name: body.name,
       expiresAt: body.expiresAt ? new Date(body.expiresAt) : null,
     });
+    if (!created) return reply.status(401).send({ error: "unauthenticated" });
+    const { plaintext, record } = created;
     await logEvent({
       tenantId: req.tenantId,
       actorType: "user",
