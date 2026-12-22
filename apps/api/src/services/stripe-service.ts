@@ -96,7 +96,7 @@ const ENDED_SUBSCRIPTION_STATUSES = ["canceled", "incomplete_expired"];
  * customer can have others, which are none of Lumio's business. Same rule as
  * _is_foreign in the worker's tasks/billing.py.
  */
-function isLumioSubscription(
+export function isLumioSubscription(
   sub: Stripe.Subscription,
   tenantId: string,
   storedId: string | null
@@ -186,7 +186,8 @@ export async function suspendedPortalConfiguration(): Promise<string> {
 /**
  * Makes sure Lumio charges a studio nothing any more: closes its open
  * checkouts and cancels every subscription Lumio sold to it right away (no
- * proration, no refund). Used when a studio is archived or deleted.
+ * proration; for refunds see early-deletion-refund.ts). Used when a studio is
+ * archived or deleted.
  *
  * All of them, not only the stored one: a checkout completed after the
  * deletion request, or one whose webhook got lost, is unknown to Lumio, and
@@ -314,7 +315,7 @@ async function cancelAllSubscriptions(
     : { canceled: false, reason: "nothing_to_cancel" };
 }
 
-function isMissingInStripe(err: unknown): boolean {
+export function isMissingInStripe(err: unknown): boolean {
   const e = err as { statusCode?: number; code?: string };
   return e.statusCode === 404 || e.code === "resource_missing";
 }
