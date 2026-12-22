@@ -26,6 +26,7 @@ import redis
 import structlog
 
 from app import app
+from watermark_queue import queue_sweep
 
 REDIS_URL = os.environ.get("REDIS_URL", "redis://redis:6379")
 CONSUMER_NAME = os.environ.get(
@@ -34,7 +35,9 @@ CONSUMER_NAME = os.environ.get(
 CONSUMER_GROUP = "lumio_workers"
 BLOCK_MS = 5_000  # blockierendes Lesen in 5-Sekunden-Fenstern
 CLAIM_MIN_IDLE_MS = 60_000  # nach 60s als hängend gelten
-WATERMARK_SWEEP_INTERVAL_S = 600
+# Only a safety net: new files queue their own job, and a sweep that has more
+# to do continues by itself. With many marked files its query takes seconds.
+WATERMARK_SWEEP_INTERVAL_S = 3600
 
 STREAMS = {
     "lumio:jobs:file_processing": "file",
@@ -301,11 +304,9 @@ def _trigger_webhook_sweep() -> None:
 
 
 def _trigger_watermark_sweep() -> None:
-    """Marks ready files whose watermarked version is missing. Expires, so a
-    busy worker does not collect one trigger per interval."""
+    """Marks ready files whose watermarked version is missing."""
     try:
-        app.send_task("tasks.process_watermark.sweep",
-                      expires=WATERMARK_SWEEP_INTERVAL_S)
+        queue_sweep()
     except Exception:
         log.exception("consumer.watermark_sweep_send_failed")
 

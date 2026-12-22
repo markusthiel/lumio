@@ -212,10 +212,25 @@ def test_video_poster_is_left_alone(db, add_file, s3):
 # --- sweep: ready files whose marked version is missing ---------------------
 
 
+@pytest.fixture(autouse=True)
+def no_broker(monkeypatch):
+    import tasks.process_watermark as pw
+
+    monkeypatch.setattr(pw, "sweep_started", lambda: None, raising=False)
+    monkeypatch.setattr(pw, "queue_sweep", lambda: None, raising=False)
+
+
 @pytest.fixture
 def watermark_on(db, seed_tenant_and_gallery):
     db.execute('UPDATE galleries SET "watermarkEnabled" = TRUE')
     db.commit()
+
+
+def _pending(skip_tenants=()) -> list[str]:
+    from db import watermark_pending
+
+    rows = watermark_pending(limit=50, max_attempts=5, skip_tenants=skip_tenants)
+    return [file_id for file_id, _tenant in rows]
 
 
 def _attempts(db, file_id, attempts: int, hours_ago: float) -> None:
@@ -246,18 +261,16 @@ def test_pending_finds_incomplete_files_only(db, add_file, watermark_on):
     db.execute('UPDATE files SET "updatedAt" = NOW() WHERE id = %s', (fresh,))
     db.commit()
 
-    found = watermark_pending(limit=50, max_attempts=5)
+    found = _pending()
     assert set(found) == {clean, half_pdf, hidden}
     assert done not in found
-    assert len(watermark_pending(limit=2, max_attempts=5)) == 2
+    assert len(watermark_pending(limit=2, max_attempts=5, skip_tenants=[])) == 2
 
 
 @pytest.mark.integration
 def test_pending_covers_collections_and_skips_the_rest(
     db, add_file, seed_tenant_and_gallery
 ):
-    from db import watermark_pending
-
     linked, _unlinked = add_file(), add_file()
     tenant_id = seed_tenant_and_gallery["tenant_id"]
     db.execute(
@@ -267,27 +280,26 @@ def test_pending_covers_collections_and_skips_the_rest(
         'INSERT INTO gallery_file_links ("galleryId", "fileId") '
         "SELECT id, %s FROM galleries WHERE slug = 'c'", (linked,))
     db.commit()
-    assert watermark_pending(limit=50, max_attempts=5) == [linked]
+    assert _pending() == [linked]
+    assert _pending(skip_tenants=[tenant_id]) == []
 
     # The archive job is removing the versions of this studio.
     db.execute('INSERT INTO billing_subscriptions VALUES (%s, NOW())', (tenant_id,))
     db.commit()
-    assert watermark_pending(limit=50, max_attempts=5) == []
+    assert _pending() == []
 
 
 @pytest.mark.integration
 def test_pending_waits_longer_after_each_attempt_and_gives_up(
     db, add_file, watermark_on
 ):
-    from db import watermark_pending
-
     file_id = add_file()
     for attempts, hours_ago, due in [
         (1, 0.5, False), (1, 1.5, True), (2, 3, False), (2, 5, True),
         (4, 60, False), (4, 70, True), (5, 10_000, False),
     ]:
         _attempts(db, file_id, attempts, hours_ago)
-        found = watermark_pending(limit=50, max_attempts=5)
+        found = _pending()
         assert (found == [file_id]) is due, (attempts, hours_ago)
 
 
@@ -325,3 +337,20 @@ def test_only_one_sweep_at_a_time(db, add_file, watermark_on):
         assert locked
         assert sweep_watermarks.apply().get() == {"status": "already_running"}
     assert sweep_watermarks.apply().get()["marked"] == 1
+
+
+@pytest.mark.integration
+def test_marks_made_with_a_jpeg_logo_are_renewed_once(db, add_file, watermark_on, s3):
+    """Marks from before the version was stored: a CMYK logo (only JPEG can
+    be CMYK) left the image unmarked. PNG logos and text were fine."""
+    from tasks.process_watermark import sweep_watermarks
+
+    file_id = add_file(renditions=[("web", 0, 90), ("watermarked", 0, 90)])
+    _use_logo(db, s3, _logo("RGBA"), "png")
+    assert _pending() == []
+
+    _use_logo(db, s3, _logo("CMYK"), "jpg")
+    assert _pending() == [file_id]
+    assert sweep_watermarks.apply().get()["marked"] == 1
+    assert _visible_mark(db, s3, file_id)[0] > 30
+    assert _pending() == []

@@ -15,7 +15,10 @@ os.environ.setdefault("S3_SECRET_KEY", "test")
 os.environ.setdefault("DATABASE_URL", "postgres://test:test@localhost/test")
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379")
 
+import psycopg
 import pytest
+from boto3.exceptions import S3UploadFailedError
+from botocore.exceptions import ClientError, EndpointConnectionError
 from celery.exceptions import SoftTimeLimitExceeded
 
 import tasks.process_watermark as pw
@@ -67,60 +70,105 @@ def test_marks_every_page_under_its_own_number(monkeypatch, stored):
 
 @pytest.fixture
 def sweep(monkeypatch):
-    """Sweep over an in-memory backlog; a file leaves it when handled."""
-    state = types.SimpleNamespace(backlog=[], broken=set(), handled=[], sent=[],
-                                  clock=0.0, cost=1.0)
+    """Sweep over an in-memory backlog of (file, studio); a file leaves it
+    when handled."""
+    state = types.SimpleNamespace(backlog=[], errors={}, handled=[], queued=0,
+                                  queries=0, clock=0.0, cost=0.0)
 
     @contextmanager
     def lock(_name):
         yield True
 
+    def pending(limit, max_attempts, skip_tenants):
+        state.queries += 1
+        return [row for row in state.backlog if row[1] not in skip_tenants][:limit]
+
     def mark(file_id):
         state.handled.append(file_id)
-        state.backlog.remove(file_id)
+        state.backlog = [row for row in state.backlog if row[0] != file_id]
         state.clock += state.cost
-        if file_id in state.broken:
-            raise RuntimeError("broken")
+        if file_id in state.errors:
+            raise state.errors[file_id]
         return "ready"
 
+    def queue():
+        state.queued += 1
+
     monkeypatch.setattr(pw, "try_lock", lock)
-    monkeypatch.setattr(pw, "watermark_pending",
-                        lambda limit, max_attempts: state.backlog[:limit])
+    monkeypatch.setattr(pw, "watermark_pending", pending)
     monkeypatch.setattr(pw, "_mark_file", mark)
     monkeypatch.setattr(pw.time, "monotonic", lambda: state.clock)
-    monkeypatch.setattr(pw.app, "send_task",
-                        lambda name, **_kw: state.sent.append(name))
+    monkeypatch.setattr(pw, "sweep_started", lambda: None)
+    monkeypatch.setattr(pw, "queue_sweep", queue)
     return state
 
 
+def _files(prefix: str, count: int, tenant: str = "t1") -> list[tuple[str, str]]:
+    return [(f"{prefix}{i}", tenant) for i in range(count)]
+
+
+def _fail(rows, err: Exception) -> dict:
+    return {file_id: err for file_id, _tenant in rows}
+
+
 def test_sweep_works_through_several_batches(sweep):
-    sweep.cost = 0
-    sweep.backlog = [f"f{i}" for i in range(pw.SWEEP_BATCH * 2 + 1)]
-    result = pw.sweep_watermarks.apply().get()
-    assert result["marked"] == pw.SWEEP_BATCH * 2 + 1
-    assert sweep.sent == []
+    sweep.backlog = _files("f", pw.SWEEP_BATCH * 2 + 1)
+    assert pw.sweep_watermarks.apply().get()["marked"] == pw.SWEEP_BATCH * 2 + 1
+    assert sweep.queued == 0
+
+
+def test_sweep_asks_the_database_once_for_a_small_backlog(sweep):
+    sweep.backlog = _files("f", 3)
+    pw.sweep_watermarks.apply().get()
+    assert sweep.queries == 1
 
 
 def test_sweep_continues_in_a_new_task_when_time_is_up(sweep):
     sweep.cost = pw.SWEEP_BUDGET_S / 2
-    sweep.backlog = ["a", "b", "c"]
+    sweep.backlog = _files("f", 3)
     assert pw.sweep_watermarks.apply().get()["marked"] == 2
-    assert sweep.sent == ["tasks.process_watermark.sweep"]
+    assert sweep.queued == 1
 
 
-def test_sweep_stops_when_everything_fails(sweep):
-    # Storage down: do not use up the attempts of the whole backlog.
-    sweep.backlog = [f"f{i}" for i in range(20)]
-    sweep.broken = set(sweep.backlog)
+def test_one_run_leaves_the_worker_slot_soon():
+    # A worker with a single slot processes no uploads in the meantime.
+    assert pw.SWEEP_BUDGET_S <= 60
+
+
+@pytest.mark.parametrize("err", [
+    EndpointConnectionError(endpoint_url="http://s3"),
+    ClientError({"Error": {"Code": "SlowDown"}}, "GetObject"),
+    ClientError({"Error": {"Code": "403"}}, "HeadObject"),
+    S3UploadFailedError("boom"),
+    psycopg.OperationalError("db down"),
+], ids=["endpoint", "slow_down", "denied", "upload", "database"])
+def test_sweep_stops_when_storage_or_database_is_down(sweep, err):
+    # Do not use up the attempts of the whole backlog, whoever owns it.
+    sweep.backlog = [(f"f{i}", f"t{i}") for i in range(20)]
+    sweep.errors = _fail(sweep.backlog, err)
     assert pw.sweep_watermarks.apply().get()["failed"] == pw.SWEEP_MAX_ERRORS
-    assert sweep.sent == []
+    assert sweep.queued == 0
 
 
-def test_single_broken_files_do_not_stop_the_sweep(sweep):
-    sweep.backlog = ["bad1", "ok1", "bad2", "ok2", "bad3", "ok3", "bad4", "ok4"]
-    sweep.broken = {"bad1", "bad2", "bad3", "bad4"}
+@pytest.mark.parametrize("err", [
+    RuntimeError("cannot mark"),
+    ClientError({"Error": {"Code": "404"}}, "HeadObject"),
+], ids=["image", "missing_object"])
+def test_one_studio_does_not_stop_the_sweep_for_others(sweep, err):
+    # More broken files than one batch holds, all ahead of the good ones.
+    bad = _files("bad", pw.SWEEP_BATCH + 5, "t1")
+    good = _files("good", 4, "t2")
+    sweep.errors = _fail(bad, err)
+    sweep.backlog = bad + good
     result = pw.sweep_watermarks.apply().get()
-    assert (result["marked"], result["failed"]) == (4, 4)
+    assert (result["marked"], result["failed"]) == (4, pw.SWEEP_MAX_ERRORS)
+
+
+def test_single_broken_files_do_not_stop_their_studio(sweep):
+    sweep.backlog = _files("f", 40)
+    sweep.errors = _fail(sweep.backlog[::4], RuntimeError("broken file"))
+    result = pw.sweep_watermarks.apply().get()
+    assert (result["marked"], result["failed"]) == (30, 10)
 
 
 def test_sweep_stops_at_the_soft_time_limit(sweep, monkeypatch):
@@ -128,7 +176,7 @@ def test_sweep_stops_at_the_soft_time_limit(sweep, monkeypatch):
         raise SoftTimeLimitExceeded()
 
     monkeypatch.setattr(pw, "_mark_file", limit)
-    sweep.backlog = ["a", "b"]
+    sweep.backlog = _files("f", 2)
     with pytest.raises(SoftTimeLimitExceeded):
         pw.sweep_watermarks()
 

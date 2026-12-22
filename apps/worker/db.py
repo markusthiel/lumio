@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from typing import Any
 
@@ -281,63 +281,90 @@ def clear_watermark_attempts(file_id: str) -> None:
         )
 
 
-def watermark_pending(limit: int, max_attempts: int) -> list[str]:
-    """Files that need a marked version and lack it for at least one page.
+def watermark_pending(
+    limit: int, max_attempts: int, skip_tenants: Sequence[str]
+) -> list[tuple[str, str]]:
+    """Files that need a marked version and lack it for at least one page,
+    as (file id, tenant id).
 
     Left out: videos (never marked), files that just became ready (their own
     job is most likely still queued), files in studios being archived (their
-    renditions are being removed) and files tried too often or too recently.
-    The pause after an attempt grows: 1 h, 4 h, 16 h, 64 h."""
+    renditions are being removed), files tried too often or too recently and
+    the studios in `skip_tenants`. The pause after an attempt grows: 1 h,
+    4 h, 16 h, 64 h.
+
+    With a JPEG logo, marked versions without the "mark" metadata count as
+    missing too: a CMYK logo left the image unmarked before that metadata
+    existed, and only a JPEG can be CMYK."""
     with get_conn() as conn:
         rows = conn.execute(
             """
-            SELECT f.id
-            FROM files f
-            WHERE f.id IN (
-                SELECT own.id
-                FROM galleries g
-                JOIN files own ON own."galleryId" = g.id
-                WHERE g."watermarkEnabled"
-                UNION
-                SELECT l."fileId"
-                FROM galleries g
-                JOIN gallery_file_links l ON l."galleryId" = g.id
-                WHERE g."watermarkEnabled"
-              )
-              AND f.status IN ('ready', 'hidden')
-              AND f.kind <> 'video'
-              AND f."publicVisibility" <> 'rejected'
-              AND f."updatedAt" < NOW() - interval '15 minutes'
-              AND (
-                f."watermarkAttempts" = 0
-                OR (
-                  f."watermarkAttempts" < %s
-                  AND f."watermarkAttemptedAt"
-                      < NOW() - interval '1 hour' * power(4, f."watermarkAttempts" - 1)
+            WITH wanted AS (
+              SELECT f.id, og."tenantId",
+                     t."watermarkImageKey" ~* '[.]jpe?g$' AS jpeg_logo
+              FROM files f
+              JOIN galleries og ON og.id = f."galleryId"
+              JOIN tenants t ON t.id = og."tenantId"
+              WHERE f.id IN (
+                  SELECT own.id
+                  FROM galleries g
+                  JOIN files own ON own."galleryId" = g.id
+                  WHERE g."watermarkEnabled"
+                  UNION
+                  SELECT l."fileId"
+                  FROM galleries g
+                  JOIN gallery_file_links l ON l."galleryId" = g.id
+                  WHERE g."watermarkEnabled"
                 )
-              )
+                AND f.status IN ('ready', 'hidden')
+                AND f.kind <> 'video'
+                AND f."publicVisibility" <> 'rejected'
+                AND f."updatedAt" < NOW() - interval '15 minutes'
+                AND (
+                  f."watermarkAttempts" = 0
+                  OR (
+                    f."watermarkAttempts" < %s
+                    AND f."watermarkAttemptedAt"
+                        < NOW() - interval '1 hour' * power(4, f."watermarkAttempts" - 1)
+                  )
+                )
+                AND og."tenantId" <> ALL(%s::uuid[])
+                AND NOT EXISTS (
+                  SELECT 1 FROM billing_subscriptions b
+                  WHERE b."tenantId" = og."tenantId" AND b."archivedSince" IS NOT NULL
+                )
+            )
+            SELECT w.id, w."tenantId"
+            FROM wanted w
+            WHERE EXISTS (
+              SELECT 1 FROM renditions src
+              WHERE src."fileId" = w.id
+                AND src.kind IN ('web', 'preview')
+                AND NOT EXISTS (
+                  SELECT 1 FROM renditions marked
+                  WHERE marked."fileId" = w.id
+                    AND marked.kind = 'watermarked'
+                    AND marked.page = src.page
+                )
+            )
+            UNION ALL
+            SELECT w.id, w."tenantId"
+            FROM wanted w
+            JOIN renditions marked ON marked."fileId" = w.id
+              AND marked.kind = 'watermarked'
+              AND (marked.metadata -> 'mark') IS NULL
+            WHERE w.jpeg_logo
               AND EXISTS (
                 SELECT 1 FROM renditions src
-                WHERE src."fileId" = f.id
+                WHERE src."fileId" = w.id
                   AND src.kind IN ('web', 'preview')
-                  AND NOT EXISTS (
-                    SELECT 1 FROM renditions marked
-                    WHERE marked."fileId" = f.id
-                      AND marked.kind = 'watermarked'
-                      AND marked.page = src.page
-                  )
-              )
-              AND NOT EXISTS (
-                SELECT 1
-                FROM galleries g
-                JOIN billing_subscriptions b ON b."tenantId" = g."tenantId"
-                WHERE g.id = f."galleryId" AND b."archivedSince" IS NOT NULL
+                  AND src.page = marked.page
               )
             LIMIT %s
             """,
-            (max_attempts, limit),
+            (max_attempts, list(skip_tenants), limit),
         ).fetchall()
-    return [str(row["id"]) for row in rows]
+    return [(str(row["id"]), str(row["tenantId"])) for row in rows]
 
 
 @contextmanager

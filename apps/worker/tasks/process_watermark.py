@@ -25,7 +25,10 @@ import tempfile
 import time
 from pathlib import Path
 
+import psycopg
 import structlog
+from boto3.exceptions import Boto3Error
+from botocore.exceptions import BotoCoreError, ClientError
 from celery.exceptions import SoftTimeLimitExceeded
 
 from app import app
@@ -44,6 +47,7 @@ from storage import (
     rendition_key,
     upload_file,
 )
+from watermark_queue import queue_sweep, sweep_started
 
 log = structlog.get_logger(__name__)
 
@@ -51,11 +55,18 @@ log = structlog.get_logger(__name__)
 # Switching the watermark off and on again still queues a job for it.
 MAX_ATTEMPTS = 5
 SWEEP_LOCK = "lumio-watermark-sweep"
-SWEEP_BATCH = 50
-SWEEP_BUDGET_S = 300
-# Failures in a row after which a run stops: storage is most likely down,
-# and going on would use up the attempts of the whole backlog.
+# About what one run gets done. The query is slow when most files are marked
+# already, so a run should need it only once or twice.
+SWEEP_BATCH = 200
+# Short: a worker with one slot processes no uploads in the meantime.
+SWEEP_BUDGET_S = 60
+# Storage or database errors in a row after which a run stops (going on would
+# use up the attempts of the whole backlog), and other failures in a row
+# after which a run leaves out the studio.
 SWEEP_MAX_ERRORS = 3
+# Stored with every marked version. Versions without it were made before the
+# logo was converted to sRGB; watermark_pending() has some of them renewed.
+MARK_METADATA = {"mark": 2}
 
 
 @app.task(
@@ -118,44 +129,70 @@ def sweep_watermarks() -> dict:
     queueing a job per file, so a large backlog takes one worker slot and
     uploads keep the others. When the time budget is used up, the rest
     continues in a new task at the end of the queue."""
+    sweep_started()
     with try_lock(SWEEP_LOCK) as locked:
         if not locked:
             return {"status": "already_running"}
         result = _sweep()
     # After the lock is released, or the next task could still find it taken.
     if result.pop("more"):
-        app.send_task("tasks.process_watermark.sweep")
+        queue_sweep()
     if result["marked"] or result["failed"]:
         log.info("watermark.sweep_done", **result)
     return result
 
 
+def _is_outage(err: Exception) -> bool:
+    """Storage or database trouble that has nothing to do with the file. A
+    missing object is the file's own problem."""
+    if isinstance(err, ClientError):
+        return err.response["Error"]["Code"] not in ("404", "NoSuchKey")
+    return isinstance(err, (BotoCoreError, Boto3Error, psycopg.Error))
+
+
 def _sweep() -> dict:
     result = {"marked": 0, "failed": 0, "more": False}
-    errors_in_a_row = 0
+    outages = 0
+    # Failures in a row per studio. A studio whose files keep failing (its
+    # settings, for example) is left out for this run, the others go on.
+    tenant_failures: dict[str, int] = {}
+    skip_tenants: set[str] = set()
     end = time.monotonic() + SWEEP_BUDGET_S
     while True:
-        file_ids = watermark_pending(limit=SWEEP_BATCH, max_attempts=MAX_ATTEMPTS)
-        if not file_ids:
-            return result
-        for file_id in file_ids:
+        rows = watermark_pending(limit=SWEEP_BATCH, max_attempts=MAX_ATTEMPTS,
+                                 skip_tenants=sorted(skip_tenants))
+        for file_id, tenant_id in rows:
+            if tenant_id in skip_tenants:
+                continue
             if time.monotonic() >= end:
                 result["more"] = True
                 return result
             try:
                 _mark_file(file_id)
                 result["marked"] += 1
-                errors_in_a_row = 0
+                outages = 0
+                tenant_failures[tenant_id] = 0
             except SoftTimeLimitExceeded:
                 raise
             except Exception as err:
-                log.warning("watermark.sweep_file_failed",
-                            file_id=file_id, err=str(err))
+                log.warning("watermark.sweep_file_failed", file_id=file_id,
+                            tenant_id=tenant_id, err=str(err))
                 result["failed"] += 1
-                errors_in_a_row += 1
-                if errors_in_a_row >= SWEEP_MAX_ERRORS:
-                    log.warning("watermark.sweep_stopped", errors=errors_in_a_row)
-                    return result
+                if _is_outage(err):
+                    outages += 1
+                    if outages >= SWEEP_MAX_ERRORS:
+                        log.warning("watermark.sweep_stopped", errors=outages)
+                        return result
+                    continue
+                failures = tenant_failures.get(tenant_id, 0) + 1
+                tenant_failures[tenant_id] = failures
+                if failures >= SWEEP_MAX_ERRORS:
+                    log.warning("watermark.sweep_tenant_skipped",
+                                tenant_id=tenant_id, errors=failures)
+                    skip_tenants.add(tenant_id)
+        # The list was complete: do not ask again, the query is not free.
+        if len(rows) < SWEEP_BATCH:
+            return result
 
 
 def _process(*, file_row: dict, sources: list[tuple[int, str]],
@@ -198,7 +235,7 @@ def _mark_page(*, file_row: dict, page: int, source_key: str, text: str,
         file_id=file_row["id"], kind="watermarked",
         storage_key=key, fmt="webp",
         width=watermarked.width, height=watermarked.height,
-        size_bytes=size_bytes, page=page,
+        size_bytes=size_bytes, page=page, metadata=MARK_METADATA,
     )
 
 

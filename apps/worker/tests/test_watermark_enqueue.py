@@ -97,3 +97,56 @@ def test_queue_error_does_not_fail_the_file(steps, monkeypatch):
     monkeypatch.setattr(watermark_queue, "watermark_wanted", down)
     pp._process(ROW)
     assert ("ready",) in steps
+
+
+class FakeRedis:
+    def __init__(self) -> None:
+        self.keys: dict[str, int] = {}
+
+    def set(self, key, _value, nx, ex):
+        assert nx
+        if key in self.keys:
+            return None
+        self.keys[key] = ex
+        return True
+
+    def delete(self, key):
+        self.keys.pop(key, None)
+
+
+@pytest.fixture
+def broker(monkeypatch):
+    fake = FakeRedis()
+    monkeypatch.setattr(watermark_queue, "_redis", lambda: fake)
+    sent = []
+    monkeypatch.setattr(watermark_queue.app, "send_task",
+                        lambda name, **kw: sent.append((name, kw)))
+    return fake, sent
+
+
+def test_only_one_sweep_waits_in_the_queue(broker):
+    """The periodic trigger and a sweep that continues both queue one. If
+    both got through, each would continue on its own, one more every 10
+    minutes."""
+    fake, sent = broker
+    watermark_queue.queue_sweep()
+    watermark_queue.queue_sweep()
+    assert [name for name, _ in sent] == ["tasks.process_watermark.sweep"]
+    # The marker never outlives the message, and never blocks for good.
+    assert sent[0][1]["expires"] == fake.keys[watermark_queue.SWEEP_QUEUED_KEY]
+
+    watermark_queue.sweep_started()
+    watermark_queue.queue_sweep()
+    assert len(sent) == 2
+
+
+def test_failed_send_does_not_block_the_next_sweep(broker, monkeypatch):
+    fake, _sent = broker
+
+    def down(*_a, **_kw):
+        raise RuntimeError("broker down")
+
+    monkeypatch.setattr(watermark_queue.app, "send_task", down)
+    with pytest.raises(RuntimeError):
+        watermark_queue.queue_sweep()
+    assert fake.keys == {}
