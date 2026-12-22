@@ -64,6 +64,7 @@ CREATE TABLE files (
   "watermarkAttemptedAt" TIMESTAMP(3),
   "publicVisibility"     TEXT NOT NULL DEFAULT 'visible',
   "sortIndex"   INTEGER DEFAULT 0,
+  "sectionId"   UUID,
   "takenAt"     TIMESTAMP(3),
   exif          JSONB,
   sha256        TEXT,
@@ -125,14 +126,37 @@ CREATE TABLE zip_downloads (
   id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   "galleryId" UUID NOT NULL REFERENCES galleries(id) ON DELETE CASCADE,
   "accessId"  UUID,
+  source      TEXT NOT NULL DEFAULT 'customer',
   "fileIdsHash" TEXT,
   "fileCount"   INTEGER NOT NULL,
+  variant       TEXT NOT NULL DEFAULT 'original',
   status        TEXT NOT NULL DEFAULT 'pending',
+  "buildToken"  TEXT,
   "storageKey"  TEXT,
   "sizeBytes"   BIGINT,
+  "partCount"   INTEGER NOT NULL DEFAULT 0,
   "errorMessage" TEXT,
   "notifiedAt"  TIMESTAMP(3),
   "expiresAt"   TIMESTAMP(3) NOT NULL,
   "createdAt"   TIMESTAMP(3) DEFAULT NOW(),
   "updatedAt"   TIMESTAMP(3) DEFAULT NOW()
+);
+
+CREATE TABLE zip_download_parts (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  "zipDownloadId" UUID NOT NULL REFERENCES zip_downloads(id) ON DELETE CASCADE,
+  "partIndex"     INTEGER NOT NULL,
+  label           TEXT,
+  "storageKey"    TEXT NOT NULL,
+  "sizeBytes"     BIGINT NOT NULL,
+  "fileCount"     INTEGER NOT NULL,
+  "createdAt"     TIMESTAMP(3) NOT NULL DEFAULT NOW(),
+  UNIQUE ("zipDownloadId", "partIndex")
+);
+
+CREATE TABLE gallery_sections (
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  "galleryId" UUID NOT NULL REFERENCES galleries(id) ON DELETE CASCADE,
+  title       TEXT NOT NULL,
+  "sortIndex" INTEGER NOT NULL DEFAULT 0
 );

@@ -22,7 +22,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { useT } from "@/lib/i18n";
-import { useErrorText } from "@/lib/error-i18n";
+import { useErrorText, useWorkerErrorText } from "@/lib/error-i18n";
 
 type TagRef = { id: string; name: string; color: string };
 type FileLike = { id: string; tags?: TagRef[] };
@@ -52,6 +52,7 @@ export function GalleryFileTagFilter({
   onSelectFiltered,
 }: Props) {
   const errText = useErrorText();
+  const codeText = useWorkerErrorText();
   const t = useT();
   // Aktivierungs-Status pro Galerie persistiert
   const [enabled, setEnabled] = useState<boolean | null>(null);
@@ -146,7 +147,7 @@ export function GalleryFileTagFilter({
                   ...prev,
                   status: st.status,
                   fileCount: st.fileCount,
-                  error: st.errorMessage,
+                  error: st.errorMessage && codeText(st.errorMessage),
                   url:
                     st.status === "ready"
                       ? api.studioZipDownloadUrl(galleryId, res.id)

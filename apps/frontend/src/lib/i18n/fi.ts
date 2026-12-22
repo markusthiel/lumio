@@ -183,6 +183,8 @@ export const fi = {
       "Palvelimelta loppui tila arkistoa rakennettaessa. Ylläpitäjälle on ilmoitettu lokin kautta.",
     zipBuildFailed:
       "Latausta ei voitu valmistella. Yritä uudelleen; jos ongelma jatkuu, ota yhteyttä studioon.",
+    zipOutdated:
+      "Galleria muuttui, kun tätä latausta valmisteltiin. Käynnistä lataus uudelleen.",
     exportBuildFailed:
       "Tämän gallerian arkistoa ei voitu luoda. Muihin gallerioihin tämä ei vaikuta.",
   },

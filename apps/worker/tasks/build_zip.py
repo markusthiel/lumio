@@ -42,13 +42,14 @@ import uuid
 import zipfile
 from datetime import UTC, datetime
 
+import psycopg
 import structlog
 from botocore.exceptions import ClientError
 
 import error_codes
 from app import app
 from db import get_conn
-from storage import get_bucket, get_s3_client
+from storage import delete_object, get_bucket, get_s3_client
 from ziputil import prepare_entry, safe_entry_name
 
 log = structlog.get_logger(__name__)
@@ -105,11 +106,31 @@ def build_zip(
              file_count=len(file_ids) if file_ids else "all",
              variant=variant)
 
-    _set_status(zip_download_id, "building")
+    try:
+        token = _claim(zip_download_id, self.request.id)
+    except Exception as err:
+        # Nobody else would ever build this row, so the job must not be lost.
+        retries = self.request.retries
+        log.warning("build_zip.claim_failed", zip_id=zip_download_id,
+                    retries=retries, err=str(err))
+        if (retries >= len(CLAIM_RETRY_DELAYS_S)
+                and not isinstance(err, psycopg.OperationalError)
+                and _give_up(zip_download_id)):
+            raise
+        raise self.retry(
+            exc=err, max_retries=CLAIM_MAX_RETRIES,
+            countdown=CLAIM_RETRY_DELAYS_S[min(retries, len(CLAIM_RETRY_DELAYS_S) - 1)],
+        ) from err
+    if token is None:
+        # Invalidated, already built or being built by another job. A row
+        # that still needs a build is 'pending' and has its own job.
+        log.info("build_zip.not_needed", zip_id=zip_download_id)
+        return {"zip_id": zip_download_id, "status": "skipped"}
 
     try:
         result = _build(
             zip_download_id=zip_download_id,
+            token=token,
             tenant_id=tenant_id,
             gallery_id=gallery_id,
             file_ids=file_ids,
@@ -118,26 +139,41 @@ def build_zip(
             part_max_bytes=part_max_bytes,
             print_order_id=print_order_id,
         )
+        if result is None:
+            log.info("build_zip.superseded", zip_id=zip_download_id)
+            return {"zip_id": zip_download_id, "status": "superseded"}
         return {"zip_id": zip_download_id, "status": "ready", **result}
     except Exception as err:
         # Details ins Log, Code in die DB: errorMessage wird bis zum
         # Galerie-Besucher durchgereicht. Siehe error_codes.py.
         log.exception("build_zip.failed", zip_id=zip_download_id)
-        _set_failed(
-            zip_download_id,
-            error_codes.classify(err, error_codes.ZIP_BUILD_FAILED),
-        )
+        try:
+            owned = _set_failed(
+                zip_download_id, token,
+                error_codes.classify(err, error_codes.ZIP_BUILD_FAILED),
+            )
+        except Exception as db_err:
+            # The row still says 'building'. The retry takes it again.
+            log.warning("build_zip.set_failed_failed", zip_id=zip_download_id,
+                        err=str(db_err))
+            raise self.retry(exc=err, max_retries=len(CLAIM_RETRY_DELAYS_S)) from db_err
+        if not owned:
+            # The row no longer belongs to this build: nothing to retry.
+            return {"zip_id": zip_download_id, "status": "superseded"}
         raise self.retry(exc=err)
 
 
 # ---------------------------------------------------------------------------
 # Kernlogik
 # ---------------------------------------------------------------------------
-def _build(*, zip_download_id: str, tenant_id: str, gallery_id: str,
+def _build(*, zip_download_id: str, token: str, tenant_id: str, gallery_id: str,
            file_ids: list[str] | None, label: str,
            variant: str = "original",
            part_max_bytes: int | None = None,
-           print_order_id: str | None = None) -> dict:
+           print_order_id: str | None = None) -> dict | None:
+    """Builds and publishes the ZIP. Returns None when the row was
+    invalidated or requested again in the meantime; the objects of such a
+    build, and of one that fails halfway, are deleted."""
     s3 = get_s3_client()
     bucket = get_bucket()
 
@@ -158,7 +194,9 @@ def _build(*, zip_download_id: str, tenant_id: str, gallery_id: str,
         # ein Objekt, in zip_downloads.storageKey, partCount bleibt 0.
         out_key = f"{key_base}.zip"
         _pack_and_upload(s3, bucket, files, out_key)
-        _set_ready(zip_download_id, out_key)
+        if not _set_ready(zip_download_id, token, out_key):
+            delete_object(out_key)
+            return None
         log.info("build_zip.single_ready", zip_id=zip_download_id, key=out_key)
         return {"key": out_key, "parts": 1}
 
@@ -170,7 +208,12 @@ def _build(*, zip_download_id: str, tenant_id: str, gallery_id: str,
         slug = _slugify(part["label"]) if part.get("label") else f"teil-{i}"
         slug = slug.encode()[:96].decode(errors="ignore")
         out_key = f"{key_base}_p{i}_{slug}.zip"
-        zip_size, packed = _pack_and_upload(s3, bucket, part["files"], out_key)
+        try:
+            zip_size, packed = _pack_and_upload(s3, bucket, part["files"], out_key)
+        except BaseException:
+            for done in parts_meta:
+                delete_object(done["storage_key"])
+            raise
         parts_meta.append({
             "index": i,
             "label": part.get("label"),
@@ -178,7 +221,10 @@ def _build(*, zip_download_id: str, tenant_id: str, gallery_id: str,
             "size_bytes": zip_size,
             "file_count": packed,
         })
-    _set_ready_multipart(zip_download_id, parts_meta)
+    if not _set_ready_multipart(zip_download_id, token, parts_meta):
+        for done in parts_meta:
+            delete_object(done["storage_key"])
+        return None
     log.info("build_zip.multipart_ready",
              zip_id=zip_download_id, parts=len(parts_meta))
     return {"parts": len(parts_meta)}
@@ -663,34 +709,90 @@ def _fetch_files(gallery_id: str,
     return list(rows)
 
 
-def _set_status(zip_id: str, status: str) -> None:
+# Build token: a ZIP row is reused, so "WHERE id" is not enough to write a
+# result. The API sets the row to 'expired' when a file is hidden or deleted
+# and to 'pending' when it is requested again, possibly while a build is
+# still running. Each run therefore claims the row with a token of its own
+# ("<celery task id>:<random>") and may only write while the row is still
+# 'building' with exactly that token. The token is created here and not sent
+# by the API, so jobs queued by an older API version need no special case.
+# When the row cannot be taken because of the database: retry for about ten
+# minutes, then every five minutes for a day, after which the API treats the
+# job as lost anyway. An outage (OperationalError) passes and the ZIP is built
+# then. Any other error will not go away by waiting longer: after the first
+# ten minutes the ZIP is marked as failed, so that it can be requested again.
+CLAIM_RETRY_DELAYS_S = (10, 30, 60, 180, 300)
+CLAIM_MAX_RETRIES = 24 * 3600 // CLAIM_RETRY_DELAYS_S[-1]
+
+
+def _give_up(zip_id: str) -> bool:
+    """Frees a row that could not be taken; False if that did not work.
+    Without "buildToken": the column is missing if this worker is newer than
+    the database."""
+    try:
+        with get_conn() as conn:
+            cur = conn.execute(
+                "UPDATE zip_downloads SET status = 'failed', "
+                '"errorMessage" = %s, "updatedAt" = NOW() '
+                "WHERE id = %s AND status = 'pending'",
+                (error_codes.ZIP_BUILD_FAILED, zip_id),
+            )
+            return cur.rowcount == 1
+    except Exception as err:
+        log.warning("build_zip.give_up_failed", zip_id=zip_id, err=str(err))
+        return False
+
+
+def _claim(zip_id: str, task_id: str) -> str | None:
+    """Takes the row for this run; returns its token, or None if there is
+    nothing to build.
+
+    Allowed: a 'pending' row, and a 'building' or 'failed' one of the same
+    Celery task (its retry keeps the id, and so does a redelivery after the
+    worker was lost) or without a token (started by an older worker
+    version). The file list is read after the claim, so it is up to date no
+    matter which job got here first.
+    """
+    token = f"{task_id}:{uuid.uuid4().hex}"
     with get_conn() as conn:
-        conn.execute(
-            'UPDATE zip_downloads SET status = %s, "updatedAt" = NOW() '
-            'WHERE id = %s',
-            (status, zip_id),
+        cur = conn.execute(
+            'UPDATE zip_downloads '
+            "SET status = 'building', \"buildToken\" = %s, \"updatedAt\" = NOW() "
+            "WHERE id = %s AND (status = 'pending' OR ("
+            "  status IN ('building', 'failed') AND ("
+            '    "buildToken" IS NULL OR starts_with("buildToken", %s))))',
+            (token, zip_id, f"{task_id}:"),
         )
+        return token if cur.rowcount == 1 else None
 
 
-def _set_ready(zip_id: str, storage_key: str) -> None:
+# Restricts an UPDATE to the run that still owns the row.
+_OWNED = "WHERE id = %s AND \"buildToken\" = %s AND status = 'building'"
+
+
+def _set_ready(zip_id: str, token: str, storage_key: str) -> bool:
+    """False if the row no longer belongs to this run (nothing written)."""
+    # Größe holen
+    s3 = get_s3_client()
+    head = s3.head_object(Bucket=get_bucket(), Key=storage_key)
+    size = head.get("ContentLength", 0)
     with get_conn() as conn:
-        # Größe holen
-        s3 = get_s3_client()
-        head = s3.head_object(Bucket=get_bucket(), Key=storage_key)
-        size = head.get("ContentLength", 0)
+        cur = conn.execute(
+            'UPDATE zip_downloads '
+            'SET status = %s, "storageKey" = %s, "sizeBytes" = %s, '
+            '    "partCount" = 0, "updatedAt" = NOW() '
+            + _OWNED,
+            ("ready", storage_key, size, zip_id, token),
+        )
+        if cur.rowcount == 0:
+            return False
         # Etwaige Teile aus einem früheren (mehrteiligen) Build entfernen —
         # dieser Build ist einteilig.
         conn.execute(
             'DELETE FROM zip_download_parts WHERE "zipDownloadId" = %s',
             (zip_id,),
         )
-        conn.execute(
-            'UPDATE zip_downloads '
-            'SET status = %s, "storageKey" = %s, "sizeBytes" = %s, '
-            '    "partCount" = 0, "updatedAt" = NOW() '
-            'WHERE id = %s',
-            ("ready", storage_key, size, zip_id),
-        )
+    return True
 
 
 def _fetch_section_map(gallery_id: str) -> dict:
@@ -711,14 +813,25 @@ def _fetch_section_map(gallery_id: str) -> dict:
     return {str(r["file_id"]): (r["sort_index"], r["title"]) for r in rows}
 
 
-def _set_ready_multipart(zip_id: str, parts: list[dict]) -> None:
+def _set_ready_multipart(zip_id: str, token: str, parts: list[dict]) -> bool:
     """Schreibt die Teil-Zeilen und markiert den Parent als ready (mehrteilig).
 
     Läuft als eine Transaktion (get_conn committet beim Verlassen).
+    False if the row no longer belongs to this run (nothing written).
     """
     total = sum(int(p["size_bytes"]) for p in parts)
     count = sum(int(p["file_count"]) for p in parts)
     with get_conn() as conn:
+        # Parent first: it checks the token and locks the row.
+        cur = conn.execute(
+            'UPDATE zip_downloads '
+            'SET status = %s, "storageKey" = NULL, "sizeBytes" = %s, '
+            '    "partCount" = %s, "fileCount" = %s, "updatedAt" = NOW() '
+            + _OWNED,
+            ("ready", total, len(parts), count, zip_id, token),
+        )
+        if cur.rowcount == 0:
+            return False
         conn.execute(
             'DELETE FROM zip_download_parts WHERE "zipDownloadId" = %s',
             (zip_id,),
@@ -732,22 +845,19 @@ def _set_ready_multipart(zip_id: str, parts: list[dict]) -> None:
                 (zip_id, p["index"], p["label"], p["storage_key"],
                  int(p["size_bytes"]), int(p["file_count"])),
             )
-        conn.execute(
-            'UPDATE zip_downloads '
-            'SET status = %s, "storageKey" = NULL, "sizeBytes" = %s, '
-            '    "partCount" = %s, "fileCount" = %s, "updatedAt" = NOW() '
-            'WHERE id = %s',
-            ("ready", total, len(parts), count, zip_id),
-        )
+    return True
 
 
-def _set_failed(zip_id: str, code: str) -> None:
+def _set_failed(zip_id: str, token: str, code: str) -> bool:
     """`code` ist ein stabiler Fehler-Code, KEIN Klartext — er wird im
-    Frontend uebersetzt angezeigt. Siehe error_codes.py."""
+    Frontend uebersetzt angezeigt. Siehe error_codes.py.
+
+    False if the row no longer belongs to this run (nothing written)."""
     with get_conn() as conn:
-        conn.execute(
+        cur = conn.execute(
             'UPDATE zip_downloads '
             'SET status = %s, "errorMessage" = %s, "updatedAt" = NOW() '
-            'WHERE id = %s',
-            ("failed", code[:100], zip_id),
+            + _OWNED,
+            ("failed", code[:100], zip_id, token),
         )
+        return cur.rowcount == 1

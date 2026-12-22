@@ -19,7 +19,7 @@ import { Button, Input, Textarea } from "@/components/ui";
 import { StatusBadge } from "../page";
 import { useT, useFormat} from "@/lib/i18n";
 import type { Formatters } from "@/lib/i18n/format";
-import { useErrorText } from "@/lib/error-i18n";
+import { useErrorText, useWorkerErrorText } from "@/lib/error-i18n";
 import { useConfirm, usePrompt } from "@/components/ui/dialogs";
 
 export default function OrderDetailPage({
@@ -30,6 +30,7 @@ export default function OrderDetailPage({
   const ask = usePrompt();
   const confirm = useConfirm();
   const errText = useErrorText();
+  const codeText = useWorkerErrorText();
   const fmt = useFormat();
   const { id } = use(params);
   const t = useT();
@@ -85,7 +86,7 @@ export default function OrderDetailPage({
                   ...prev,
                   status: st.status,
                   fileCount: st.fileCount,
-                  error: st.errorMessage,
+                  error: st.errorMessage && codeText(st.errorMessage),
                   url:
                     st.status === "ready"
                       ? api.studioZipDownloadUrl(res.galleryId, res.id)

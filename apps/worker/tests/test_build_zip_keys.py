@@ -58,7 +58,7 @@ def uploads(monkeypatch) -> list[str]:
 
 def _run(zip_id: str, *, label: str = "picked", cap: int = 1000, variant: str = "original") -> None:
     build_zip._build(
-        zip_download_id=zip_id, tenant_id=TENANT, gallery_id=GALLERY,
+        zip_download_id=zip_id, token="t", tenant_id=TENANT, gallery_id=GALLERY,
         file_ids=None, label=label, variant=variant, part_max_bytes=cap,
     )
 

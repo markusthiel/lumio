@@ -814,7 +814,11 @@ model ZipDownload {
   // bzw. ältere Einträge ohne explizite Wahl liefern Originals.
   variant     String   @default("original")
 
-  status      String   @default("pending") // pending | building | ready | failed
+  // "expired" = invalidated, the content of the gallery changed.
+  status      String   @default("pending") // pending | building | ready | failed | expired
+  // Set by the worker run that builds the ZIP. Only the run whose token is
+  // still here may publish its result (see apps/worker/tasks/build_zip.py).
+  buildToken  String?
   // Einzel-ZIP: storageKey/sizeBytes gesetzt, partCount = 0 (Normalfall,
   // rückwärtskompatibel). Mehrteilig: partCount >= 2, storageKey = NULL,
   // sizeBytes = Gesamtgröße, die einzelnen ZIPs hängen in zip_download_parts.

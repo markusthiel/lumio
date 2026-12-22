@@ -54,6 +54,15 @@ function zipPartFilename(
   return `lumio-${zipId.slice(0, 8)}-${base}.zip`;
 }
 
+/** Status for the polling clients. An invalidated ZIP ("expired") will not
+ *  be finished any more; clients stop polling on "failed" and offer to
+ *  start again, with the reason as a code (apiError.zipOutdated). */
+function publicZipStatus(zip: { status: string; errorMessage: string | null }) {
+  return zip.status === "expired"
+    ? { status: "failed", errorMessage: "zip_outdated" }
+    : { status: zip.status, errorMessage: zip.errorMessage };
+}
+
 export async function registerZipRoutes(app: FastifyInstance) {
   // -------------------------------------------------------------------------
   // POST /g/:slug/download/zip?variant=original|web  — ganze Galerie
@@ -571,10 +580,9 @@ export async function registerZipRoutes(app: FastifyInstance) {
 
       return {
         id: zip.id,
-        status: zip.status,
+        ...publicZipStatus(zip),
         fileCount: zip.fileCount,
         sizeBytes: zip.sizeBytes ? Number(zip.sizeBytes) : null,
-        errorMessage: zip.errorMessage,
         expiresAt: zip.expiresAt,
         partCount: zip.partCount,
         parts: isMulti
@@ -754,10 +762,9 @@ export async function registerZipRoutes(app: FastifyInstance) {
       }
       return {
         id: zip.id,
-        status: zip.status,
+        ...publicZipStatus(zip),
         fileCount: zip.fileCount,
         sizeBytes: zip.sizeBytes ? Number(zip.sizeBytes) : null,
-        errorMessage: zip.errorMessage,
         expiresAt: zip.expiresAt,
         partCount: zip.partCount,
         parts: isMulti

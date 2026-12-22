@@ -183,6 +183,8 @@ export const it: LocaleDict = {
       "Il server ha esaurito lo spazio durante la creazione dell'archivio. L'operatore è stato informato tramite il log.",
     zipBuildFailed:
       "Non è stato possibile preparare il download. Riprova; se continua a non funzionare, contatta lo studio.",
+    zipOutdated:
+      "La galleria è stata modificata durante la preparazione di questo download. Avvialo di nuovo.",
     exportBuildFailed:
       "Non è stato possibile creare questo archivio della galleria. Le altre gallerie non sono interessate.",
   },
