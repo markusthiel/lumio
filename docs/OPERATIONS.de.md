@@ -56,7 +56,7 @@ Für die Lesbarkeit schreiben wir das im Cookbook abgekürzt als
 
 ```bash
 git pull
-docker compose up -d --build api frontend worker
+docker compose up -d --build api frontend worker caddy
 ```
 
 `--build` ist wichtig: ohne läuft das alte Image weiter, auch wenn du

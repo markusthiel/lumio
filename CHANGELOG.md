@@ -29,6 +29,21 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### ⚠️ Upgrade notes
+- **If a proxy on the same machine forwards to Caddy's port, all its visitors now share one address.** Lumio keeps working, but the limits for login, gallery passwords and the customer portal are shared by everybody until you change the setup; the API log warns once when one is reached. What to do depends on where the proxy runs:
+  - *Directly on the machine* (Synology DSM, nginx as a service): set `LUMIO_TRUST_DOCKER_GATEWAY=true`, `CADDY_HTTP_PORT=127.0.0.1:<port>` and `CADDY_HTTPS_PORT=127.0.0.1:<port>` in `.env`.
+  - *In a container* (Traefik, Nginx Proxy Manager, Coolify …): do **not** set these lines, Lumio would go offline. Attach the proxy to Lumio's Docker network and forward to `http://lumio_caddy:80`.
+  - Not affected: proxies on another machine, and proxies that are already on Lumio's Docker network. A gateway address listed in `LUMIO_TRUSTED_PROXIES` has no effect any more, the setting above replaces it. Details: `docs/SELFHOSTING.md`, "Proxy on the same machine".
+- **If several private proxies are chained in front of Caddy:** list the address of each in `LUMIO_TRUSTED_PROXIES`; the default `private_ranges`, or any other private range, now only looks one proxy back. Behind a CDN plus your own proxy, list the CDN's ranges as well.
+- **Rebuild Caddy with the update** (`docker compose up -d --build`, as documented). With an old Caddy image, visitors behind any private proxy share one address until it is rebuilt.
+
+### Security
+- **Visitors could choose the IP address Lumio sees** when they came in over IPv6 on a Docker network without IPv6, or through a proxy or CDN that appends to `X-Forwarded-For`. Limits against password guessing, sessions and the audit log relied on that address. Caddy now passes on exactly one address that it could verify. IPv6 visitors share the address of the Docker gateway unless the network has IPv6; `docs/SELFHOSTING.md` describes how to enable it.
+- Rate limits count IPv6 visitors per /64 network instead of per address, because one connection usually has a whole /64.
+
+### Fixed
+- **One visitor could use up the rate limit of all server-rendered pages.** The start page, landing pages and link previews then fell back to the login page or a generic title for everybody. The frontend now passes the visitor's address on to the API.
+
 ## [0.121.0] - 2026-12-22
 
 Security release. A pull is enough: one database migration runs automatically at start, no `.env` change. Update the main server **and** the worker nodes together (older workers do not keep the hidden status and do not create watermarked versions). Please read the heads-up about 1.0.0.

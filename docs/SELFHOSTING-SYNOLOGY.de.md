@@ -153,14 +153,27 @@ Reverse-Proxy ausdrücklich.
 4. **`.env`:** Lumio seine öffentliche Identität mitteilen:
 
 ```bash
-LUMIO_HOST=galerie.example.com
-LUMIO_S3_HOST=s3.example.com
+LUMIO_HOST=http://galerie.example.com
+LUMIO_S3_HOST=http://s3.example.com
 PUBLIC_URL=https://galerie.example.com
 S3_PUBLIC_URL=https://s3.example.com
+CADDY_HTTP_PORT=127.0.0.1:8080
+CADDY_HTTPS_PORT=127.0.0.1:8443
+LUMIO_TRUST_DOCKER_GATEWAY=true
 ```
+
+Das `http://` in den ersten beiden Zeilen ist nötig: DSM leitet reines HTTP
+weiter, und ohne es würde Caddy jede Anfrage wieder auf HTTPS umleiten, in einer
+Endlosschleife.
 
 Lumios Caddy vertraut `X-Forwarded-Proto` aus privaten Netzbereichen, erkennt
 das von DSM terminierte HTTPS also korrekt.
+
+Mit den letzten drei Zeilen (sie ersetzen die Ports aus Schritt 4) sieht Lumio
+die eigene Adresse jedes Besuchers. Ohne sie teilen sich alle Besucher eine
+Adresse und ein Rate-Limit, weil DSM Caddy über das Docker-Gateway erreicht. Der
+Teil `127.0.0.1:` gehört dazu: Nur DSM darf Caddys Ports erreichen. Details:
+[SELFHOSTING.de.md](SELFHOSTING.de.md#proxy-auf-demselben-rechner).
 
 **Alternative (Caddy macht TLS selbst):** willst du lieber Lumio die
 Zertifikate machen lassen, musst du 80/443 freiräumen — entweder die DSM-

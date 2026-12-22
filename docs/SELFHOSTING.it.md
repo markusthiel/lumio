@@ -24,7 +24,7 @@ Synology: [SELFHOSTING-SYNOLOGY.md](SELFHOSTING-SYNOLOGY.it.md).
 ## 1. Configura il DNS
 
 Presso il tuo provider DNS, crea un record A (e opzionalmente AAAA per
-IPv6):
+IPv6, in tal caso leggi anche [Visitatori IPv6](#visitatori-ipv6)):
 
 ```
 gallery.your-studio.com.   A     <server-ip>
@@ -265,21 +265,70 @@ Per Hetzner Object Storage imposta inoltre `S3_FORCE_PATH_STYLE=true` e
 
 ## Dietro un proxy o una CDN
 
-I limiti di richieste per visitatore, il registro di audit e i cookie sicuri dipendono dal fatto che Lumio veda il vero indirizzo del visitatore. Lo legge dalle intestazioni `X-Forwarded-For` e `X-Forwarded-Proto` impostate dal proxy davanti, ma solo dai proxy di cui si fida. Due impostazioni nel `.env` lo controllano; per impostazione predefinita si comportano come sempre, quindi senza modifiche non cambia nulla.
+I limiti di richieste per visitatore, il registro di audit e i cookie sicuri dipendono dal fatto che Lumio veda il vero indirizzo del visitatore. Lo legge dalle intestazioni `X-Forwarded-For` e `X-Forwarded-Proto` impostate dal proxy davanti, ma solo dai proxy di cui si fida. Tre impostazioni nel `.env` lo controllano. Caddy inoltra un solo indirizzo, quello che ha potuto verificare; ciò che un visitatore scrive da sé nell'intestazione viene scartato.
 
 | Impostazione | Livello | Predefinito | Significato |
 |---|---|---|---|
 | `LUMIO_TRUSTED_PROXIES` | Caddy | `private_ranges` | Indirizzi o intervalli, separati da spazi, di cui Caddy accetta le intestazioni inoltrate |
+| `LUMIO_TRUST_DOCKER_GATEWAY` | Caddy | `false` | `true` se un proxy **sulla stessa macchina** inoltra a Caddy, vedi sotto |
 | `LUMIO_API_TRUST_PROXY` | API | `true` | `true` (tutti i passaggi), `false`, un numero di passaggi o indirizzi/intervalli separati da virgole |
 
 Quale valore scegliere:
 
-- **Caddy è esposto direttamente a internet** (configurazione standard): lascia i valori predefiniti. I visitatori da internet non arrivano mai da un intervallo privato, quindi `private_ranges` si fida solo della tua rete.
-- **Dietro un proxy del router o del NAS nella rete locale** (per esempio Synology DSM, vedi [SELFHOSTING-SYNOLOGY.it.md](SELFHOSTING-SYNOLOGY.it.md)): lascia i valori predefiniti, `private_ranges` lo copre. Per essere più restrittivo, indica solo l'indirizzo del proxy, ad es. `LUMIO_TRUSTED_PROXIES=192.168.1.10/32`.
-- **Dietro una CDN** (Cloudflare, Bunny …): inserisci gli intervalli IP pubblicati dalla CDN, ad es. `LUMIO_TRUSTED_PROXIES=173.245.48.0/20 103.21.244.0/22 …`. Senza di essi ogni visitatore appare con l'indirizzo della CDN e tutti condividono un unico limite.
-- **Senza il Caddy incluso** (il tuo proxy parla direttamente con l'API): imposta `LUMIO_API_TRUST_PROXY` sull'indirizzo del tuo proxy, oppure `1` per esattamente un passaggio.
+- **Caddy è esposto direttamente a internet** (configurazione standard): lascia i valori predefiniti. I visitatori IPv4 appaiono con il proprio indirizzo. Quelli IPv6 no, vedi [Visitatori IPv6](#visitatori-ipv6).
+- **Dietro un proxy su un'altra macchina della rete locale o in un container nella rete Docker di Lumio**: lascia i valori predefiniti, `private_ranges` lo copre. Per essere più restrittivo, indica solo l'indirizzo del proxy, ad es. `LUMIO_TRUSTED_PROXIES=192.168.1.10/32`; con `private_ranges` ogni dispositivo della rete locale che raggiunge Caddy direttamente vale come proxy e potrebbe indicare un indirizzo falso. Con più proxy di questo tipo in fila, indica l'indirizzo di ciascuno; `private_ranges` risale di un solo proxy. Indica singoli indirizzi, mai un intervallo come `172.16.0.0/12` che contiene anche visitatori o un gateway Docker: tutto ciò che vi rientra potrebbe indicare un indirizzo falso.
+- **Dietro un proxy sulla stessa macchina** (per esempio Synology DSM, vedi [SELFHOSTING-SYNOLOGY.it.md](SELFHOSTING-SYNOLOGY.it.md), nginx sull'host o un container proxy che inoltra alla porta dell'host): richiede una modifica, vedi [Proxy sulla stessa macchina](#proxy-sulla-stessa-macchina).
+- **Dietro una CDN** (Cloudflare, Bunny …): inserisci gli intervalli IP pubblicati dalla CDN, ad es. `LUMIO_TRUSTED_PROXIES=173.245.48.0/20 103.21.244.0/22 …`. Senza di essi ogni visitatore appare con l'indirizzo della CDN e tutti condividono un unico limite. Con una CDN **e** un proxy tuo, indica entrambi. Se la CDN raggiunge il tuo server via IPv6, attiva anche IPv6 come descritto sotto, oppure rimuovi il record AAAA del server di origine.
+- **Senza il Caddy incluso** (il tuo proxy parla direttamente con l'API e il frontend): imposta `LUMIO_API_TRUST_PROXY=1` per esattamente un passaggio, oppure l'indirizzo del tuo proxy più l'intervallo della rete Docker. L'intervallo serve perché il frontend inoltra l'indirizzo del visitatore quando genera le pagine sul server; senza, quelle pagine condividono un unico limite. Non lasciare `true` in questo caso: si fida della prima voce dell'intestazione, che un visitatore può scrivere da sé.
 
-Dietro il Caddy incluso, l'API si può limitare a quel solo passaggio con `LUMIO_API_TRUST_PROXY=1`. Il valore predefinito resta `true` perché le configurazioni esistenti con più di un proxy davanti ne dipendono.
+Dietro il Caddy incluso, ogni valore di `LUMIO_API_TRUST_PROXY` che si fida di Caddy e del frontend dà lo stesso risultato, perché l'API riceve un solo indirizzo: `true`, un numero di passaggi o un elenco che contiene l'intervallo della rete Docker (con IPv6 attivo anche `fd00::/8`). `false` è per un'API senza alcun proxy; dietro Caddy tutti i visitatori condividerebbero un indirizzo.
+
+Non pubblicare le porte del frontend e dell'API (3000, 3001). Sono associate a `127.0.0.1`; chi le raggiunge direttamente può scrivere qualsiasi indirizzo nell'intestazione.
+
+### Visitatori IPv6
+
+La rete Docker di Lumio non ha IPv6 per impostazione predefinita. Se il tuo server è raggiungibile via IPv6 (record AAAA), Docker accetta da sé queste connessioni e le inoltra dal proprio indirizzo di gateway. Lumio vede quindi quell'unico indirizzo per **tutti** i visitatori IPv6: condividono un unico limite, e le sessioni e il registro di audit mostrano un indirizzo come `172.18.0.1`. Lumio non si fida di un indirizzo inoltrato da lì, perché potrebbe averlo scritto il visitatore.
+
+Per vedere gli indirizzi reali, attiva IPv6 nella rete Docker (Docker 27 o successivo, su un host con IPv6). Crea `docker-compose.override.yml` accanto a `docker-compose.yml`:
+
+```yaml
+networks:
+  lumio_net:
+    enable_ipv6: true
+```
+
+La rete va ricreata, e Lumio resta offline per un momento: `docker compose down`, poi `docker compose up -d`. I dati restano (non aggiungere `-v`). Se avvii Lumio con opzioni `-f` o `COMPOSE_FILE`, aggiungi lì questo file, altrimenti Compose lo ignora. Se un altro stack usa questa rete (Umami), fermalo prima. Non è l'impostazione predefinita, perché dipende dalla versione di Docker e dall'host, e un aggiornamento non deve ricreare la tua rete.
+
+I limiti contano i visitatori IPv6 per rete /64, non per singolo indirizzo. Docker Desktop (macOS, Windows) nasconde l'indirizzo di ogni visitatore, anche IPv4; per un'installazione pubblica usa un host Linux.
+
+### Proxy sulla stessa macchina
+
+Un proxy che inoltra alla porta di Caddy sulla stessa macchina arriva dallo stesso gateway Docker dei visitatori IPv6, e Caddy non può distinguerli. Per impostazione predefinita tutti i visitatori di un tale proxy contano quindi sotto un solo indirizzo. Lumio concede a quell'indirizzo più richieste in generale (3000 invece di 300 al minuto), ma i limiti severi per login, password delle gallerie e simili restano condivisi da tutti. Quando se ne raggiunge uno, il log dell'API lo segnala una volta. La modifica giusta dipende da dove gira il proxy:
+
+**Direttamente sulla macchina** (Synology DSM, nginx o Caddy come servizio): imposta tutte e tre le righe nel `.env`, con le tue porte, e fai inoltrare il proxy a `127.0.0.1` o `localhost`:
+
+```bash
+LUMIO_TRUST_DOCKER_GATEWAY=true
+CADDY_HTTP_PORT=127.0.0.1:8080
+CADDY_HTTPS_PORT=127.0.0.1:8443
+```
+
+La parte `127.0.0.1:` è importante: se le porte di Caddy restano raggiungibili via IPv6 mentre ci si fida del gateway, i visitatori possono aggirare il proxy e scegliere il proprio indirizzo. Un firewall come `ufw` non la sostituisce, perché le porte pubblicate da Docker ne aggirano le regole.
+
+**In un container** (Traefik, Nginx Proxy Manager, Coolify …): **non** usare le righe sopra, il container non raggiunge `127.0.0.1` della macchina e Lumio sarebbe offline. Collega invece il proxy alla rete di Lumio e fallo inoltrare a `http://lumio_caddy:80`. Nel `.env` non serve nulla. Nel file Compose del proxy:
+
+```yaml
+services:
+  my-proxy:          # il nome del tuo servizio proxy
+    networks:
+      - default
+      - lumio_lumio_net
+networks:
+  lumio_lumio_net:
+    external: true
+```
+
+La rete si chiama `lumio_lumio_net` se la cartella di Lumio si chiama `lumio`; `docker network ls` mostra il nome esatto.
 
 Dopo una modifica riavvia con `docker compose up -d` (Caddy e API leggono il valore all'avvio). Un valore non valido per `LUMIO_API_TRUST_PROXY` ferma l'API con un messaggio nel log, invece di fidarsi della cosa sbagliata.
 
@@ -289,7 +338,7 @@ Dopo una modifica riavvia con `docker compose up -d` (Caddy e API leggono il val
 docker compose logs api --since 2m | grep -o '"remoteAddress":"[^"]*"' | sort | uniq -c
 ```
 
-Dovrebbe comparire l'indirizzo pubblico del telefono. Se vedi solo indirizzi privati (`172.…`, `10.…`, `192.168.…`) o quello della tua CDN, un proxy intermedio non è ancora considerato attendibile.
+Dovrebbe comparire l'indirizzo pubblico del telefono. Se vedi solo indirizzi privati (`172.…`, `10.…`, `192.168.…`) o quello della tua CDN, un proxy intermedio non è ancora considerato attendibile, oppure il telefono è arrivato via IPv6 (vedi sopra).
 
 ## Sicurezza
 

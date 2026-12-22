@@ -140,6 +140,8 @@ s3.galleries.example.com {
 }
 ```
 
+If the external proxy runs on the same machine as Lumio, also read [Proxy on the same machine](SELFHOSTING.md#proxy-on-the-same-machine), otherwise all visitors share one address and one rate limit.
+
 Important: **don't overwrite the Host header** in the external proxy. The default behavior in Caddy/Nginx is correct, but if someone wrote `proxy_set_header Host $proxy_host` or Caddy's `header_up Host {upstream_hostport}` in there — remove it. MinIO verifies the V4 signature via the request's Host header, which must match the one the API signed the URL with (`S3_PUBLIC_URL`).
 
 **C) Local setup:** the `.env.example` defaults fit, change nothing.
