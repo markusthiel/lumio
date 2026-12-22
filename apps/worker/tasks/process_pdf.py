@@ -84,8 +84,8 @@ def generate_pdf_renditions(self, file_id: str) -> dict:
     except Exception as err:
         log.exception("process_pdf.failed", file_id=file_id, err=str(err))
         try:
-            mark_file_failed(file_id, str(err))
-            _publish_status(file_row["gallery_id"], file_id, "failed")
+            status = mark_file_failed(file_id, str(err)) or "failed"
+            _publish_status(file_row["gallery_id"], file_id, status)
         except Exception:
             pass
         raise self.retry(exc=err)
@@ -169,8 +169,8 @@ def _process(file_row: dict) -> int:
         page_count = len(page_pngs)
         set_page_count(file_id, page_count)
         # Maße = erste Seite (für Grid-Tile + Seitenverhältnis im Viewer).
-        mark_file_ready(file_id, first_w, first_h, sha256=src_sha)
-        _publish_status(gallery_id, file_id, "ready",
+        status = mark_file_ready(file_id, first_w, first_h, sha256=src_sha) or "ready"
+        _publish_status(gallery_id, file_id, status,
                         width=first_w, height=first_h)
         log.info("process_pdf.complete", file_id=file_id,
                  pages=page_count, sha256=src_sha)

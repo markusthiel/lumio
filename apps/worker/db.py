@@ -58,7 +58,7 @@ def mark_file_ready(
     sha256: str | None = None,
     original_md5: str | None = None,
     original_size: int | None = None,
-) -> None:
+) -> str | None:
     """Sets status='ready' + final dimensions. When sha256/original_md5
     are given, they are written in the same transaction -- avoids an
     intermediate row with ready=true but hash=NULL (for sha256 that would
@@ -66,7 +66,8 @@ def mark_file_ready(
 
     A file the studio has hidden stays hidden ('hidden' takes the place of
     'ready'), here and in mark_file_failed: otherwise reprocessing would
-    show it to customers.
+    show it to customers. Both return the stored status for the live event
+    (None if the file is gone).
 
     original_md5 (+ optional original_size, the original master's byte
     size -- a cheap pre-filter for Selection-Import, see
@@ -96,7 +97,7 @@ def mark_file_ready(
     exif would be a silent no-op."""
     with get_conn() as conn:
         if original_md5 is not None:
-            conn.execute(
+            row = conn.execute(
                 """
                 UPDATE files
                 SET status = CASE WHEN status = 'hidden' THEN status ELSE 'ready' END,
@@ -112,11 +113,12 @@ def mark_file_ready(
                     ),
                     "updatedAt" = NOW()
                 WHERE id = %s
+                RETURNING status
                 """,
                 (width, height, sha256, original_md5, original_size, file_id),
-            )
+            ).fetchone()
         else:
-            conn.execute(
+            row = conn.execute(
                 """
                 UPDATE files
                 SET status = CASE WHEN status = 'hidden' THEN status ELSE 'ready' END,
@@ -124,9 +126,11 @@ def mark_file_ready(
                     sha256 = COALESCE(%s, sha256),
                     "updatedAt" = NOW()
                 WHERE id = %s
+                RETURNING status
                 """,
                 (width, height, sha256, file_id),
-            )
+            ).fetchone()
+    return row["status"] if row else None
 
 
 def reconcile_original_size(file_id: str, size_bytes: int) -> None:
@@ -176,17 +180,19 @@ def set_taken_at(file_id: str, taken_at) -> None:
         )
 
 
-def mark_file_failed(file_id: str, message: str) -> None:
+def mark_file_failed(file_id: str, message: str) -> str | None:
     with get_conn() as conn:
-        conn.execute(
+        row = conn.execute(
             """
             UPDATE files
             SET status = CASE WHEN status = 'hidden' THEN status ELSE 'failed' END,
                 "errorMessage" = %s, "updatedAt" = NOW()
             WHERE id = %s
+            RETURNING status
             """,
             (message[:500], file_id),
-        )
+        ).fetchone()
+    return row["status"] if row else None
 
 
 def upsert_rendition(

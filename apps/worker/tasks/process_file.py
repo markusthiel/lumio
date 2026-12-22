@@ -93,8 +93,8 @@ def generate_renditions(self, file_id: str) -> dict:
         # the (possibly multi-GB) original again just to fail the same way.
         log.warning("process_file.psd_too_large", file_id=file_id, err=str(err))
         try:
-            mark_file_failed(file_id, str(err))
-            _publish_status(file_row["gallery_id"], file_id, "failed")
+            status = mark_file_failed(file_id, str(err)) or "failed"
+            _publish_status(file_row["gallery_id"], file_id, status)
         except Exception as mark_err:
             # The failure could not be recorded: retry, so the file does
             # not stay in "processing" for good.
@@ -105,8 +105,8 @@ def generate_renditions(self, file_id: str) -> dict:
     except Exception as err:
         log.exception("process_file.failed", file_id=file_id, err=str(err))
         try:
-            mark_file_failed(file_id, str(err))
-            _publish_status(file_row["gallery_id"], file_id, "failed")
+            status = mark_file_failed(file_id, str(err)) or "failed"
+            _publish_status(file_row["gallery_id"], file_id, status)
         except Exception:
             pass
         # Retry, if attempts remain
@@ -176,11 +176,13 @@ def _process(file_row: dict) -> None:
             on_rendition=_persist,
         )
 
-        mark_file_ready(file_id, final_w, final_h, sha256=src_sha,
-                        original_md5=original_md5, original_size=original_size)
+        status = mark_file_ready(
+            file_id, final_w, final_h, sha256=src_sha,
+            original_md5=original_md5, original_size=original_size,
+        ) or "ready"
         set_taken_at(file_id, taken_at)
         _store_photo_meta(file_id, meta)
-        _publish_status(gallery_id, file_id, "ready",
+        _publish_status(gallery_id, file_id, status,
                         width=final_w, height=final_h)
         log.info("process_file.complete", file_id=file_id,
                  width=final_w, height=final_h, sha256=src_sha,

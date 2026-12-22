@@ -33,12 +33,21 @@ def test_hidden_file_stays_hidden(db, seed_tenant_and_gallery, before, ready, fa
     )
     db.commit()
 
-    mark_file_ready(file_id, 1, 1)
+    assert mark_file_ready(file_id, 1, 1) == ready
     assert status() == ready
     status(before)
-    mark_file_ready(file_id, 1, 1, original_md5="0" * 32)
+    assert mark_file_ready(file_id, 1, 1, original_md5="0" * 32) == ready
     assert status() == ready
     # A failed first try must not turn into "ready" on the retry either.
     status(before)
-    mark_file_failed(file_id, "boom")
+    assert mark_file_failed(file_id, "boom") == failed
     assert status() == failed
+
+
+@pytest.mark.integration
+def test_a_deleted_file_has_no_status(db):
+    from db import mark_file_failed, mark_file_ready
+
+    gone = str(uuid.uuid4())
+    assert mark_file_ready(gone, 1, 1) is None
+    assert mark_file_failed(gone, "boom") is None
