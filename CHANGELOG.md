@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-22
+
+Billing release for installations with Stripe; without Stripe a pull is enough. Database migrations run automatically at start. Update the main server **and** the worker nodes together.
+
 ### ⚠️ Upgrade notes
 Only for installations with Stripe; everyone else has nothing to do. The database migrations run automatically at start. Update the main server **and** the worker nodes.
 - **Check for studios that pay but are still suspended.** Older versions did not lift the suspension after a new payment. The update releases a studio by itself, with the galleries billing took offline, if the database proves that billing suspended it: its galleries were archived in the same moment, and nothing was changed on the studio since. For the others the origin is unknown, because missing audit entries prove nothing. List them with this query, unsuspend them by hand on the super admin page and put their galleries back online in the studio: `SELECT t.slug, t."updatedAt" FROM tenants t JOIN billing_subscriptions b ON b."tenantId" = t.id WHERE t.status = 'suspended' AND t."billingSuspendedAt" IS NULL AND b.status IN ('active', 'trialing');` The same goes for studios that are suspended now and pay later.
