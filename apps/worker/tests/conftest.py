@@ -159,6 +159,7 @@ def _initialize_schema(db_url: str) -> None:
         with conn.cursor() as cur:
             cur.execute(
                 "DROP TABLE IF EXISTS file_tags, tags, gallery_file_links, "
+                "billing_subscriptions, "
                 "renditions, files, galleries, users, "
                 "tenants, zip_downloads CASCADE"
             )

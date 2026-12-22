@@ -22,12 +22,22 @@ Output:
 from __future__ import annotations
 
 import tempfile
+import time
 from pathlib import Path
 
 import structlog
+from celery.exceptions import SoftTimeLimitExceeded
 
 from app import app
-from db import fetch_file, get_conn, upsert_rendition
+from db import (
+    clear_watermark_attempts,
+    fetch_file,
+    get_conn,
+    record_watermark_attempt,
+    try_lock,
+    upsert_rendition,
+    watermark_pending,
+)
 from imaging import open_image, vips
 from storage import (
     download_to_file,
@@ -36,6 +46,16 @@ from storage import (
 )
 
 log = structlog.get_logger(__name__)
+
+# The sweep leaves a file alone after this many attempts without success.
+# Switching the watermark off and on again still queues a job for it.
+MAX_ATTEMPTS = 5
+SWEEP_LOCK = "lumio-watermark-sweep"
+SWEEP_BATCH = 50
+SWEEP_BUDGET_S = 300
+# Failures in a row after which a run stops: storage is most likely down,
+# and going on would use up the attempts of the whole backlog.
+SWEEP_MAX_ERRORS = 3
 
 
 @app.task(
@@ -47,36 +67,95 @@ log = structlog.get_logger(__name__)
 def generate_watermark(self, file_id: str) -> dict:
     log.info("watermark.start", file_id=file_id)
 
+    try:
+        # Automatic retries belong to the same attempt.
+        status = _mark_file(file_id, count_attempt=self.request.retries == 0)
+        return {"file_id": file_id, "status": status}
+    except Exception as err:
+        log.exception("watermark.failed", file_id=file_id)
+        raise self.retry(exc=err)
+
+
+def _mark_file(file_id: str, count_attempt: bool = True) -> str:
+    """Creates the marked version of one file. Returns the outcome; raises if
+    marking failed."""
     file_row = fetch_file(file_id)
     if not file_row:
-        return {"file_id": file_id, "status": "missing"}
+        return "missing"
 
     # Videos (poster included) are not marked.
     if file_row["kind"] == "video":
-        return {"file_id": file_id, "status": "unsupported"}
+        return "unsupported"
 
     # One clean source image per page (images: only page 0)
     sources = _find_sources(file_id)
     if not sources:
         log.warning("watermark.no_web_rendition", file_id=file_id)
-        return {"file_id": file_id, "status": "no_web"}
+        return "no_web"
+
+    if count_attempt:
+        record_watermark_attempt(file_id)
 
     # Tenant-Config holen
     cfg = _fetch_tenant_watermark(file_row["tenant_id"])
-    text = cfg["text"] or cfg["tenant_name"]
-    image_key = cfg["image_key"]
+    _process(
+        file_row=file_row,
+        sources=sources,
+        text=cfg["text"] or cfg["tenant_name"],
+        image_key=cfg["image_key"],
+    )
+    clear_watermark_attempts(file_id)
+    return "ready"
 
-    try:
-        _process(
-            file_row=file_row,
-            sources=sources,
-            text=text,
-            image_key=image_key,
-        )
-        return {"file_id": file_id, "status": "ready"}
-    except Exception as err:
-        log.exception("watermark.failed", file_id=file_id)
-        raise self.retry(exc=err)
+
+@app.task(name="tasks.process_watermark.sweep")
+def sweep_watermarks() -> dict:
+    """Marks ready files whose marked version is missing: from before the
+    processing tasks queued it themselves, or because a job was lost. Until
+    a file is marked, its gallery shows no large image of it.
+
+    Triggered periodically by consumer.py. Works in this one task instead of
+    queueing a job per file, so a large backlog takes one worker slot and
+    uploads keep the others. When the time budget is used up, the rest
+    continues in a new task at the end of the queue."""
+    with try_lock(SWEEP_LOCK) as locked:
+        if not locked:
+            return {"status": "already_running"}
+        result = _sweep()
+    # After the lock is released, or the next task could still find it taken.
+    if result.pop("more"):
+        app.send_task("tasks.process_watermark.sweep")
+    if result["marked"] or result["failed"]:
+        log.info("watermark.sweep_done", **result)
+    return result
+
+
+def _sweep() -> dict:
+    result = {"marked": 0, "failed": 0, "more": False}
+    errors_in_a_row = 0
+    end = time.monotonic() + SWEEP_BUDGET_S
+    while True:
+        file_ids = watermark_pending(limit=SWEEP_BATCH, max_attempts=MAX_ATTEMPTS)
+        if not file_ids:
+            return result
+        for file_id in file_ids:
+            if time.monotonic() >= end:
+                result["more"] = True
+                return result
+            try:
+                _mark_file(file_id)
+                result["marked"] += 1
+                errors_in_a_row = 0
+            except SoftTimeLimitExceeded:
+                raise
+            except Exception as err:
+                log.warning("watermark.sweep_file_failed",
+                            file_id=file_id, err=str(err))
+                result["failed"] += 1
+                errors_in_a_row += 1
+                if errors_in_a_row >= SWEEP_MAX_ERRORS:
+                    log.warning("watermark.sweep_stopped", errors=errors_in_a_row)
+                    return result
 
 
 def _process(*, file_row: dict, sources: list[tuple[int, str]],

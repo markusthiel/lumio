@@ -60,12 +60,21 @@ CREATE TABLE files (
   width         INTEGER,
   height        INTEGER,
   "errorMessage" TEXT,
+  "watermarkAttempts"    INTEGER NOT NULL DEFAULT 0,
+  "watermarkAttemptedAt" TIMESTAMP(3),
+  "publicVisibility"     TEXT NOT NULL DEFAULT 'visible',
   "sortIndex"   INTEGER DEFAULT 0,
   "takenAt"     TIMESTAMP(3),
   exif          JSONB,
   sha256        TEXT,
   "createdAt"   TIMESTAMP(3) DEFAULT NOW(),
   "updatedAt"   TIMESTAMP(3) DEFAULT NOW()
+);
+
+-- Minimal stub: the watermark sweep skips archived studios
+CREATE TABLE billing_subscriptions (
+  "tenantId"      UUID UNIQUE NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  "archivedSince" TIMESTAMP(3)
 );
 
 -- Files linked into a collection gallery (#104)

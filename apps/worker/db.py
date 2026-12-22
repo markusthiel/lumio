@@ -241,6 +241,105 @@ def watermark_wanted(file_id: str) -> bool:
     return row is not None
 
 
+def record_watermark_attempt(file_id: str) -> None:
+    """Counts a started run before the work begins, so a run that kills the
+    worker counts as well."""
+    with get_conn() as conn:
+        conn.execute(
+            """
+            UPDATE files
+            SET "watermarkAttempts" = "watermarkAttempts" + 1,
+                "watermarkAttemptedAt" = NOW()
+            WHERE id = %s
+            """,
+            (file_id,),
+        )
+
+
+def clear_watermark_attempts(file_id: str) -> None:
+    with get_conn() as conn:
+        conn.execute(
+            """
+            UPDATE files
+            SET "watermarkAttempts" = 0, "watermarkAttemptedAt" = NULL
+            WHERE id = %s
+            """,
+            (file_id,),
+        )
+
+
+def watermark_pending(limit: int, max_attempts: int) -> list[str]:
+    """Files that need a marked version and lack it for at least one page.
+
+    Left out: videos (never marked), files that just became ready (their own
+    job is most likely still queued), files in studios being archived (their
+    renditions are being removed) and files tried too often or too recently.
+    The pause after an attempt grows: 1 h, 4 h, 16 h, 64 h."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT f.id
+            FROM files f
+            WHERE f.id IN (
+                SELECT own.id
+                FROM galleries g
+                JOIN files own ON own."galleryId" = g.id
+                WHERE g."watermarkEnabled"
+                UNION
+                SELECT l."fileId"
+                FROM galleries g
+                JOIN gallery_file_links l ON l."galleryId" = g.id
+                WHERE g."watermarkEnabled"
+              )
+              AND f.status IN ('ready', 'hidden')
+              AND f.kind <> 'video'
+              AND f."publicVisibility" <> 'rejected'
+              AND f."updatedAt" < NOW() - interval '15 minutes'
+              AND (
+                f."watermarkAttempts" = 0
+                OR (
+                  f."watermarkAttempts" < %s
+                  AND f."watermarkAttemptedAt"
+                      < NOW() - interval '1 hour' * power(4, f."watermarkAttempts" - 1)
+                )
+              )
+              AND EXISTS (
+                SELECT 1 FROM renditions src
+                WHERE src."fileId" = f.id
+                  AND src.kind IN ('web', 'preview')
+                  AND NOT EXISTS (
+                    SELECT 1 FROM renditions marked
+                    WHERE marked."fileId" = f.id
+                      AND marked.kind = 'watermarked'
+                      AND marked.page = src.page
+                  )
+              )
+              AND NOT EXISTS (
+                SELECT 1
+                FROM galleries g
+                JOIN billing_subscriptions b ON b."tenantId" = g."tenantId"
+                WHERE g.id = f."galleryId" AND b."archivedSince" IS NOT NULL
+              )
+            LIMIT %s
+            """,
+            (max_attempts, limit),
+        ).fetchall()
+    return [str(row["id"]) for row in rows]
+
+
+@contextmanager
+def try_lock(name: str) -> Iterator[bool]:
+    """Cluster-wide lock, without waiting. Yields whether it was free.
+    Bound to its own connection, so it is released if the worker dies."""
+    conn = psycopg.connect(DATABASE_URL, autocommit=True, row_factory=dict_row)
+    try:
+        yield conn.execute(
+            "SELECT pg_try_advisory_lock(hashtext(%s)) AS locked", (name,)
+        ).fetchone()["locked"]
+    finally:
+        conn.close()
+
+
 def set_page_count(file_id: str, page_count: int) -> None:
     """Sets the page count of a multi-page document (PDF)."""
     with get_conn() as conn:

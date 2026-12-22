@@ -79,3 +79,15 @@ def test_unusable_message_is_dropped(dispatched, fields):
     consumer._handle(r, STREAM, "3-0", fields)
     assert dispatched == []
     assert [c[0] for c in r.calls] == ["xack", "xdel"]
+
+
+def test_watermark_sweep_does_not_pile_up(monkeypatch):
+    """The trigger is periodic: one that a busy worker did not get to before
+    the next one is due must expire."""
+    import consumer
+    sent = []
+    monkeypatch.setattr(consumer.app, "send_task",
+                        lambda name, **kw: sent.append((name, kw)))
+    consumer._trigger_watermark_sweep()
+    assert sent == [("tasks.process_watermark.sweep",
+                     {"expires": consumer.WATERMARK_SWEEP_INTERVAL_S})]
