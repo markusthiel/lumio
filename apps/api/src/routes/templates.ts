@@ -13,8 +13,10 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
+import { config } from "../config.js";
 import { prisma } from "../db.js";
 import { resolveDownloadFlags } from "../services/download-policy.js";
+import { checkFeatureAvailable } from "../services/usage.js";
 
 const templateSchema = z.object({
   name: z.string().min(1).max(100),
@@ -96,6 +98,11 @@ export async function registerTemplateRoutes(app: FastifyInstance) {
     ) {
       return reply.status(400).send({ error: "download_variant_required" });
     }
+    // A yes or no per plan, nothing to count: no lock needed.
+    if (config.BILLING_ENABLED && body.watermarkEnabled) {
+      const check = await checkFeatureAvailable(req.tenantId, "watermark");
+      if (!check.ok) return reply.status(402).send(check);
+    }
     const template = await prisma.galleryTemplate.create({
       data: {
         tenantId: req.tenantId,
@@ -150,6 +157,15 @@ export async function registerTemplateRoutes(app: FastifyInstance) {
       }
       if (!resolveDownloadFlags(existing, body).ok) {
         return reply.status(400).send({ error: "download_variant_required" });
+      }
+
+      if (
+        config.BILLING_ENABLED &&
+        body.watermarkEnabled &&
+        !existing.watermarkEnabled
+      ) {
+        const check = await checkFeatureAvailable(req.tenantId, "watermark");
+        if (!check.ok) return reply.status(402).send(check);
       }
 
       const template = await prisma.galleryTemplate.update({

@@ -19,7 +19,11 @@
  * gehen IMMER über computeStorageBytes() live.
  */
 
+import type { Prisma } from "@prisma/client";
+
+import { config } from "../config.js";
 import { prisma } from "../db.js";
+import { inTurn } from "../lib/in-turn.js";
 import { getPlan, effectiveStorageBytes, type PlanLimits } from "./plans.js";
 
 export interface TenantUsage {
@@ -91,18 +95,34 @@ export async function computeStorageBytes(
 /** Vollständiger Usage-Snapshot eines Tenants. Wird in der Studio-UI
  *  und in Limit-Checks verwendet. */
 export async function getTenantUsage(tenantId: string): Promise<TenantUsage> {
-  const [tenant, sub, breakdown, galleries, customDomains, brandings, teamMembers] =
+  const [counted, breakdown] = await Promise.all([
+    getCountedUsage(tenantId),
+    computeStorageBytes(tenantId),
+  ]);
+  return {
+    ...counted,
+    storageBytesUsed: breakdown.originalsBytes + breakdown.renditionsBytes,
+    storageBreakdown: breakdown,
+  };
+}
+
+/** The usage without the storage, which is slow to add up and which the
+ *  limits on counted items do not need: they run inside a lock. */
+async function getCountedUsage(
+  tenantId: string,
+  db: Prisma.TransactionClient = prisma
+): Promise<Omit<TenantUsage, "storageBytesUsed" | "storageBreakdown">> {
+  const [tenant, sub, galleries, customDomains, brandings, teamMembers] =
     await Promise.all([
-      prisma.tenant.findUnique({
+      db.tenant.findUnique({
         where: { id: tenantId },
         select: { id: true, customDomain: true },
       }),
-      prisma.billingSubscription.findUnique({
+      db.billingSubscription.findUnique({
         where: { tenantId },
         include: { plan: true },
       }),
-      computeStorageBytes(tenantId),
-      prisma.gallery.groupBy({
+      db.gallery.groupBy({
         by: ["status"],
         where: { tenantId },
         _count: { _all: true },
@@ -111,8 +131,8 @@ export async function getTenantUsage(tenantId: string): Promise<TenantUsage> {
       // plus die pro-Galerie-Custom-Domain (falls eingeführt, aktuell N/A).
       // Wir zählen den Tenant-Wert; pro-Gallery-Domains kommen später.
       Promise.resolve(0), // placeholder, gefüllt unten
-      prisma.branding.count({ where: { tenantId } }),
-      prisma.user.count({ where: { tenantId } }),
+      db.branding.count({ where: { tenantId } }),
+      db.user.count({ where: { tenantId } }),
     ]);
 
   const planSlug = sub?.plan?.slug ?? "trial";
@@ -132,8 +152,6 @@ export async function getTenantUsage(tenantId: string): Promise<TenantUsage> {
     subscriptionStatus: sub?.status ?? "trial",
     storageAddonGib,
     storageLimitBytes,
-    storageBytesUsed: breakdown.originalsBytes + breakdown.renditionsBytes,
-    storageBreakdown: breakdown,
     activeGalleries,
     totalGalleries,
     customDomainsUsed,
@@ -205,9 +223,10 @@ export async function checkStorageLimit(
 
 /** Aktive-Galerien-Check vor Erstellen einer neuen Galerie. */
 export async function checkActiveGalleriesLimit(
-  tenantId: string
+  tenantId: string,
+  db: Prisma.TransactionClient = prisma
 ): Promise<LimitCheck> {
-  const usage = await getTenantUsage(tenantId);
+  const usage = await getCountedUsage(tenantId, db);
 
   if (usage.readOnlySince) {
     return {
@@ -229,6 +248,54 @@ export async function checkActiveGalleriesLimit(
   return { ok: true };
 }
 
+/** Active-galleries check before a gallery gets the status draft or live.
+ *  Only one that comes back from the archive adds to the count. */
+export async function checkGalleryReactivation(
+  tenantId: string,
+  galleryId: string,
+  db: Prisma.TransactionClient
+): Promise<LimitCheck> {
+  // Read here and not in the route: it may have been archived since.
+  const gallery = await db.gallery.findUnique({
+    where: { id: galleryId },
+    select: { status: true },
+  });
+  if (gallery?.status !== "archived") return { ok: true };
+  return checkActiveGalleriesLimit(tenantId, db);
+}
+
+/** The wait for another API node's lock counts towards both. Prisma's defaults
+ *  (2 and 5 seconds) are short for that when the server is busy. */
+const PLAN_LIMIT_TX = { maxWait: 10_000, timeout: 20_000 };
+
+/**
+ * Checks a plan limit and writes, as one step: requests of the same tenant
+ * wait for each other, so that several at once cannot all take the last free
+ * place. A refusal is the body of the 402 response.
+ *
+ * Without billing there are no limits, and `write` runs alone. The same goes
+ * for `check: null`, for a request that adds nothing a plan limits.
+ */
+export async function withPlanLimit<T>(
+  tenantId: string,
+  check: ((db: Prisma.TransactionClient) => Promise<LimitCheck>) | null,
+  write: (db: Prisma.TransactionClient) => Promise<T>
+): Promise<{ ok: true; value: T } | Extract<LimitCheck, { ok: false }>> {
+  if (!config.BILLING_ENABLED || !check) {
+    return { ok: true, value: await write(prisma) };
+  }
+  const key = `plan-limit:${tenantId}`;
+  return inTurn(key, () =>
+    prisma.$transaction(async (tx) => {
+      // For other API nodes. Held until the transaction ends.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+      const result = await check(tx);
+      if (!result.ok) return result;
+      return { ok: true as const, value: await write(tx) };
+    }, PLAN_LIMIT_TX)
+  );
+}
+
 /** Feature-Gate für Plan-abhängige Features. featureName muss zu einem
  *  Plan-Limit-Feld passen (z.B. 'customDomains', 'brandings'). */
 export async function checkFeatureAvailable(
@@ -239,9 +306,10 @@ export async function checkFeatureAvailable(
     | "watermark"
     | "teamMember"
     | "customerAccounts"
-    | "customerOrgs"
+    | "customerOrgs",
+  db: Prisma.TransactionClient = prisma
 ): Promise<LimitCheck> {
-  const usage = await getTenantUsage(tenantId);
+  const usage = await getCountedUsage(tenantId, db);
 
   if (usage.readOnlySince) {
     return {

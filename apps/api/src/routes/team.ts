@@ -53,6 +53,7 @@ import {
 } from "../services/outbound-mail-gate.js";
 import { sendMail, tmplOwnerSetup } from "../services/mail.js";
 import { logEvent } from "../services/audit.js";
+import { checkFeatureAvailable, withPlanLimit } from "../services/usage.js";
 import { userMailLocale } from "../services/mail-i18n.js";
 
 
@@ -188,16 +189,23 @@ export async function registerTeamRoutes(app: FastifyInstance) {
     const placeholderHash = await hashPassword(
       crypto.randomUUID() + crypto.randomUUID()
     );
-    const user = await prisma.user.create({
-      data: {
-        tenantId: tenant.id,
-        email: body.email.toLowerCase(),
-        passwordHash: placeholderHash,
-        name: body.name,
-        role: body.role,
-        status: "invited",
-      },
-    });
+    const created = await withPlanLimit(
+      tenant.id,
+      (db) => checkFeatureAvailable(tenant.id, "teamMember", db),
+      (db) =>
+        db.user.create({
+          data: {
+            tenantId: tenant.id,
+            email: body.email.toLowerCase(),
+            passwordHash: placeholderHash,
+            name: body.name,
+            role: body.role,
+            status: "invited",
+          },
+        })
+    );
+    if (!created.ok) return reply.status(402).send(created);
+    const user = created.value;
 
     const { token } = await createSetupToken({ userId: user.id });
     const setupUrl = buildSetupUrl(token);

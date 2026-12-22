@@ -34,6 +34,11 @@ import { z } from "zod";
 import { prisma } from "../db.js";
 import { generateGallerySlug } from "../services/ids.js";
 import { logEvent } from "../services/audit.js";
+import {
+  checkActiveGalleriesLimit,
+  checkGalleryReactivation,
+  withPlanLimit,
+} from "../services/usage.js";
 import { deleteFiles, fileHasPrintOrders } from "../services/file-deletion.js";
 import { galleriesShowingFiles, invalidateZipCacheForGallery } from "../services/zip-cache.js";
 import { galleryAccessWhere } from "../lib/gallery-access.js";
@@ -121,29 +126,36 @@ export async function registerPluginRoutes(app: FastifyInstance) {
     const s = req.requireAuth();
     const body = createSchema.parse(req.body);
     const slug = generateGallerySlug();
-    const gallery = await prisma.gallery.create({
-      data: {
-        tenantId: req.tenantId!,
-        ownerId: s.user.id,
-        slug,
-        title: body.title,
-        description: body.description ?? null,
-        mode: body.mode ?? "collaboration",
-        // Bei Plugin-Create starten wir in 'draft' — der Fotograf
-        // wechselt es manuell zu 'live' wenn er fertig ist (oder im
-        // Plugin via PATCH).
-        status: "draft",
-      },
-      select: {
-        id: true,
-        slug: true,
-        title: true,
-        mode: true,
-        status: true,
-        createdAt: true,
-        updatedAt: true,
-      },
-    });
+    const created = await withPlanLimit(
+      req.tenantId,
+      (db) => checkActiveGalleriesLimit(req.tenantId, db),
+      (db) =>
+        db.gallery.create({
+          data: {
+            tenantId: req.tenantId!,
+            ownerId: s.user.id,
+            slug,
+            title: body.title,
+            description: body.description ?? null,
+            mode: body.mode ?? "collaboration",
+            // Bei Plugin-Create starten wir in 'draft' — der Fotograf
+            // wechselt es manuell zu 'live' wenn er fertig ist (oder im
+            // Plugin via PATCH).
+            status: "draft",
+          },
+          select: {
+            id: true,
+            slug: true,
+            title: true,
+            mode: true,
+            status: true,
+            createdAt: true,
+            updatedAt: true,
+          },
+        })
+    );
+    if (!created.ok) return reply.status(402).send(created);
+    const gallery = created.value;
     await logEvent({
       tenantId: req.tenantId!,
       actorType: "user",
@@ -180,30 +192,39 @@ export async function registerPluginRoutes(app: FastifyInstance) {
         select: { id: true },
       });
       if (!existing) return reply.status(404).send({ error: "not_found" });
-      const updated = await prisma.gallery.update({
-        where: { id: existing.id },
-        data: {
-          ...(body.title !== undefined ? { title: body.title } : {}),
-          ...(body.description !== undefined
-            ? { description: body.description }
-            : {}),
-          ...(body.mode !== undefined ? { mode: body.mode } : {}),
-          // From now on it is the studio's own choice, not billing's.
-          ...(body.status !== undefined
-            ? { status: body.status, billingArchivedAt: null }
-            : {}),
-        },
-        select: {
-          id: true,
-          slug: true,
-          title: true,
-          mode: true,
-          status: true,
-          createdAt: true,
-          updatedAt: true,
-          _count: { select: { files: true } },
-        },
-      });
+      const result = await withPlanLimit(
+        req.tenantId,
+        body.status !== undefined && body.status !== "archived"
+          ? (db) => checkGalleryReactivation(req.tenantId, existing.id, db)
+          : null,
+        (db) =>
+          db.gallery.update({
+            where: { id: existing.id },
+            data: {
+              ...(body.title !== undefined ? { title: body.title } : {}),
+              ...(body.description !== undefined
+                ? { description: body.description }
+                : {}),
+              ...(body.mode !== undefined ? { mode: body.mode } : {}),
+              // From now on it is the studio's own choice, not billing's.
+              ...(body.status !== undefined
+                ? { status: body.status, billingArchivedAt: null }
+                : {}),
+            },
+            select: {
+              id: true,
+              slug: true,
+              title: true,
+              mode: true,
+              status: true,
+              createdAt: true,
+              updatedAt: true,
+              _count: { select: { files: true } },
+            },
+          })
+      );
+      if (!result.ok) return reply.status(402).send(result);
+      const updated = result.value;
       return {
         gallery: {
           id: updated.id,
