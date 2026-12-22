@@ -57,7 +57,11 @@ vi.mock("../services/storage.js", async (orig) => ({
 vi.mock("../services/feature-flags.js", () => ({ isFeatureEnabled: async () => true }));
 vi.mock("../services/audit.js", () => ({ logEvent: async () => {} }));
 vi.mock("../services/events.js", () => ({ publish: vi.fn() }));
-vi.mock("../services/zip-cache.js", () => ({ invalidateZipCacheForGallery: async () => {} }));
+vi.mock("../services/zip-cache.js", () => ({
+  invalidateZipCacheForGallery: async () => {},
+  // ZIPs of every gallery that shows the deleted files are dropped (#191).
+  galleriesShowingFiles: async () => [],
+}));
 
 import { registerFileRoutes } from "./files.js";
 import { registerPluginRoutes } from "./plugin.js";

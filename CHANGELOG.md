@@ -30,11 +30,37 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 ## [Unreleased]
 
 ### ⚠️ Upgrade notes
-- **Check your S3 keys before updating.** If `S3_ACCESS_KEY` or `S3_SECRET_KEY` in your `.env` still contain `CHANGEME` (or another placeholder), the API will refuse to start after this update. To check: `grep -E '^S3_(ACCESS|SECRET)_KEY=' .env`. Set real values and recreate the storage together with the API: `docker compose up -d --force-recreate minio minio_init api worker` (if you start Lumio with your own `-f` files, add the same ones). Your files are kept. Details: `docs/OPERATIONS.md`, "Boot guard". Installations set up with the README commands already have random keys and need no action.
-- **If you cannot change the keys right away**, `ALLOW_PLACEHOLDER_S3_KEYS=true` in `.env`, followed by `docker compose up -d api`, lets the API start with them and logs a warning on every start. The storage stays open to anyone who can reach it until the keys are changed.
+Most installations only need the usual update on the main server and all worker nodes. Please check these points first:
+- **S3 keys.** If `S3_ACCESS_KEY` or `S3_SECRET_KEY` in your `.env` still contain `CHANGEME` (or another placeholder), the API refuses to start. Check: `grep -E '^S3_(ACCESS|SECRET)_KEY=' .env`. Set real values and recreate the storage together with the API: `docker compose up -d --force-recreate minio minio_init api worker` (add your own `-f` files if you use them). Your files are kept. Details: `docs/OPERATIONS.md`, "Boot guard". If you cannot change them right away, `ALLOW_PLACEHOLDER_S3_KEYS=true` lets the API start and logs a warning on every start; the storage stays open until the keys are changed. Installations set up with the README commands already have random keys.
+- **A proxy in front of Lumio.** Lumio only believes the visitor address from proxies it can verify. Without a change, all visitors behind such a proxy share one address, so rate limits (for example on sign-in) apply to all of them together.
+  - Proxy directly on the same machine (Synology DSM, nginx as a service): set `LUMIO_TRUST_DOCKER_GATEWAY=true` and bind both Caddy ports to `127.0.0.1`.
+  - Proxy in a container (Traefik, Nginx Proxy Manager, Coolify): attach it to Lumio's network and forward to `http://lumio_caddy:80`; no `.env` change.
+  - Several private proxies in a row, or a CDN plus an own proxy: list their addresses in `LUMIO_TRUSTED_PROXIES`. A gateway address listed there has no effect any more.
+  - Details: `docs/SELFHOSTING.md`, "Behind a proxy or CDN". Caddy must be rebuilt (`up -d --build`).
+- **External S3 with an access key limited to a prefix**: also allow `incoming/*` (get, put, delete, list), otherwise uploads fail. On versioned buckets also `s3:ListBucketVersions` and `s3:DeleteObjectVersion`. Nothing to do for the bundled MinIO or RustFS.
+- **Webhooks** are only delivered to public addresses; hosts in Tailscale or CGNAT networks no longer work. `HTTPS_PROXY` is not used for webhook deliveries.
+- **acme-dns database login.** Every installation used to get the database role `acme_dns` with a password that is part of the public source code. Run the step in `docs/WILDCARD.md` ("Installations set up before this script existed") once: with wildcard certificates it sets a new password, without them it removes the role. Nothing breaks until then; the API logs a warning at every start.
+- **ML worker** only with a render device, a host folder as `TMPDIR` or `cap_drop: ALL`: see `docs/ML.md`, the image no longer runs as root. Own models must be available as `safetensors`.
+- Two migrations run automatically at start.
 
 ### Security
-- **The API no longer starts in production with placeholder S3 keys.** The start-up check that already refuses the example values for `JWT_SECRET` and `SESSION_SECRET` now covers `S3_ACCESS_KEY` and `S3_SECRET_KEY` as well. With the bundled MinIO/RustFS these are the storage root credentials, and the values in `.env.example` are public. The error message says how to change the keys, that the stored files are kept, and how to start in the meantime. (#141)
+- **The API started in production with the public placeholder S3 keys.** It now refuses to, like it already did for `JWT_SECRET` and `SESSION_SECRET`. (#141)
+- **Visitors could choose the address Lumio sees**, and all server-rendered pages shared one rate limit. Caddy passes exactly one verified visitor address to the API and the frontend, and server-rendered pages count per visitor. (#195)
+- **Uploaded originals could be replaced after they were checked, and several upload limits did not hold.** Uploads go to a separate address first and are moved to their final place only after the check; size and count limits apply on every path. (#201)
+- **Webhook targets were checked differently at saving and at delivery**, and the acme-dns database login used a published password on every installation. Both are tightened (see upgrade notes). (#193)
+- **Print shop: online payments were not recorded, and "refunded" did not mean refunded.** Payments are recorded from Stripe's events and reconciled if an event is missing; a refund is only shown once Stripe has carried it out. (#179)
+- **ZIP downloads could contain outdated files**, had no limits and were never deleted. Outdated ZIPs are discarded, builds are limited and run in a lane of their own, expired downloads are deleted. (#191)
+- **Worker: the RAW decoder ran in the worker process, image sizes were not limited and failing jobs were redelivered endlessly.** RAW files are decoded in an isolated process, images over 250 megapixels and video frames over 8192 × 8192 pixels are refused, redeliveries are capped, and the ML image runs without root. (#203)
+
+### Changed
+- Files up to 100 MB are briefly stored twice while they are moved after the upload.
+- Guests of password-protected upload links enter the password once more; an upload running on such a link during the update has to be started again.
+- Header images, logos and music that are no longer used are deleted once they are a day old, at the next such upload to the same gallery or page.
+- Custom domain check: a certificate problem shows as "invalid" instead of "pending".
+- Images over 250 megapixels and videos with frames over 8192 × 8192 pixels fail with a message; files that are already processed stay as they are.
+- The worker runs a third lane for ZIP downloads and exports (`WORKER_ZIP_CONCURRENCY`, default 2).
+
+Thanks to NilsR0711 for all of these.
 
 ## [0.121.0] - 2026-12-22
 
