@@ -122,7 +122,12 @@ export const it: LocaleDict = {
       "Una foto nel carrello non è più disponibile in questa galleria. Rimuovila dal carrello.",
     taxCodeRequired: "Il codice fiscale è obbligatorio.",
     validationFailed: "Alcuni dati mancano o non sono validi. Controlla il modulo e riprova.",
-    invalidToken: "Il codice non è corretto.",
+    invalidToken:
+      "Il codice non è corretto o è già stato usato. Inserisci quello attuale.",
+    emailNotSent:
+      "Non è stato possibile inviare l'email. Controlla le impostazioni di posta e riprova.",
+    secondFactorThrottled:
+      "Troppi codici errati. Attendi prima di riprovare; l'attesa aumenta a ogni ulteriore tentativo, fino a 15 minuti.",
     lastOwner:
       "È l'ultimo proprietario attivo del tenant: non può essere retrocesso o disattivato.",
     mailSendFailed:
@@ -235,7 +240,7 @@ export const it: LocaleDict = {
     error: {
       generic: "Accesso non riuscito. Riprova.",
       invalidCredentials: "Email o password non corretta.",
-      invalidTotp: "Il codice non è corretto.",
+      invalidTotp: "Il codice non è corretto o è già stato usato. Inserisci quello attuale.",
       challengeExpired: "Accedi di nuovo.",
     },
     totp: {
@@ -3016,6 +3021,8 @@ export const it: LocaleDict = {
     add: "Aggiungi passkey",
     addError: "Impossibile aggiungere la passkey.",
     heading: "Passkey",
+    removePrompt:
+      "Rimuovere la passkey «{label}»? Inserisci la tua password attuale per confermare.",
     unsupported:
       "Questo browser non supporta l'accesso tramite WebAuthn o passkey. Dovrebbe funzionare su una versione recente di Chrome, Safari o Firefox.",
       labelPrompt:
@@ -3439,6 +3446,8 @@ export const it: LocaleDict = {
     tdExportArchivedHint:
       "Poiché il tenant è archiviato, viene generato un link con token e inviato via email a tutti i proprietari attivi. Il tenant può accedervi senza effettuare il login (valido per 30 giorni).",
     tdExportStarted: "Esportazione avviata",
+    tdExportMailFailed:
+      "L'email con il link di download non è stata inviata a nessun proprietario. Controlla il server di posta, poi avvia di nuovo l'esportazione.",
     tdExportNoOwners:
       "Il token è stato creato, ma non ci sono proprietari attivi a cui inviare l'email. Puoi trovare il link nei registri di audit.",
     tdPreArchiveOverdue:

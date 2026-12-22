@@ -124,7 +124,12 @@ export const fr = {
       "Une photo de votre panier n'est plus disponible dans cette galerie. Veuillez la retirer du panier.",
     taxCodeRequired: "Un code fiscal est requis.",
     validationFailed: "Certains détails sont manquants ou invalides. Veuillez vérifier le formulaire et réessayer.",
-    invalidToken: "Ce code n'est pas correct.",
+    invalidToken:
+      "Le code n'est pas correct ou a déjà été utilisé. Veuillez saisir le code actuel.",
+    emailNotSent:
+      "L'e-mail n'a pas pu être envoyé. Veuillez vérifier les paramètres de messagerie et réessayer.",
+    secondFactorThrottled:
+      "Trop de codes incorrects. Veuillez patienter avant de réessayer ; l'attente augmente à chaque nouvelle tentative, jusqu'à 15 minutes.",
     lastOwner:
       "Il s'agit du dernier propriétaire actif du studio et ne peut pas être rétrogradé ou désactivé.",
     mailSendFailed:
@@ -235,7 +240,7 @@ export const fr = {
     error: {
       generic: "La connexion a échoué. Veuillez réessayer.",
       invalidCredentials: "L'e-mail ou le mot de passe est incorrect.",
-      invalidTotp: "Le code n'est pas correct.",
+      invalidTotp: "Le code n'est pas correct ou a déjà été utilisé. Veuillez saisir le code actuel.",
       challengeExpired: "Veuillez vous reconnecter.",
     },
     totp: {
@@ -3006,6 +3011,8 @@ export const fr = {
     add: "Ajouter un mot de passe",
     addError: "Passkey n'a pas pu être ajouté.",
       heading: "Passkeys",
+    removePrompt:
+      "Supprimer la passkey « {label} » ? Saisissez votre mot de passe actuel pour confirmer.",
     unsupported:
       "Ce navigateur ne prend pas en charge WebAuthn ou la connexion par mot de passe. Cela devrait fonctionner sur une version actuelle de Chrome, Safari ou Firefox.",
       labelPrompt:
@@ -3429,6 +3436,8 @@ export const fr = {
     tdExportArchivedHint:
       "Étant donné que le studio est archivé, un lien de jeton est généré et envoyé par courrier électronique à tous les propriétaires actifs. Le studio peut y accéder sans se connecter (valable 30 jours).",
     tdExportStarted: "L'exportation a commencé",
+    tdExportMailFailed:
+      "L'e-mail avec le lien de téléchargement n'a pu être envoyé à aucun propriétaire. Vérifiez le serveur de messagerie, puis relancez l'exportation.",
     tdExportNoOwners:
       "Le jeton a été créé, mais il n’y a aucun propriétaire actif à qui envoyer un e-mail. Vous pouvez trouver le lien dans les journaux d'audit.",
     tdPreArchiveOverdue:

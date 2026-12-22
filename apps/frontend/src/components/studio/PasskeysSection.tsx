@@ -9,7 +9,7 @@ import { api, type WebauthnCredential } from "@/lib/api";
 import { useT, useFormat} from "@/lib/i18n";
 import type { Formatters } from "@/lib/i18n/format";
 import { useErrorText } from "@/lib/error-i18n";
-import { usePrompt, useConfirm} from "@/components/ui/dialogs";
+import { usePrompt } from "@/components/ui/dialogs";
 
 /**
  * Studio-Settings-Sektion zum Verwalten von Passkeys.
@@ -19,14 +19,14 @@ import { usePrompt, useConfirm} from "@/components/ui/dialogs";
  *   2. "Passkey hinzufügen" → Server schickt Challenge → Browser-API
  *      lockt Touch-ID/Windows-Hello/USB-Key → Server verifiziert →
  *      Credential ist gespeichert
- *   3. Entfernen-Button pro Eintrag löscht die Credential
+ *   3. Entfernen-Button pro Eintrag löscht die Credential, bestätigt mit
+ *      dem aktuellen Passwort
  *
  * Wir blockieren nicht den TOTP-Pfad — User können beide haben. WebAuthn
  * ist eine zusätzliche, nicht alternative 2FA-Methode. Wer aber Passkeys
  * konfiguriert hat, kann auch ohne TOTP-App ein 2FA-Login machen.
  */
 export function PasskeysSection() {
-  const confirm = useConfirm();
   const ask = usePrompt();
   const errText = useErrorText();
   const fmt = useFormat();
@@ -94,13 +94,15 @@ export function PasskeysSection() {
   }
 
   async function removePasskey(id: string, label: string) {
-    if (
-      !(await confirm({ message: `Passkey "${label}" wirklich entfernen?` }))
-    )
-      return;
+    const currentPassword = await ask({
+      message: t("passkeys.removePrompt", { label }),
+      confirmLabel: t("common.remove"),
+      password: true,
+    });
+    if (!currentPassword) return;
     setError(null);
     try {
-      await api.deleteWebauthnCredential(id);
+      await api.deleteWebauthnCredential(id, currentPassword);
       await load();
     } catch (err) {
       console.error("removePasskey failed:", err);

@@ -282,12 +282,14 @@ export async function processBroadcast(broadcastId: string): Promise<void> {
       );
       const plainFooter = `\n\n—\nDu kannst diese Mails hier abbestellen:\n${unsubscribeUrl(token)}`;
 
-      await sendMail({
+      const ok = await sendMail({
         to: r.email,
         subject: broadcast.subject,
         text: stripMarkdown(broadcast.bodyMarkdown) + plainFooter,
         html,
       });
+      // sendMail() does not throw; it logs the SMTP error itself.
+      if (!ok) throw new Error("mail was not sent, see the mail log");
       sent += 1;
     } catch (err) {
       failed += 1;

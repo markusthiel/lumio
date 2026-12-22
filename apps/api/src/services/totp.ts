@@ -91,8 +91,8 @@ export async function activateTotp(
     throw new Error("already_activated");
   }
 
-  const result = await otplibVerify({ secret: user.totpSecret, token });
-  if (!result.valid) {
+  const step = await verifyTotpCode(user.totpSecret, token);
+  if (step === null) {
     throw new Error("invalid_token");
   }
 
@@ -111,6 +111,8 @@ export async function activateTotp(
     data: {
       totpEnabled: true,
       totpBackupCodes: hashes.join(","),
+      // The activating code is used up as well.
+      totpLastStep: step,
     },
   });
 
@@ -130,19 +132,20 @@ export async function verifyTotpForUser(
   });
   if (!user || !user.totpEnabled || !user.totpSecret) return false;
 
-  // Trim damit "012 345" auch geht — und entferne Whitespace zwischen Digits
-  const cleaned = token.replace(/\s+/g, "");
   // Backup-Code als Alternative
   if (/^[0-9a-f]{4}-[0-9a-f]{6}$/i.test(token.trim())) {
     return consumeBackupCode(userId, token.trim());
   }
-  if (!/^\d{6}$/.test(cleaned)) return false;
+  const step = await verifyTotpCode(user.totpSecret, token);
+  if (step === null) return false;
 
-  const result = await otplibVerify({
-    secret: user.totpSecret,
-    token: cleaned,
+  // Each code works once: claim its time step in the write, so two parallel
+  // requests with the same code cannot both pass.
+  const res = await prisma.user.updateMany({
+    where: { id: userId, ...unusedTotpStep(user.totpSecret, step) },
+    data: { totpLastStep: step },
   });
-  return result.valid;
+  return res.count === 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -162,29 +165,16 @@ export async function consumeBackupCode(
   });
   if (!user || !user.totpEnabled || !user.totpBackupCodes) return false;
 
-  // Code-Format normalisieren: "ab12-3c4d5e" → "ab123c4d5e"
-  const normalized = code.replace(/[-\s]/g, "").toLowerCase();
-  if (!/^[0-9a-f]{10}$/.test(normalized)) return false;
+  const remaining = takeBackupCode(user.totpBackupCodes, code);
+  if (remaining === null) return false;
 
-  const targetHash = hashCode(normalized);
-  const codes = user.totpBackupCodes.split(",").filter(Boolean);
-
-  let matchIdx = -1;
-  for (let i = 0; i < codes.length; i++) {
-    if (timingSafeEqualStr(codes[i], targetHash)) {
-      matchIdx = i;
-      break;
-    }
-  }
-  if (matchIdx === -1) return false;
-
-  // Code entfernen — atomar via update
-  codes.splice(matchIdx, 1);
-  await prisma.user.update({
-    where: { id: userId },
-    data: { totpBackupCodes: codes.join(",") },
+  // Only redeem if the list is unchanged since it was read. Otherwise two
+  // parallel requests could use the same code, or bring a used one back.
+  const res = await prisma.user.updateMany({
+    where: { id: userId, totpBackupCodes: user.totpBackupCodes },
+    data: { totpBackupCodes: remaining },
   });
-  return true;
+  return res.count === 1;
 }
 
 /** Anzahl verbleibender Backup-Codes (für UI) */
@@ -217,6 +207,7 @@ export async function disableTotp(
       totpEnabled: false,
       totpSecret: null,
       totpBackupCodes: null,
+      totpLastStep: null,
     },
   });
   return true;
@@ -256,12 +247,27 @@ export function looksLikeBackupCode(token: string): boolean {
   return /^[0-9a-f]{4}-[0-9a-f]{6}$/i.test(token.trim());
 }
 
-/** Prüft einen 6-stelligen TOTP-Code gegen ein Secret. */
-export async function verifyTotpCode(secret: string, token: string): Promise<boolean> {
+/** Checks a 6-digit TOTP code against a secret. Returns the time step the
+ *  code belongs to, or null if it is wrong. The caller has to claim the step
+ *  (see unusedTotpStep), otherwise the code can be used again. */
+export async function verifyTotpCode(
+  secret: string,
+  token: string
+): Promise<number | null> {
+  // "012 345" is fine too
   const cleaned = token.replace(/\s+/g, "");
-  if (!/^\d{6}$/.test(cleaned)) return false;
+  if (!/^\d{6}$/.test(cleaned)) return null;
   const result = await otplibVerify({ secret, token: cleaned });
-  return result.valid;
+  return result.valid && "timeStep" in result ? result.timeStep : null;
+}
+
+/** Condition for claiming a time step: same secret, and no code of this step
+ *  or a later one was accepted before. */
+export function unusedTotpStep(secret: string, step: number) {
+  return {
+    totpSecret: secret,
+    OR: [{ totpLastStep: null }, { totpLastStep: { lt: step } }],
+  };
 }
 
 /** Neues Secret + otpauth-URI + QR-Code für ein Label. */

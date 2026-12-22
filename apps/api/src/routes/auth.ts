@@ -15,6 +15,7 @@
  * Galerie-Zugang (Kunden-Seite) läuft separat über Tokens, siehe galleries.ts.
  */
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import { prisma } from "../db.js";
@@ -27,9 +28,11 @@ import {
 } from "../services/auth.js";
 import { SESSION_COOKIE } from "../plugins/auth.js";
 import {
-  consumeSetupToken,
+  claimSetupToken,
   lookupSetupToken,
-  createSetupToken,
+  createSetupTokenIf,
+  lockUser,
+  revokeOpenTokens,
   buildResetUrl,
   claimCheckoutLogin,
 } from "../services/setupToken.js";
@@ -38,6 +41,7 @@ import { sendMail, tmplPasswordReset,
 } from "../services/mail.js";
 import { tenantDisplayName, isTenantOperational } from "../services/tenant.js";
 import {
+  challengeMatchesPassword,
   createLoginChallenge,
   verifyLoginChallenge,
 } from "../services/loginChallenge.js";
@@ -56,6 +60,11 @@ import {
   listCredentials as webauthnListCredentials,
   deleteCredential as webauthnDeleteCredential,
 } from "../services/webauthn.js";
+import {
+  clearSecondFactorAttempts,
+  reserveSecondFactorAttempt,
+} from "../services/second-factor-limit.js";
+import { replySecondFactorThrottled } from "../lib/second-factor-throttled.js";
 import { logEvent } from "../services/audit.js";
 import { notifyTeamMemberJoined } from "../services/notifier.js";
 import { getEffectiveFlags } from "../services/feature-flags.js";
@@ -266,6 +275,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       if (has2fa) {
         const challenge = createLoginChallenge({
           userId: user.id,
+          passwordHash: user.passwordHash,
           ipAddress: req.ip,
           userAgent: req.headers["user-agent"] ?? null,
         });
@@ -276,13 +286,21 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         };
       }
 
-      const { token } = await createSession({
+      const created = await createSession({
         userId: user.id,
+        passwordHash: user.passwordHash,
         ipAddress: req.ip,
         userAgent: req.headers["user-agent"] ?? null,
       });
+      // Password changed or account disabled since the check above.
+      if (!created) {
+        return reply.status(401).send({
+          error: "invalid_credentials",
+          message: "Invalid email or password",
+        });
+      }
 
-      reply.setCookie(SESSION_COOKIE, token, cookieOpts(30, req));
+      reply.setCookie(SESSION_COOKIE, created.token, cookieOpts(30, req));
 
       await logEvent({
         tenantId,
@@ -326,6 +344,26 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           .send({ error: "invalid_challenge", message: "Bitte erneut anmelden." });
       }
 
+      const user = await prisma.user.findUnique({
+        where: { id: claims.uid },
+        include: { tenant: { select: { status: true } } },
+      });
+      // Login waehrend pending_deletion erlaubt — siehe Begruendung
+      // im POST /auth/login oben.
+      if (
+        !user ||
+        user.status !== "active" ||
+        !isTenantOperational(user.tenant.status) ||
+        // The password was changed after it was checked in step 1.
+        !challengeMatchesPassword(claims, user.passwordHash)
+      ) {
+        return reply.status(401).send({ error: "invalid_credentials" });
+      }
+
+      // Per account, on top of the per-address route limit above.
+      const wait = await reserveSecondFactorAttempt("user-login", claims.uid);
+      if (wait > 0) return replySecondFactorThrottled(reply, wait);
+
       const ok = await verifyTotpForUser(claims.uid, body.token);
       if (!ok) {
         await logEvent({
@@ -339,28 +377,19 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           .status(401)
           .send({ error: "invalid_token", message: "Code nicht korrekt." });
       }
+      await clearSecondFactorAttempts("user-login", claims.uid);
 
-      const user = await prisma.user.findUnique({
-        where: { id: claims.uid },
-        include: { tenant: { select: { status: true } } },
-      });
-      // Login waehrend pending_deletion erlaubt — siehe Begruendung
-      // im POST /auth/login oben.
-      if (
-        !user ||
-        user.status !== "active" ||
-        !isTenantOperational(user.tenant.status)
-      ) {
-        return reply.status(401).send({ error: "invalid_credentials" });
-      }
-
-      const { token } = await createSession({
+      const created = await createSession({
         userId: user.id,
+        passwordHash: user.passwordHash,
         ipAddress: req.ip,
         userAgent: req.headers["user-agent"] ?? null,
       });
+      if (!created) {
+        return reply.status(401).send({ error: "invalid_credentials" });
+      }
 
-      reply.setCookie(SESSION_COOKIE, token, cookieOpts(30, req));
+      reply.setCookie(SESSION_COOKIE, created.token, cookieOpts(30, req));
 
       await logEvent({
         tenantId: user.tenantId,
@@ -422,10 +451,13 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   app.post("/auth/totp/disable", async (req, reply) => {
     const s = req.requireNotImpersonated();
     const body = disableTotpSchema.parse(req.body);
+    const wait = await reserveSecondFactorAttempt("user-disable", s.user.id);
+    if (wait > 0) return replySecondFactorThrottled(reply, wait);
     const ok = await disableTotp(s.user.id, body.token);
     if (!ok) {
       return reply.status(401).send({ error: "invalid_token" });
     }
+    await clearSecondFactorAttempts("user-disable", s.user.id);
     return { ok: true };
   });
 
@@ -536,6 +568,21 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         return reply.status(401).send({ error: "invalid_challenge" });
       }
 
+      const user = await prisma.user.findUnique({
+        where: { id: claims.uid },
+        include: { tenant: { select: { status: true } } },
+      });
+      // pending_deletion erlauben — siehe Begruendung im POST /auth/login
+      if (
+        !user ||
+        user.status !== "active" ||
+        !isTenantOperational(user.tenant.status) ||
+        // The password was changed after it was checked in step 1.
+        !challengeMatchesPassword(claims, user.passwordHash)
+      ) {
+        return reply.status(401).send({ error: "invalid_credentials" });
+      }
+
       const result = await webauthnFinishAuthentication({
         challengeId: body.challengeId,
         response: body.response,
@@ -554,25 +601,16 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           .send({ error: "verification_failed", reason: result.reason });
       }
 
-      const user = await prisma.user.findUnique({
-        where: { id: result.userId },
-        include: { tenant: { select: { status: true } } },
-      });
-      // pending_deletion erlauben — siehe Begruendung im POST /auth/login
-      if (
-        !user ||
-        user.status !== "active" ||
-        !isTenantOperational(user.tenant.status)
-      ) {
-        return reply.status(401).send({ error: "invalid_credentials" });
-      }
-
-      const { token } = await createSession({
+      const created = await createSession({
         userId: user.id,
+        passwordHash: user.passwordHash,
         ipAddress: req.ip,
         userAgent: req.headers["user-agent"] ?? null,
       });
-      reply.setCookie(SESSION_COOKIE, token, cookieOpts(30, req));
+      if (!created) {
+        return reply.status(401).send({ error: "invalid_credentials" });
+      }
+      reply.setCookie(SESSION_COOKIE, created.token, cookieOpts(30, req));
 
       await logEvent({
         tenantId: user.tenantId,
@@ -599,10 +637,31 @@ export async function registerAuthRoutes(app: FastifyInstance) {
     return { credentials };
   });
 
+  // Takes away a second factor, so a session alone is not enough. The
+  // password and not a code: with only a passkey set up, a stolen session
+  // could enrol TOTP or a passkey of its own and confirm with that.
+  const deletePasskeySchema = z.object({
+    currentPassword: z.string().min(1).max(500),
+  });
+
   app.delete<{ Params: { id: string } }>(
     "/auth/webauthn/:id",
+    {
+      config: { rateLimit: { max: 10, timeWindow: "5 minutes" } },
+    },
     async (req, reply) => {
       const s = req.requireNotImpersonated();
+      const body = deletePasskeySchema.parse(req.body);
+      const u = await prisma.user.findUnique({
+        where: { id: s.user.id },
+        select: { passwordHash: true },
+      });
+      if (!u || !(await verifyPassword(u.passwordHash, body.currentPassword))) {
+        return reply.status(401).send({
+          error: "wrong_current_password",
+          message: "The current password is not correct.",
+        });
+      }
       const ok = await webauthnDeleteCredential(s.user.id, req.params.id);
       if (!ok) return reply.status(404).send({ error: "not_found" });
       await logEvent({
@@ -830,7 +889,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   // Frontend aufgerufen — also auf der Tenant-Subdomain. Damit wird der
   // Session-Cookie korrekt fuer die Tenant-Domain gesetzt.
   //
-  // Token ist one-shot (consumeSetupToken) und 60s gueltig (siehe
+  // Token ist one-shot (claimSetupToken) und 60s gueltig (siehe
   // setupToken.ts TTL_MS.impersonate). Reuse-Attempts schlagen fehl.
   const impersonateRedeemSchema = z.object({
     token: z.string().min(1),
@@ -838,8 +897,10 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   app.post("/auth/impersonate-redeem", async (req, reply) => {
     const body = impersonateRedeemSchema.parse(req.body);
 
+    // Claimed right away: the token is spent whatever the checks below say,
+    // and only one request can ever turn it into a session.
     const found = await lookupSetupToken(body.token, "impersonate");
-    if (!found) {
+    if (!found || !(await claimSetupToken(prisma, found.tokenId))) {
       return reply
         .status(400)
         .send({ error: "invalid_or_expired", message: "Token ungültig oder abgelaufen." });
@@ -865,11 +926,9 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       },
     });
     if (!user || user.status !== "active") {
-      await consumeSetupToken(found.tokenId);
       return reply.status(400).send({ error: "user_inactive" });
     }
     if (user.tenant.status !== "active") {
-      await consumeSetupToken(found.tokenId);
       return reply.status(400).send({ error: "tenant_inactive" });
     }
 
@@ -880,22 +939,18 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       reason?: string | null;
     };
     if (!payload.superAdminId) {
-      await consumeSetupToken(found.tokenId);
       return reply.status(400).send({ error: "invalid_payload" });
     }
 
-    // Token verbrauchen BEVOR wir Session anlegen — Replay-Schutz, auch
-    // wenn die Session-Erstellung danach scheitert.
-    await consumeSetupToken(found.tokenId);
-
-    const { token: sessionToken } = await createSession({
+    const created = await createSession({
       userId: user.id,
       ipAddress: req.ip,
       userAgent: req.headers["user-agent"] ?? null,
       impersonatedBySuperAdminId: payload.superAdminId,
     });
+    if (!created) return reply.status(400).send({ error: "user_inactive" });
 
-    reply.setCookie(SESSION_COOKIE, sessionToken, {
+    reply.setCookie(SESSION_COOKIE, created.token, {
       ...cookieOpts(0, req),
       // 60min — passt zur Server-Side-Session-TTL fuer Impersonate
       maxAge: 60 * 60,
@@ -956,7 +1011,11 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           tenant: { select: { name: true, displayName: true, status: true } },
         },
       });
-      if (!user) return reply.status(404).send({ error: "invalid_or_expired" });
+      // A setup link is for invited users only. Someone disabled before they
+      // accepted the invitation must not activate the account with it.
+      if (!user || user.status !== "invited") {
+        return reply.status(404).send({ error: "invalid_or_expired" });
+      }
       if (!isTenantOperational(user.tenant.status)) {
         return reply.status(409).send({ error: "tenant_inactive" });
       }
@@ -996,7 +1055,11 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         where: { id: found.userId },
         include: { tenant: { select: { status: true } } },
       });
-      if (!user) return reply.status(404).send({ error: "invalid_or_expired" });
+      // A setup link is for invited users only. Someone disabled before they
+      // accepted the invitation must not activate the account with it.
+      if (!user || user.status !== "invited") {
+        return reply.status(404).send({ error: "invalid_or_expired" });
+      }
       if (!isTenantOperational(user.tenant.status)) {
         return reply.status(409).send({ error: "tenant_inactive" });
       }
@@ -1005,16 +1068,18 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       // in einer Transaktion, damit nicht eine Hälfte greift wenn was
       // schiefgeht.
       const newHash = await hashPassword(body.password);
-      await prisma.$transaction(async (tx) => {
-        await tx.user.update({
-          where: { id: user.id },
+      const activated = await redeemLink(found, async (tx) => {
+        // The status is part of the write: the user may have been disabled
+        // since the check above.
+        const { count } = await tx.user.updateMany({
+          where: { id: user.id, status: "invited" },
           data: { passwordHash: newHash, status: "active" },
         });
-        await tx.passwordResetToken.update({
-          where: { id: found.tokenId },
-          data: { usedAt: new Date() },
-        });
+        return count === 1 ? true : null;
       });
+      if (!activated) {
+        return reply.status(404).send({ error: "invalid_or_expired" });
+      }
 
       // Audit
       await logEvent({
@@ -1025,26 +1090,28 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         ipAddress: req.ip,
       });
 
-      // War der User vorher "invited", ist das ein echter Team-Beitritt →
-      // andere Owner/Admins informieren (fire-and-forget).
-      if (user.status === "invited") {
-        void notifyTeamMemberJoined({
-          tenantId: user.tenantId,
-          joinedUserId: user.id,
-          memberName: user.name,
-          memberEmail: user.email,
-          role: user.role,
-        });
-      }
+      // An accepted invitation is a new team member: tell the other owners
+      // and admins (fire-and-forget).
+      void notifyTeamMemberJoined({
+        tenantId: user.tenantId,
+        joinedUserId: user.id,
+        memberName: user.name,
+        memberEmail: user.email,
+        role: user.role,
+      });
 
       // Direkt einloggen — Setup ist Onboarding, der erste Studio-Klick
       // soll nicht zur Login-Maske zurückspringen.
-      const { token } = await createSession({
+      const created = await createSession({
         userId: user.id,
+        passwordHash: newHash,
         ipAddress: req.ip,
         userAgent: req.headers["user-agent"] ?? null,
       });
-      reply.setCookie(SESSION_COOKIE, token, {
+      if (!created) {
+        return reply.status(401).send({ error: "invalid_credentials" });
+      }
+      reply.setCookie(SESSION_COOKIE, created.token, {
         httpOnly: true,
         secure: req.protocol === "https",
         sameSite: "lax",
@@ -1070,7 +1137,8 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   // Public, kein Auth. Rate-limited gegen Mail-Bombing. Liefert IMMER
   // 200, egal ob die E-Mail existiert — sonst wäre das ein User-Enumera-
   // tion-Vektor (man könnte testen, ob eine Mail bei einem Tenant
-  // existiert).
+  // existiert). The reply is sent before any lookup, so its timing does not
+  // give the answer away either.
   //
   // Tenant-Resolution greift wie ueberall: bei Subdomain/Custom-Domain
   // ist req.tenantId schon gesetzt und wir scopen auf den Tenant. Im
@@ -1090,137 +1158,154 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         .object({ email: z.string().email().toLowerCase().max(255) })
         .parse(req.body);
 
-      // Ohne Tenant-Kontext (Apex im Multi-Mode) koennen wir den Tenant
-      // nicht aus dem Host ableiten. Frueher gab es hier ein stilles
-      // No-Op — wer nur die Apex-Domain kennt, bekam nie eine Mail. Das
-      // trifft besonders Leute, die in mehreren Studios sind.
-      //
-      // Neu: ueber die Adresse alle in Frage kommenden Studios suchen und
-      // je eine Reset-Mail schicken. Die Mail nennt den Studio-Namen, die
-      // Empfaengerin kann also unterscheiden. Kein Enumerationsrisiko:
-      // die Antwort bleibt der generische 200 und alle Mails gehen an
-      // dieselbe Adresse, die der Anfragende ohnehin kontrollieren muss.
-      if (!req.tenantId) {
-        // Deckel gegen Mail-Bombing, falls eine Adresse in sehr vielen
-        // Studios haengt. Zusaetzlich zum Rate-Limit auf der Route.
-        const MAX_FANOUT = 10;
-        const users = await prisma.user.findMany({
-          where: {
-            email: body.email,
-            status: "active",
-            tenant: { status: { in: ["active", "pending_deletion"] } },
-          },
-          include: {
-            tenant: { select: { name: true, displayName: true, status: true } },
-          },
-          orderBy: { createdAt: "asc" },
-          take: MAX_FANOUT,
-        });
+      // Answer first, work afterwards: lookup, token and mail take longer for
+      // an address that has an account, and the caller could measure that.
+      requestPasswordReset(body.email, req.tenantId, req.ip).catch((err) =>
+        app.log.error({ err }, "forgot-password: request failed")
+      );
+      return reply.send({ ok: true });
+    }
+  );
 
-        for (const u of users) {
-          try {
-            const { token } = await createSetupToken({
-              userId: u.id,
-              kind: "reset",
-            });
-            const tpl = tmplPasswordReset({
-              locale: await userMailLocale(u.id),
-              displayName: u.name ?? u.email,
-              tenantName: tenantDisplayName(u.tenant),
-              resetUrl: buildResetUrl(token),
-              validHours: 24,
-              ipAddress: req.ip,
-            });
-            await sendMail({ to: u.email, ...tpl });
-            await logEvent({
-              tenantId: u.tenantId,
-              actorType: "user",
-              actorId: u.id,
-              action: "auth.password_reset_requested",
-              ipAddress: req.ip,
-              payload: { email: body.email, via: "apex_fanout" },
-            });
-          } catch (err) {
-            app.log.warn(
-              { err, userId: u.id },
-              "forgot-password: apex fanout mail send failed"
-            );
-          }
-        }
-        return reply.send({ ok: true });
-      }
-
-      const user = await prisma.user.findUnique({
+  /** Background part of POST /auth/forgot-password. */
+  async function requestPasswordReset(
+    email: string,
+    tenantId: string,
+    ip: string
+  ): Promise<void> {
+    // Ohne Tenant-Kontext (Apex im Multi-Mode) koennen wir den Tenant
+    // nicht aus dem Host ableiten. Frueher gab es hier ein stilles
+    // No-Op — wer nur die Apex-Domain kennt, bekam nie eine Mail. Das
+    // trifft besonders Leute, die in mehreren Studios sind.
+    //
+    // Neu: ueber die Adresse alle in Frage kommenden Studios suchen und
+    // je eine Reset-Mail schicken. Die Mail nennt den Studio-Namen, die
+    // Empfaengerin kann also unterscheiden. Kein Enumerationsrisiko:
+    // die Antwort bleibt der generische 200 und alle Mails gehen an
+    // dieselbe Adresse, die der Anfragende ohnehin kontrollieren muss.
+    if (!tenantId) {
+      // Deckel gegen Mail-Bombing, falls eine Adresse in sehr vielen
+      // Studios haengt. Zusaetzlich zum Rate-Limit auf der Route.
+      const MAX_FANOUT = 10;
+      const users = await prisma.user.findMany({
         where: {
-          tenantId_email: { tenantId: req.tenantId, email: body.email },
+          email,
+          status: "active",
+          tenant: { status: { in: ["active", "pending_deletion"] } },
         },
         include: {
           tenant: { select: { name: true, displayName: true, status: true } },
         },
+        orderBy: { createdAt: "asc" },
+        take: MAX_FANOUT,
       });
 
-      // Wir mailen nur wenn alles passt — kein Audit-Leak nach aussen.
-      // Aber wir loggen interne Versuche fuer Forensics.
-      if (
-        user &&
-        user.status === "active" &&
-        isTenantOperational(user.tenant.status)
-      ) {
-        const { token } = await createSetupToken({
-          userId: user.id,
-          kind: "reset",
-        });
-        const resetUrl = buildResetUrl(token);
+      for (const u of users) {
         try {
+          const link = await createSetupTokenIf(
+            { userId: u.id, kind: "reset" },
+            (now) => now.status === "active" && now.email === u.email
+          );
+          if (!link) continue;
           const tpl = tmplPasswordReset({
-            locale: await userMailLocale(user.id),
-            displayName: user.name ?? user.email,
-            tenantName: tenantDisplayName(user.tenant),
-            resetUrl,
+            locale: await userMailLocale(u.id),
+            displayName: u.name ?? u.email,
+            tenantName: tenantDisplayName(u.tenant),
+            resetUrl: buildResetUrl(link.token),
             validHours: 24,
-            ipAddress: req.ip,
+            ipAddress: ip,
           });
-          await sendMail({ to: user.email, ...tpl });
+          const mailSent = await sendMail({ to: u.email, ...tpl });
+          await logEvent({
+            tenantId: u.tenantId,
+            actorType: "user",
+            actorId: u.id,
+            action: "auth.password_reset_requested",
+            ipAddress: ip,
+            payload: { email, via: "apex_fanout", mailSent },
+          });
         } catch (err) {
           app.log.warn(
-            { err, userId: user.id },
-            "forgot-password: mail send failed"
+            { err, userId: u.id },
+            "forgot-password: apex fanout mail send failed"
           );
         }
-        await logEvent({
-          tenantId: user.tenantId,
-          actorType: "user",
-          actorId: user.id,
-          action: "auth.password_reset_requested",
-          ipAddress: req.ip,
-          payload: { email: body.email },
-        });
-      } else {
-        // Audit auch fuer fehlgeschlagene Versuche (kein User, disabled,
-        // tenant nicht active) — hilft bei Brute-Force-Forensik. Wir
-        // nutzen actorType=system, da es keinen identifizierten User
-        // gibt (der gesendete email-String allein konstituiert keinen
-        // Actor — er koennte willkuerlich sein).
-        await logEvent({
-          tenantId: req.tenantId,
-          actorType: "system",
-          actorId: null,
-          action: "auth.password_reset_no_op",
-          ipAddress: req.ip,
-          payload: {
-            email: body.email,
-            reason: !user
-              ? "user_not_found"
-              : user.status !== "active"
-              ? "user_not_active"
-              : "tenant_not_active",
-          },
-        });
       }
-
-      return reply.send({ ok: true });
+      return;
     }
-  );
+
+    const user = await prisma.user.findUnique({
+      where: {
+        tenantId_email: { tenantId, email },
+      },
+      include: {
+        tenant: { select: { name: true, displayName: true, status: true } },
+      },
+    });
+
+    // Wir mailen nur wenn alles passt — kein Audit-Leak nach aussen.
+    // Aber wir loggen interne Versuche fuer Forensics.
+    if (
+      user &&
+      user.status === "active" &&
+      isTenantOperational(user.tenant.status)
+    ) {
+      // Not if the user was disabled or got another address meanwhile: the
+      // link would go to an address that no longer belongs to the account.
+      const link = await createSetupTokenIf(
+        { userId: user.id, kind: "reset" },
+        (now) => now.status === "active" && now.email === user.email
+      );
+      if (!link) return;
+      const resetUrl = buildResetUrl(link.token);
+      let mailSent = false;
+      try {
+        const tpl = tmplPasswordReset({
+          locale: await userMailLocale(user.id),
+          displayName: user.name ?? user.email,
+          tenantName: tenantDisplayName(user.tenant),
+          resetUrl,
+          validHours: 24,
+          ipAddress: ip,
+        });
+        mailSent = await sendMail({ to: user.email, ...tpl });
+      } catch (err) {
+        app.log.warn(
+          { err, userId: user.id },
+          "forgot-password: mail send failed"
+        );
+      }
+      await logEvent({
+        tenantId: user.tenantId,
+        actorType: "user",
+        actorId: user.id,
+        action: "auth.password_reset_requested",
+        ipAddress: ip,
+        payload: { email, mailSent },
+      });
+    } else {
+      // Audit auch fuer fehlgeschlagene Versuche (kein User, disabled,
+      // tenant nicht active) — hilft bei Brute-Force-Forensik. Wir
+      // nutzen actorType=system, da es keinen identifizierten User
+      // gibt (der gesendete email-String allein konstituiert keinen
+      // Actor — er koennte willkuerlich sein).
+      await logEvent({
+        tenantId,
+        actorType: "system",
+        actorId: null,
+        action: "auth.password_reset_no_op",
+        ipAddress: ip,
+        payload: {
+          email,
+          reason: !user
+            ? "user_not_found"
+            : user.status !== "active"
+            ? "user_not_active"
+            : "tenant_not_active",
+        },
+      });
+    }
+  }
 
   // -------------------------------------------------------------------------
   // GET /auth/reset-password/check?token=...
@@ -1298,15 +1383,13 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       }
 
       const newHash = await hashPassword(body.password);
-      const revokedTokens = await prisma.$transaction(async (tx) => {
-        await tx.user.update({
-          where: { id: user.id },
+      const revokedTokens = await redeemLink(found, async (tx) => {
+        // Not for a user disabled since the check above.
+        const updated = await tx.user.updateMany({
+          where: { id: user.id, status: "active" },
           data: { passwordHash: newHash },
         });
-        await tx.passwordResetToken.update({
-          where: { id: found.tokenId },
-          data: { usedAt: new Date() },
-        });
+        if (updated.count !== 1) return null;
         // Alle Sessions des Users invalidieren — Reset ist auch ein
         // 'evict everywhere'-Trigger.
         await tx.session.deleteMany({ where: { userId: user.id } });
@@ -1318,6 +1401,9 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         });
         return count;
       });
+      if (revokedTokens === null) {
+        return reply.status(404).send({ error: "invalid_or_expired" });
+      }
 
       await logEvent({
         tenantId: user.tenantId,
@@ -1371,9 +1457,8 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           .status(400)
           .send(htmlPage("Ungültiger Link", "Es fehlt ein Token im Link."));
       }
-      const found = await lookupSetupToken(token, "email_change");
-      if (!found) {
-        return reply
+      const linkInvalid = () =>
+        reply
           .type("text/html; charset=utf-8")
           .status(404)
           .send(
@@ -1382,9 +1467,12 @@ export async function registerAuthRoutes(app: FastifyInstance) {
               "Der Bestätigungslink ist nicht mehr gültig. Fordere den E-Mail-Wechsel im Studio erneut an."
             )
           );
-      }
-      const newEmail = (found.payload as { newEmail?: string } | null)
-        ?.newEmail;
+      const found = await lookupSetupToken(token, "email_change");
+      if (!found) return linkInvalid();
+      const { newEmail, oldEmail } = (found.payload ?? {}) as {
+        newEmail?: string;
+        oldEmail?: string;
+      };
       if (!newEmail) {
         return reply
           .type("text/html; charset=utf-8")
@@ -1433,16 +1521,18 @@ export async function registerAuthRoutes(app: FastifyInstance) {
           );
       }
 
-      await prisma.$transaction(async (tx) => {
-        await tx.user.update({
-          where: { id: user.id },
+      // The change was requested for the address the account had back then.
+      // If it has another one by now, the request is void. Checked in the
+      // write itself, so nothing can slip in between.
+      if (!oldEmail) return linkInvalid();
+      const changed = await redeemLink(found, async (tx) => {
+        const { count } = await tx.user.updateMany({
+          where: { id: user.id, status: "active", email: oldEmail },
           data: { email: newEmail },
         });
-        await tx.passwordResetToken.update({
-          where: { id: found.tokenId },
-          data: { usedAt: new Date() },
-        });
+        return count === 1 ? true : null;
       });
+      if (!changed) return linkInvalid();
 
       await logEvent({
         tenantId: user.tenantId,
@@ -1631,12 +1721,15 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         }
 
         // Session-Cookie ausstellen. 30 Tage wie bei /auth/login.
-        const { token } = await createSession({
+        const created = await createSession({
           userId: owner.id,
           ipAddress: req.ip,
           userAgent: req.headers["user-agent"] ?? null,
         });
-        reply.setCookie(SESSION_COOKIE, token, cookieOpts(30, req));
+        if (!created) {
+          return reply.status(403).send({ error: "session_not_eligible" });
+        }
+        reply.setCookie(SESSION_COOKIE, created.token, cookieOpts(30, req));
 
         await logEvent({
           tenantId,
@@ -1653,6 +1746,32 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         return { ok: true };
       }
     );
+  }
+}
+
+/** Redeems a mailed link in one transaction: locks the user row (see
+ *  lockUser() for the order), claims the token, closes the user's other open
+ *  links, then runs `write`. Returns null, with nothing
+ *  changed, if the token was used or revoked since the lookup or if `write`
+ *  returns null because its condition did not hold. */
+async function redeemLink<T>(
+  link: { tokenId: string; userId: string },
+  write: (tx: Prisma.TransactionClient) => Promise<T | null>
+): Promise<T | null> {
+  class LinkGone extends Error {}
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await lockUser(tx, link.userId);
+      if (!(await claimSetupToken(tx, link.tokenId))) throw new LinkGone();
+      await revokeOpenTokens(tx, link.userId);
+      const result = await write(tx);
+      // Throwing rolls the claim back.
+      if (result === null) throw new LinkGone();
+      return result;
+    });
+  } catch (err) {
+    if (err instanceof LinkGone) return null;
+    throw err;
   }
 }
 

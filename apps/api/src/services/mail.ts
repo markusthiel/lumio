@@ -918,6 +918,12 @@ const emailChangeNoticePhrases = {
     it: "Abbiamo inviato un link di conferma al nuovo indirizzo. La modifica avrà effetto solo dopo averlo cliccato.",
     fi: "Lähetimme uuteen osoitteeseen vahvistuslinkin. Vaihto astuu voimaan vasta, kun linkkiä on klikattu.",
   fr: "Nous avons envoyé un lien de confirmation à la nouvelle adresse. Le changement ne prend effet qu'une fois le lien cliqué." },
+  howToCancel: {
+    de: "So stoppst du den Wechsel: Ändere dein Passwort, das bricht den ausstehenden Wechsel ab. Oder melde dich im Studio an und klicke auf der Kontoseite auf „Wechsel zurückziehen“.",
+    en: "To stop the change: change your password, which cancels the pending change. Or log in to the studio and click “Cancel change” on your account page.",
+    it: "Per bloccare la modifica: cambia la tua password, così la modifica in sospeso viene annullata. Oppure accedi allo studio e fai clic su «Annulla modifica» nella pagina dell'account.",
+    fi: "Näin pysäytät vaihdon: vaihda salasanasi, jolloin odottava vaihto peruuntuu. Tai kirjaudu studioon ja valitse tilisivulla ”Peruuta muutos”.",
+  fr: "Pour arrêter le changement : modifiez votre mot de passe, ce qui annule le changement en attente. Ou connectez-vous au studio et cliquez sur « Annuler la modification » sur la page de votre compte." },
   ifNotYouText: {
     de: "Wenn du das selbst angefordert hast, brauchst du nichts weiter zu tun. Wenn NICHT, melde dich umgehend beim Studio-Owner und ändere dein Passwort — möglicherweise hat jemand Fremdes Zugriff auf deinen Account.",
     en: "If you requested this yourself, there is nothing more to do. If NOT, contact the studio owner immediately and change your password — someone else may have access to your account.",
@@ -952,6 +958,7 @@ export function tmplEmailChangeNotice(opts: {
       `${phrase(P.bodyText, l, vars)}\n\n` +
       `${phrase(P.linkSent, l)}\n\n` +
       `${phrase(P.ifNotYouText, l)}\n\n` +
+      `${phrase(P.howToCancel, l)}\n\n` +
       `${phrase(common.signature, l)}`,
     html: renderMailLayout({
       locale: l,
@@ -960,7 +967,8 @@ export function tmplEmailChangeNotice(opts: {
         mailHeading(phrase(P.greeting, l, vars)) +
         mailParagraph(phrase(P.bodyHtml, l, vars)) +
         mailParagraph(phrase(P.linkSent, l)) +
-        mailNoticeBox(phrase(P.ifNotYouBox, l)),
+        mailNoticeBox(phrase(P.ifNotYouBox, l)) +
+        mailParagraph(phrase(P.howToCancel, l)),
     }),
   };
 }

@@ -41,7 +41,12 @@ import crypto from "node:crypto";
 import { prisma } from "../db.js";
 import { lockTenant, removesLastOwner } from "../lib/last-owner.js";
 import { hashPassword } from "../services/auth.js";
-import { createSetupToken, buildSetupUrl } from "../services/setupToken.js";
+import {
+  createSetupToken,
+  buildSetupUrl,
+  lockUser,
+  revokeOpenTokens,
+} from "../services/setupToken.js";
 import {
   canSendExternalMail,
   CHECKOUT_REQUIRED_ERROR,
@@ -207,8 +212,7 @@ export async function registerTeamRoutes(app: FastifyInstance) {
         invitedBy: s.user.name ?? s.user.email,
         validHours: 72,
       });
-      await sendMail({ to: body.email, ...tpl });
-      mailSent = true;
+      mailSent = await sendMail({ to: body.email, ...tpl });
     } catch (err) {
       app.log.warn(
         { err, userId: user.id },
@@ -294,8 +298,7 @@ export async function registerTeamRoutes(app: FastifyInstance) {
           invitedBy: s.user.name ?? s.user.email,
           validHours: 72,
         });
-        await sendMail({ to: user.email, ...tpl });
-        mailSent = true;
+        mailSent = await sendMail({ to: user.email, ...tpl });
       } catch (err) {
         app.log.warn(
           { err, userId: user.id },
@@ -333,10 +336,10 @@ export async function registerTeamRoutes(app: FastifyInstance) {
         req.requireNotImpersonated();
       }
 
-      // Disabling ends every session and deletes every API token of the
-      // user, in the same transaction as the status change. validateSession
-      // checks the status anyway, but a token kept here would work again as
-      // soon as the user is re-enabled.
+      // Disabling ends every session, deletes every API token and closes
+      // every open mailed link of the user, in the same transaction as the
+      // status change. validateSession checks the status anyway, but a token
+      // kept here would work again as soon as the user is re-enabled.
       const disabling = body.status !== undefined && body.status !== "active";
       // Checks and write in one transaction under the tenant lock, see
       // lib/last-owner.ts for the order.
@@ -359,6 +362,12 @@ export async function registerTeamRoutes(app: FastifyInstance) {
           return { error: "cannot_self_disable" as const };
         }
 
+        if (disabling) {
+          // User row before tokens, see lockUser(). Taken after the tenant
+          // lock above, never the other way round.
+          await lockUser(tx, target.id);
+          await revokeOpenTokens(tx, target.id);
+        }
         const updated = await tx.user.update({
           where: { id: target.id },
           data: {

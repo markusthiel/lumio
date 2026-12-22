@@ -124,7 +124,12 @@ export const en = {
       "A photo in your cart is no longer available in this gallery. Please remove it from the cart.",
     taxCodeRequired: "A tax code is required.",
     validationFailed: "Some details are missing or invalid. Please check the form and try again.",
-    invalidToken: "That code is not correct.",
+    invalidToken:
+      "The code is not correct or was already used. Please enter the current one.",
+    emailNotSent:
+      "The email could not be sent. Please check the mail settings and try again.",
+    secondFactorThrottled:
+      "Too many incorrect codes. Please wait before you try again; the wait grows with every further attempt, up to 15 minutes.",
     lastOwner:
       "This is the tenant's last active owner and cannot be demoted or deactivated.",
     mailSendFailed:
@@ -235,7 +240,7 @@ export const en = {
     error: {
       generic: "Sign-in failed. Please try again.",
       invalidCredentials: "Email or password is incorrect.",
-      invalidTotp: "The code is not correct.",
+      invalidTotp: "The code is not correct or was already used. Please enter the current one.",
       challengeExpired: "Please sign in again.",
     },
     totp: {
@@ -3006,6 +3011,8 @@ export const en = {
     add: "Add passkey",
     addError: "Passkey could not be added.",
       heading: "Passkeys",
+    removePrompt:
+      "Remove the passkey “{label}”? Enter your current password to confirm.",
     unsupported:
       "This browser does not support WebAuthn or passkey sign-in. It should work on a current version of Chrome, Safari or Firefox.",
       labelPrompt:
@@ -3429,6 +3436,8 @@ export const en = {
     tdExportArchivedHint:
       "Because the tenant is archived, a token link is generated and emailed to all active owners. The tenant can access it without signing in (valid for 30 days).",
     tdExportStarted: "Export started",
+    tdExportMailFailed:
+      "The email with the download link could not be sent to any owner. Please check the mail server, then start the export again.",
     tdExportNoOwners:
       "The token was created, but there are no active owners to email. You can find the link in the audit logs.",
     tdPreArchiveOverdue:

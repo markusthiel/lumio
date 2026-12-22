@@ -50,7 +50,14 @@ import {
   validateNewCustomDomain,
 } from "../lib/custom-domain.js";
 import { hashPassword, createSession } from "../services/auth.js";
-import { createSetupToken, buildSetupUrl, buildResetUrl } from "../services/setupToken.js";
+import {
+  createSetupToken,
+  createSetupTokenIf,
+  lockUser,
+  buildSetupUrl,
+  buildResetUrl,
+  revokeOpenTokens,
+} from "../services/setupToken.js";
 import { logEvent } from "../services/audit.js";
 import {
   sendMail,
@@ -371,8 +378,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         invitedBy: sa.admin.displayName,
         validHours: 72,
       });
-      await sendMail({ to: inviteToken.userEmail, ...tpl });
-      mailSent = true;
+      mailSent = await sendMail({ to: inviteToken.userEmail, ...tpl });
     } catch (err) {
       logger.warn(
         { err, userId: inviteToken.userId },
@@ -782,7 +788,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       let mailsSent = 0;
       for (const owner of t.users) {
         try {
-          await sendMail({
+          const sent = await sendMail({
             to: owner.email,
             ...tmplPreArchiveNotice({
               locale: normalizeLocale(owner.locale),
@@ -792,7 +798,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
               scheduledFor: scheduledAt,
             }),
           });
-          mailsSent++;
+          if (sent) mailsSent++;
         } catch (err) {
           app.log.warn(
             { err, ownerId: owner.id },
@@ -1298,8 +1304,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
           invitedBy: sa.admin.displayName,
           validHours: 72,
         });
-        await sendMail({ to: body.email, ...tpl });
-        mailSent = true;
+        mailSent = await sendMail({ to: body.email, ...tpl });
       } catch (err) {
         logger.warn({ err, userId: user.id }, "owner invite: mail send failed");
       }
@@ -1439,9 +1444,10 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       if (body.role) data.role = body.role;
       if (body.status) data.status = body.status;
 
-      // Disabling ends every session and deletes every API token of the
-      // user, in the same transaction as the status change. Otherwise a
-      // token would work again as soon as the user is re-enabled.
+      // Disabling ends every session, deletes every API token and closes
+      // every open mailed link of the user, in the same transaction as the
+      // status change. Otherwise a token would work again as soon as the user
+      // is re-enabled.
       const disabling = body.status !== undefined && body.status !== "active";
       // Check and write in one transaction under the tenant lock, see
       // lib/last-owner.ts for the order.
@@ -1456,6 +1462,12 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
           return { error: "last_owner" as const };
         }
 
+        if (disabling) {
+          // User row before tokens, see lockUser(). Taken after the tenant
+          // lock above, never the other way round.
+          await lockUser(tx, target.id);
+          await revokeOpenTokens(tx, target.id);
+        }
         const updated = await tx.user.update({
           where: { id: target.id },
           data,
@@ -1575,8 +1587,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
           invitedBy: sa.admin.displayName,
           validHours: 72,
         });
-        await sendMail({ to: body.email, ...tpl });
-        mailSent = true;
+        mailSent = await sendMail({ to: body.email, ...tpl });
       } catch (err) {
         logger.warn({ err, userId: user.id }, "super user create: mail failed");
       }
@@ -1630,10 +1641,16 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         });
       }
 
-      const setupResult = await createSetupToken({
-        userId: user.id,
-        kind: "reset",
-      });
+      // Not if the user was disabled or got another address meanwhile.
+      const setupResult = await createSetupTokenIf(
+        { userId: user.id, kind: "reset" },
+        (now) => now.status === "active" && now.email === user.email
+      );
+      if (!setupResult) {
+        return reply
+          .status(404)
+          .send({ error: "user_not_found", message: "User nicht gefunden" });
+      }
       const resetUrl = buildResetUrl(setupResult.token);
 
       const tpl = tmplPasswordReset({
@@ -1643,7 +1660,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         resetUrl,
         validHours: 24,
       });
-      await sendMail({ to: user.email, ...tpl });
+      const mailSent = await sendMail({ to: user.email, ...tpl });
 
       await logEvent({
         tenantId: user.tenantId,
@@ -1652,11 +1669,11 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         action: "super.user.password_reset",
         targetType: "user",
         targetId: user.id,
-        payload: { email: user.email, tokenId: setupResult.tokenId },
+        payload: { email: user.email, tokenId: setupResult.tokenId, mailSent },
         ipAddress: req.ip,
       });
 
-      return { ok: true, resetUrl, expiresAt: setupResult.expiresAt };
+      return { ok: true, resetUrl, mailSent, expiresAt: setupResult.expiresAt };
     }
   );
 
@@ -1681,12 +1698,18 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       });
       if (!user) return reply.status(404).send({ error: "not_found" });
 
-      await sendMail({
+      const sent = await sendMail({
         to: user.email,
         subject: body.subject,
         text: body.body,
         html: renderAdminMessageHtml(body.body, await userMailLocale(user.id)),
       });
+      if (!sent) {
+        return reply.status(502).send({
+          error: "email_not_sent",
+          message: "The email could not be sent.",
+        });
+      }
 
       await logEvent({
         tenantId: user.tenantId,
@@ -2531,11 +2554,12 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         // Mail an Tenant-Owner mit dem Token-Link verschicken — nur
         // bei archived Tenants (sonst kann der Owner sich einloggen
         // und im Studio auf die Export-Seite gehen).
+        let mailsSent = 0;
         if (isArchived && result.token && t.users.length > 0) {
           const link = `${config.PUBLIC_URL}/e/${result.token}`;
           for (const owner of t.users) {
             try {
-              await sendMail({
+              const sent = await sendMail({
                 to: owner.email,
                 ...tmplExportReady({
                   locale: normalizeLocale(owner.locale),
@@ -2545,6 +2569,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
                   downloadUrl: link,
                 }),
               });
+              if (sent) mailsSent++;
             } catch (err) {
               app.log.warn(
                 { err, ownerId: owner.id },
@@ -2566,6 +2591,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
             tokenIssued: !!result.token,
             itemCount: result.itemCount,
             mailsTo: isArchived ? t.users.map((u) => u.email) : [],
+            mailsSent,
           },
           ipAddress: req.ip,
         });
@@ -2574,7 +2600,8 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
           exportId: result.exportId,
           itemCount: result.itemCount,
           tokenIssued: !!result.token,
-          mailsSent: isArchived ? t.users.length : 0,
+          mailsSent,
+          ownersTotal: t.users.length,
         });
       } catch (err) {
         if (err instanceof Error && err.message === "no_galleries_to_export") {
@@ -3585,10 +3612,16 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
           .send({ error: "user_not_found", message: "User nicht gefunden" });
       }
 
-      const setupResult = await createSetupToken({
-        userId: user.id,
-        kind: "reset",
-      });
+      // Not if the user was disabled or got another address meanwhile.
+      const setupResult = await createSetupTokenIf(
+        { userId: user.id, kind: "reset" },
+        (now) => now.status === "active" && now.email === user.email
+      );
+      if (!setupResult) {
+        return reply
+          .status(404)
+          .send({ error: "user_not_found", message: "User nicht gefunden" });
+      }
       const resetUrl = buildResetUrl(setupResult.token);
 
       const tpl = tmplPasswordReset({
@@ -3601,7 +3634,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         // 'requesting' User. Der Hinweis im Mail-Template ('falls du
         // das nicht angefordert hast') ist trotzdem sinnvoll.
       });
-      await sendMail({ to: user.email, ...tpl });
+      const mailSent = await sendMail({ to: user.email, ...tpl });
 
       await logEvent({
         tenantId: req.params.id,
@@ -3613,6 +3646,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         payload: {
           email: user.email,
           tokenId: setupResult.tokenId,
+          mailSent,
         },
         ipAddress: req.ip,
       });
@@ -3624,6 +3658,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         // dauerhaft sichtbar gemacht — UI soll ihn nach 'Kopieren'
         // wieder verbergen.
         resetUrl,
+        mailSent,
         expiresAt: setupResult.expiresAt,
       };
     }

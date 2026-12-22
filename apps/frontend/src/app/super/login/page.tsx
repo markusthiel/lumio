@@ -76,7 +76,7 @@ export default function SuperLoginPage() {
         setPassword("");
         setError(t("login.verifyFailed"));
       } else {
-        setError(t("login.error.invalidTotp"));
+        setError(errText(err, t("login.error.invalidTotp")));
       }
     } finally {
       setBusy(false);

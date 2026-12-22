@@ -1210,8 +1210,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ challenge, challengeId, response }),
     }),
-  deleteWebauthnCredential: (id: string) =>
-    request<{ ok: true }>(`/auth/webauthn/${id}`, { method: "DELETE" }),
+  deleteWebauthnCredential: (id: string, currentPassword: string) =>
+    request<{ ok: true }>(`/auth/webauthn/${id}`, {
+      method: "DELETE",
+      body: JSON.stringify({ currentPassword }),
+    }),
 
   // API-Tokens (Plugins/CLI)
   listApiTokens: () =>
@@ -3192,7 +3195,7 @@ export const api = {
    *  Mail wird verschickt und der Link wird zusaetzlich zurueckgegeben,
    *  damit man ihn notfalls telefonisch durchgeben kann. */
   superTriggerPasswordReset: (tenantId: string, userId: string) =>
-    request<{ ok: true; resetUrl: string; expiresAt: string }>(
+    request<{ ok: true; resetUrl: string; mailSent: boolean; expiresAt: string }>(
       `/super/tenants/${tenantId}/owner-password-reset`,
       { method: "POST", body: JSON.stringify({ userId }) }
     ),
@@ -3566,6 +3569,7 @@ export const api = {
       itemCount: number;
       tokenIssued: boolean;
       mailsSent: number;
+      ownersTotal: number;
     }>(`/super/tenants/${tenantId}/export`, { method: "POST" }),
 
   superRecoverDeletedOriginals: (tenantId: string) =>
@@ -3665,7 +3669,7 @@ export const api = {
     }),
 
   superResetUserPassword: (userId: string) =>
-    request<{ ok: true; resetUrl: string; expiresAt: string }>(
+    request<{ ok: true; resetUrl: string; mailSent: boolean; expiresAt: string }>(
       `/super/users/${userId}/password-reset`,
       { method: "POST" }
     ),
@@ -3801,6 +3805,7 @@ export const api = {
       itemCount: number;
       tokenIssued: boolean;
       mailsSent: number;
+      ownersTotal: number;
     }>(`/super/tenants/${id}/export`, { method: "POST" }),
 
   /** Archivierung vor-planen. Optional scheduledAt (ISO-String);

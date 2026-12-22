@@ -148,9 +148,9 @@ docker compose exec api npm run create-super-admin -- \
   --name="Ops"
 ```
 
-Password: almeno 12 caratteri.
+Password: almeno 12 caratteri. Lo stesso comando con un indirizzo e-mail esistente ne cambia la password; il super admin viene disconnesso ovunque, come anche con `--disable-2fa` più sotto.
 
-**Accesso a due fattori (consigliato).** Accedi su `/super/login`, apri *Il mio account* e attiva l'accesso a due fattori (TOTP, con codici di backup). Per renderlo obbligatorio per tutti i super-admin, imposta `SUPER_ADMIN_REQUIRE_2FA=true` nel `.env` e riavvia l'API. Un super-admin senza secondo fattore vede allora solo la pagina di configurazione, finché non l'ha impostato. Se hai perso l'app di autenticazione e i codici di backup:
+**Accesso a due fattori (consigliato).** Accedi su `/super/login`, apri *Il mio account* e attiva l'accesso a due fattori (TOTP, con codici di backup). Per renderlo obbligatorio per tutti i super-admin, imposta `SUPER_ADMIN_REQUIRE_2FA=true` nel `.env` e riavvia l'API. Un super-admin senza secondo fattore vede allora solo la pagina di configurazione, finché non l'ha impostato. Dopo cinque codici errati ogni ulteriore tentativo deve attendere, da 30 secondi fino a 15 minuti. Se hai perso l'app di autenticazione e i codici di backup:
 
 ```bash
 docker compose exec api npm run create-super-admin -- \

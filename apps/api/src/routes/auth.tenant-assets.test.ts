@@ -29,7 +29,7 @@ vi.mock("../services/auth.js", () => ({
 }));
 vi.mock("../plugins/auth.js", () => ({ SESSION_COOKIE: "lumio_session" }));
 vi.mock("../services/setupToken.js", () => ({
-  consumeSetupToken: vi.fn(),
+  claimSetupToken: vi.fn(),
   lookupSetupToken: vi.fn(),
   createSetupToken: vi.fn(),
   buildResetUrl: vi.fn(),
@@ -43,6 +43,7 @@ vi.mock("../services/loginChallenge.js", () => ({
   createLoginChallenge: vi.fn(),
   verifyLoginChallenge: vi.fn(),
 }));
+vi.mock("../services/second-factor-limit.js", () => ({}));
 vi.mock("../services/totp.js", () => ({
   setupTotp: vi.fn(),
   activateTotp: vi.fn(),

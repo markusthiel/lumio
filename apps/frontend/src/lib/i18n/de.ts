@@ -124,7 +124,12 @@ export const de: LocaleDict = {
       "Ein Foto in deinem Warenkorb ist in dieser Galerie nicht mehr verfügbar. Bitte entferne es aus dem Warenkorb.",
     taxCodeRequired: "Eine Steuernummer ist erforderlich.",
     validationFailed: "Einige Angaben fehlen oder sind ungültig. Bitte Formular prüfen und erneut versuchen.",
-    invalidToken: "Code nicht korrekt.",
+    invalidToken:
+      "Der Code ist nicht korrekt oder wurde schon benutzt. Bitte gib den aktuellen ein.",
+    emailNotSent:
+      "Die E-Mail konnte nicht gesendet werden. Bitte prüfe die Mail-Einstellungen und versuche es erneut.",
+    secondFactorThrottled:
+      "Zu viele falsche Codes. Bitte warte, bevor du es erneut versuchst; die Wartezeit wächst mit jedem weiteren Versuch auf bis zu 15 Minuten.",
     lastOwner:
       "Letzter aktiver Owner des Tenants — kann nicht degradiert/deaktiviert werden.",
     mailSendFailed:
@@ -235,7 +240,7 @@ export const de: LocaleDict = {
     error: {
       generic: "Anmeldung fehlgeschlagen. Bitte erneut versuchen.",
       invalidCredentials: "E-Mail oder Passwort sind nicht korrekt.",
-      invalidTotp: "Der Code ist nicht korrekt.",
+      invalidTotp: "Der Code ist nicht korrekt oder wurde schon benutzt. Bitte gib den aktuellen ein.",
       challengeExpired: "Bitte erneut anmelden.",
     },
     totp: {
@@ -3020,6 +3025,8 @@ export const de: LocaleDict = {
     add: "Passkey hinzufügen",
     addError: "Passkey konnte nicht hinzugefügt werden.",
       heading: "Passkeys",
+    removePrompt:
+      "Passkey „{label}“ entfernen? Gib zur Bestätigung dein aktuelles Passwort ein.",
     unsupported:
       "Dieser Browser unterstützt keine WebAuthn-/Passkey-Anmeldung. Auf einem aktuellen Chrome, Safari oder Firefox sollte es funktionieren.",
       labelPrompt:
@@ -3443,6 +3450,8 @@ export const de: LocaleDict = {
     tdExportArchivedHint:
       "Da der Tenant archiviert ist, wird ein Token-Link generiert und per Mail an alle aktiven Owner geschickt. Der Tenant kann ohne Login darauf zugreifen (30 Tage gültig).",
     tdExportStarted: "Export wurde gestartet",
+    tdExportMailFailed:
+      "Die Mail mit dem Download-Link konnte an keinen Owner verschickt werden. Bitte den Mailserver prüfen und den Export danach neu starten.",
     tdExportNoOwners:
       "Token wurde erzeugt, aber keine aktiven Owner zum Mailen vorhanden. Du findest den Link in den Audit-Logs.",
     tdPreArchiveOverdue:

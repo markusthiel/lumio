@@ -21,6 +21,7 @@ import { Prisma } from "@prisma/client";
 
 import { prisma } from "../db.js";
 import { config } from "../config.js";
+import { isTenantOperational } from "./tenant.js";
 
 function newToken(): string {
   // 32 bytes base64url = 43 chars, ausreichend Entropie + URL-safe.
@@ -90,6 +91,63 @@ export interface CreateSetupTokenResult {
   expiresAt: Date;
 }
 
+/** The parts of a user that decide whether a mailed link may exist. */
+export interface LockedUser {
+  status: string;
+  email: string;
+  passwordHash: string;
+}
+
+/** Locks the user row for the rest of the transaction and reads its current
+ *  state. Returns null if the user is gone.
+ *
+ *  Lock order: tenant, user, then tokens and sessions. Every transaction that changes the
+ *  password, the address or the status and also writes tokens starts with
+ *  this lock. Without it, two links of one user, or a link and a password
+ *  change, could each hold a token the other one needs. */
+export async function lockUser(
+  tx: Prisma.TransactionClient,
+  userId: string
+): Promise<LockedUser | null> {
+  const rows = await tx.$queryRaw<LockedUser[]>`
+    SELECT status::text AS status, email::text AS email, "passwordHash"
+    FROM users WHERE id = ${userId}::uuid
+    FOR NO KEY UPDATE`;
+  return rows[0] ?? null;
+}
+
+/** Locks studio and user before a session or an API token is created. Returns
+ *  null if the user may not log in (any more). A password change, a disable
+ *  or archiving the studio deletes what exists by then, so a login checked
+ *  earlier must not add something afterwards. */
+export async function lockLoginUser(
+  tx: Prisma.TransactionClient,
+  userId: string
+): Promise<LockedUser | null> {
+  const [tenant] = await tx.$queryRaw<{ status: string }[]>`
+    SELECT status::text AS status FROM tenants
+    WHERE id = (SELECT "tenantId" FROM users WHERE id = ${userId}::uuid)
+    FOR SHARE`;
+  if (!isTenantOperational(tenant?.status)) return null;
+  const user = await lockUser(tx, userId);
+  return user?.status === "active" ? user : null;
+}
+
+/** Creates a link only if `holds` accepts the user row, read under its lock.
+ *  Returns null otherwise. For links that depend on an earlier check, such as
+ *  a verified password: if the account changes at the same moment, the change
+ *  either finds and closes the new link, or no link is created. */
+export async function createSetupTokenIf(
+  args: Omit<Parameters<typeof createSetupToken>[0], "tx">,
+  holds: (user: LockedUser) => boolean
+): Promise<CreateSetupTokenResult | null> {
+  return prisma.$transaction(async (tx) => {
+    const user = await lockUser(tx, args.userId);
+    if (!user || !holds(user)) return null;
+    return createSetupToken({ ...args, tx });
+  });
+}
+
 export async function createSetupToken(args: {
   userId: string;
   ttlMs?: number;
@@ -97,7 +155,10 @@ export async function createSetupToken(args: {
   /** Token-spezifischer Payload (z.B. { newEmail: "..." } fuer
    *  email_change). Wird beim Lookup mitgeliefert. */
   payload?: Record<string, unknown>;
+  /** Transaction to write in; it must hold the user lock (lockUser). */
+  tx?: Prisma.TransactionClient;
 }): Promise<CreateSetupTokenResult> {
+  const db = args.tx ?? prisma;
   const kind: TokenKind = args.kind ?? "setup";
   const token = newToken();
   const tokenHash = hashToken(token);
@@ -107,12 +168,12 @@ export async function createSetupToken(args: {
   // zurücksetzen. Wir invalidieren NICHT kind-uebergreifend — ein
   // ausstehender Setup-Token (Invite-Mail unterwegs) soll nicht
   // durch einen Reset-Request weggeworfen werden.
-  await prisma.passwordResetToken.updateMany({
+  await db.passwordResetToken.updateMany({
     where: { userId: args.userId, kind, usedAt: null },
     data: { usedAt: new Date() },
   });
 
-  const row = await prisma.passwordResetToken.create({
+  const row = await db.passwordResetToken.create({
     data: {
       userId: args.userId,
       tokenHash,
@@ -125,6 +186,21 @@ export async function createSetupToken(args: {
   });
 
   return { token, tokenId: row.id, expiresAt };
+}
+
+/** Closes every open mailed link of a user: setup, reset and pending email
+ *  change (and an unredeemed impersonation link, which lives 60 seconds).
+ *  Call it in the transaction that changes the password or the address or
+ *  disables the user, after lockUser(); a link sent before that must not work
+ *  afterwards. */
+export async function revokeOpenTokens(
+  tx: Prisma.TransactionClient,
+  userId: string
+): Promise<void> {
+  await tx.passwordResetToken.updateMany({
+    where: { userId, usedAt: null },
+    data: { usedAt: new Date() },
+  });
 }
 
 export interface SetupTokenLookup {
@@ -171,13 +247,19 @@ export async function lookupSetupToken(
   };
 }
 
-/** Markiert einen Setup-Token als verbraucht. Idempotent: ein zweiter
- *  Aufruf passiert nichts. */
-export async function consumeSetupToken(tokenId: string): Promise<void> {
-  await prisma.passwordResetToken.update({
-    where: { id: tokenId },
+/** Claims a token for one redemption: marks it used only if it is still
+ *  unused and not expired. Returns false if another request was faster; the
+ *  caller must then refuse. lookupSetupToken() alone does not guarantee
+ *  this, two requests can pass it at the same moment. */
+export async function claimSetupToken(
+  tx: Prisma.TransactionClient,
+  tokenId: string
+): Promise<boolean> {
+  const { count } = await tx.passwordResetToken.updateMany({
+    where: { id: tokenId, usedAt: null, expiresAt: { gt: new Date() } },
     data: { usedAt: new Date() },
   });
+  return count === 1;
 }
 
 /** Records that a Stripe Checkout Session was used for the auto-login after

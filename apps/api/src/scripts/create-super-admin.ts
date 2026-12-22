@@ -11,6 +11,7 @@
  *
  * Idempotent: falls die E-Mail schon existiert, wird nur das Passwort
  * aktualisiert (mit Warnung). Verhindert versehentliche Lockouts.
+ * This ends all sessions of that super admin, as --disable-2fa does.
  *
  * Notfall: Authenticator verloren und keine Backup-Codes mehr →
  *   npm run create-super-admin -- --email=ops@example.com --disable-2fa
@@ -20,6 +21,7 @@ import { argv, exit } from "node:process";
 
 import { prisma } from "../db.js";
 import { hashPassword } from "../services/auth.js";
+import { changeSuperAdminCredentials } from "../services/super-auth.js";
 
 function parseArgs(): Record<string, string> {
   const args: Record<string, string> = {};
@@ -42,15 +44,18 @@ async function main() {
   if (disable2fa) {
     if (!args.email) fail("Usage: create-super-admin --email=<email> --disable-2fa");
     const email = args.email.trim().toLowerCase();
-    const res = await prisma.superAdmin.updateMany({
-      where: { email },
-      data: { totpEnabled: false, totpSecret: null, totpBackupCodes: null },
+    const admin = await prisma.superAdmin.findUnique({ where: { email } });
+    if (!admin) fail(`No super-admin with email '${email}'`);
+    const ended = await changeSuperAdminCredentials(admin.id, {
+      totpEnabled: false,
+      totpSecret: null,
+      totpBackupCodes: null,
     });
-    if (res.count === 0) fail(`No super-admin with email '${email}'`);
-    // Bestehende Sessions bleiben gültig; der nächste Login läuft wieder
-    // nur mit Passwort (oder, bei SUPER_ADMIN_REQUIRE_2FA=true, direkt
-    // in die Neueinrichtung).
-    console.log(`[create-super-admin] ✓ Two-factor login disabled for '${email}'`);
+    // Der nächste Login läuft wieder nur mit Passwort (oder, bei
+    // SUPER_ADMIN_REQUIRE_2FA=true, direkt in die Neueinrichtung).
+    console.log(
+      `[create-super-admin] ✓ Two-factor login disabled for '${email}', ${ended} session(s) ended.`
+    );
     await prisma.$disconnect();
     return;
   }
@@ -71,12 +76,12 @@ async function main() {
 
   const existing = await prisma.superAdmin.findUnique({ where: { email } });
   if (existing) {
-    await prisma.superAdmin.update({
-      where: { id: existing.id },
-      data: { passwordHash, displayName },
+    const ended = await changeSuperAdminCredentials(existing.id, {
+      passwordHash,
+      displayName,
     });
     console.warn(
-      `[create-super-admin] ⚠ Super-admin '${email}' already existed — password and display name updated.`
+      `[create-super-admin] ⚠ Super-admin '${email}' already existed — password and display name updated, ${ended} session(s) ended.`
     );
   } else {
     const created = await prisma.superAdmin.create({

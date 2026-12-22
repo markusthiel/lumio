@@ -29,6 +29,7 @@ describe("login challenge", () => {
 
   it("round-trips a valid challenge", () => {
     const challenge = createLoginChallenge({
+      passwordHash: "h",
       userId: "11111111-1111-1111-1111-111111111111",
       ipAddress: ctx.ipAddress,
       userAgent: ctx.userAgent,
@@ -41,6 +42,7 @@ describe("login challenge", () => {
 
   it("rejects when IP changes", () => {
     const challenge = createLoginChallenge({
+      passwordHash: "h",
       userId: "u1",
       ipAddress: ctx.ipAddress,
       userAgent: ctx.userAgent,
@@ -54,6 +56,7 @@ describe("login challenge", () => {
 
   it("rejects when user agent changes", () => {
     const challenge = createLoginChallenge({
+      passwordHash: "h",
       userId: "u1",
       ipAddress: ctx.ipAddress,
       userAgent: ctx.userAgent,
@@ -67,6 +70,7 @@ describe("login challenge", () => {
 
   it("rejects tampered payload", () => {
     const challenge = createLoginChallenge({
+      passwordHash: "h",
       userId: "u1",
       ipAddress: ctx.ipAddress,
       userAgent: ctx.userAgent,
@@ -84,6 +88,7 @@ describe("login challenge", () => {
 
   it("keeps user and super-admin challenges apart", () => {
     const superChallenge = createLoginChallenge({
+      passwordHash: "h",
       userId: "s1",
       ipAddress: ctx.ipAddress,
       userAgent: ctx.userAgent,
@@ -95,6 +100,7 @@ describe("login challenge", () => {
     ).toBe("s1");
 
     const userChallenge = createLoginChallenge({
+      passwordHash: "h",
       userId: "u1",
       ipAddress: ctx.ipAddress,
       userAgent: ctx.userAgent,

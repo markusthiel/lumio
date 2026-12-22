@@ -124,7 +124,12 @@ export const fi = {
       "Ostoskorissasi oleva kuva ei ole enää saatavilla tässä galleriassa. Poista se ostoskorista.",
     taxCodeRequired: "Verotunniste vaaditaan.",
     validationFailed: "Joitakin tietoja puuttuu tai ne ovat virheellisiä. Tarkista lomake ja yritä uudelleen.",
-    invalidToken: "Koodi ei ole oikein.",
+    invalidToken:
+      "Koodi ei ole oikein tai se on jo käytetty. Anna nykyinen koodi.",
+    emailNotSent:
+      "Sähköpostia ei voitu lähettää. Tarkista sähköpostiasetukset ja yritä uudelleen.",
+    secondFactorThrottled:
+      "Liian monta väärää koodia. Odota ennen kuin yrität uudelleen; odotusaika kasvaa jokaisella uudella yrityksellä, enintään 15 minuuttiin.",
     lastOwner:
       "Tämä on studion viimeinen aktiivinen omistaja, eikä hänen oikeuksiaan voi laskea eikä häntä voi poistaa käytöstä.",
     mailSendFailed:
@@ -235,7 +240,7 @@ export const fi = {
     error: {
       generic: "Kirjautuminen epäonnistui. Yritä uudelleen.",
       invalidCredentials: "Sähköposti tai salasana on väärin.",
-      invalidTotp: "Koodi ei ole oikein.",
+      invalidTotp: "Koodi ei ole oikein tai se on jo käytetty. Anna nykyinen koodi.",
       challengeExpired: "Kirjaudu sisään uudelleen.",
     },
     totp: {
@@ -3008,6 +3013,8 @@ export const fi = {
     add: "Lisää passkey",
     addError: "Passkeyn lisääminen epäonnistui.",
       heading: "Passkeyt",
+    removePrompt:
+      "Poistetaanko passkey ”{label}”? Vahvista antamalla nykyinen salasanasi.",
     unsupported:
       "Tämä selain ei tue WebAuthnia eikä passkey-kirjautumista. Sen pitäisi toimia Chromen, Safarin tai Firefoxin nykyisessä versiossa.",
       labelPrompt:
@@ -3431,6 +3438,8 @@ export const fi = {
     tdExportArchivedHint:
       "Koska studio on arkistoitu, luodaan token-linkki, joka lähetetään sähköpostitse kaikille aktiivisille omistajille. Studio pääsee tietoihin ilman kirjautumista (voimassa 30 päivää).",
     tdExportStarted: "Vienti käynnistetty",
+    tdExportMailFailed:
+      "Latauslinkin sisältävää sähköpostia ei voitu lähettää yhdellekään omistajalle. Tarkista sähköpostipalvelin ja käynnistä vienti sitten uudelleen.",
     tdExportNoOwners:
       "Tunnus luotiin, mutta aktiivisia omistajia ei ole, joille lähettää sähköpostia. Löydät linkin tapahtumalokista.",
     tdPreArchiveOverdue:

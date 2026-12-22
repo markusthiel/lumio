@@ -3,8 +3,8 @@ import sensible from "@fastify/sensible";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Disabling a user must cut off every credential of that user: sessions and
- * API tokens. A token is inert while the user is disabled, but it would work
+ * Disabling a user must cut off every credential of that user: sessions,
+ * API tokens and open mailed links (setup, reset, email change). A token is inert while the user is disabled, but it would work
  * again as soon as the user is re-enabled, although all sessions are gone.
  *
  *  - PATCH /team/:userId (owner/admin in the studio)
@@ -21,6 +21,8 @@ const tx = vi.hoisted(() => ({
   user: { findFirst: vi.fn(), findUnique: vi.fn(), count: vi.fn(), update: vi.fn() },
   session: { deleteMany: vi.fn() },
   apiToken: { deleteMany: vi.fn() },
+  passwordResetToken: { updateMany: vi.fn() },
+  $queryRaw: vi.fn(),
 }));
 const userFindFirst = vi.hoisted(() => vi.fn());
 const userFindUnique = vi.hoisted(() => vi.fn());
@@ -101,6 +103,7 @@ describe.each(ROUTES)("$name", (route) => {
     userUpdateOutsideTx.mockImplementation(async ({ data }) => ({ ...TARGET_ROW, ...data }));
     tx.session.deleteMany.mockResolvedValue({ count: 1 });
     tx.apiToken.deleteMany.mockResolvedValue({ count: 2 });
+    tx.$queryRaw.mockResolvedValue([{ status: "active" }]);
     logEvent.mockResolvedValue(undefined);
   });
 
@@ -123,6 +126,22 @@ describe.each(ROUTES)("$name", (route) => {
     expect(userUpdateOutsideTx).not.toHaveBeenCalled();
     expect(sessionDeleteOutsideTx).not.toHaveBeenCalled();
     expect(tokenDeleteOutsideTx).not.toHaveBeenCalled();
+  });
+
+  it("closes the open mailed links in the same transaction", async () => {
+    await patch({ status: "disabled" });
+    expect(tx.passwordResetToken.updateMany).toHaveBeenCalledWith({
+      where: { userId: TARGET, usedAt: null },
+      data: { usedAt: expect.any(Date) },
+    });
+  });
+
+  it("locks the user row before it closes the links", async () => {
+    await patch({ status: "disabled" });
+    expect(tx.$queryRaw).toHaveBeenCalled();
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      tx.passwordResetToken.updateMany.mock.invocationCallOrder[0]
+    );
   });
 
   it("audits the revoked tokens", async () => {
@@ -153,6 +172,7 @@ describe.each(ROUTES)("$name", (route) => {
     const res = await patch({ status: "active" });
     expect(res.statusCode).toBe(200);
     expect(tx.session.deleteMany).not.toHaveBeenCalled();
+    expect(tx.passwordResetToken.updateMany).not.toHaveBeenCalled();
     expect(tx.apiToken.deleteMany).not.toHaveBeenCalled();
     expect(sessionDeleteOutsideTx).not.toHaveBeenCalled();
     expect(tokenDeleteOutsideTx).not.toHaveBeenCalled();

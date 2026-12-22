@@ -652,7 +652,7 @@ function EditUserDialog({
   const [status, setStatus] = useState<"active" | "disabled">(
     user.status === "disabled" ? "disabled" : "active"
   );
-  const [resetUrl, setResetUrl] = useState<string | null>(null);
+  const [reset, setReset] = useState<{ url: string; mailSent: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -680,7 +680,7 @@ function EditUserDialog({
     setBusy(true);
     try {
       const r = await api.superResetUserPassword(user.id);
-      setResetUrl(r.resetUrl);
+      setReset({ url: r.resetUrl, mailSent: r.mailSent });
     } catch (err) {
       setError(errText(err, "Reset fehlgeschlagen"));
     } finally {
@@ -759,10 +759,10 @@ function EditUserDialog({
           </div>
         )}
 
-        {resetUrl && (
+        {reset && (
           <div className="rounded-md border border-line-subtle bg-surface-sunken p-2 text-ui-xs break-all">
-            {t("super.usersResetLink")}
-            <div className="font-mono mt-1">{resetUrl}</div>
+            {reset.mailSent ? t("super.usersResetLink") : t("super.invMailFailed")}
+            <div className="font-mono mt-1">{reset.url}</div>
           </div>
         )}
 
@@ -818,6 +818,8 @@ function CreateUserDialog({
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [role, setRole] = useState<"owner" | "admin" | "member">("member");
+  /** Set when the user was created but the setup mail did not go out. */
+  const [setupUrl, setSetupUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -844,17 +846,48 @@ function CreateUserDialog({
     }
     setBusy(true);
     try {
-      await api.superCreateUser(tenantId, {
+      const r = await api.superCreateUser(tenantId, {
         email: email.trim(),
         name: name.trim(),
         role,
       });
-      onCreated();
+      if (r.setup.mailSent) onCreated();
+      else setSetupUrl(r.setup.url);
     } catch (err) {
       setError(errText(err, "Anlegen fehlgeschlagen"));
     } finally {
       setBusy(false);
     }
+  }
+
+  // No backdrop close here: the link is shown only this once.
+  if (setupUrl) {
+    return (
+      <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-[100]">
+        <div className="w-full max-w-md bg-surface-raised border border-line-subtle shadow-2xl rounded-lg p-6 space-y-4">
+          <p className="text-sm text-semantic-danger">{t("super.invMailFailed")}</p>
+          <div className="rounded-md border border-line-subtle bg-surface-sunken p-2 text-ui-xs font-mono break-all">
+            {setupUrl}
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => navigator.clipboard.writeText(setupUrl)}
+              className="text-sm px-3 py-2 rounded-md border border-line-subtle hover:bg-surface-sunken"
+            >
+              {t("super.copyLink")}
+            </button>
+            <button
+              type="button"
+              onClick={onCreated}
+              className="text-sm px-3 py-2 rounded-md bg-accent text-accent-contrast hover:bg-accent-hover"
+            >
+              {t("super.done")}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return (

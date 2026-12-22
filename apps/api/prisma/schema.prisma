@@ -246,6 +246,9 @@ model User {
   // Einmalige Backup-Codes (sha256-gehasht, komma-separiert). Werden beim
   // Verbrauch aus dem String entfernt.
   totpBackupCodes String?
+  // Last TOTP time step whose code was accepted; codes of this step or
+  // earlier are refused, so each code works only once.
+  totpLastStep Int?
   
   galleries    Gallery[]
   sessions     Session[]
@@ -1600,6 +1603,7 @@ model SuperAdmin {
   totpSecret      String?
   totpEnabled     Boolean  @default(false)
   totpBackupCodes String?
+  totpLastStep    Int?
 
   sessions     SuperAdminSession[]
   

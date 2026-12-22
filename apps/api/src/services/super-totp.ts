@@ -16,6 +16,7 @@ import {
   generateBackupCodeSet,
   looksLikeBackupCode,
   takeBackupCode,
+  unusedTotpStep,
   verifyTotpCode,
 } from "./totp.js";
 
@@ -50,14 +51,19 @@ export async function activateSuperTotp(
   });
   if (!admin?.totpSecret) throw new Error("setup_required");
   if (admin.totpEnabled) throw new Error("already_activated");
-  if (!(await verifyTotpCode(admin.totpSecret, token))) {
+  const step = await verifyTotpCode(admin.totpSecret, token);
+  if (step === null) {
     throw new Error("invalid_token");
   }
 
   const { codes, hashesCsv } = generateBackupCodeSet();
   await prisma.superAdmin.update({
     where: { id: superAdminId },
-    data: { totpEnabled: true, totpBackupCodes: hashesCsv },
+    data: {
+      totpEnabled: true,
+      totpBackupCodes: hashesCsv,
+      totpLastStep: step,
+    },
   });
   return { backupCodes: codes };
 }
@@ -87,7 +93,14 @@ export async function verifySuperTotp(
     return res.count === 1 ? "backup_code" : null;
   }
 
-  return (await verifyTotpCode(admin.totpSecret, token)) ? "totp" : null;
+  const step = await verifyTotpCode(admin.totpSecret, token);
+  if (step === null) return null;
+  // Each code works once, see verifyTotpForUser in totp.ts.
+  const res = await prisma.superAdmin.updateMany({
+    where: { id: superAdminId, ...unusedTotpStep(admin.totpSecret, step) },
+    data: { totpLastStep: step },
+  });
+  return res.count === 1 ? "totp" : null;
 }
 
 export async function superBackupCodeCount(superAdminId: string): Promise<number> {
@@ -106,7 +119,12 @@ export async function disableSuperTotp(
   if (!method) return false;
   await prisma.superAdmin.update({
     where: { id: superAdminId },
-    data: { totpEnabled: false, totpSecret: null, totpBackupCodes: null },
+    data: {
+      totpEnabled: false,
+      totpSecret: null,
+      totpBackupCodes: null,
+      totpLastStep: null,
+    },
   });
   return true;
 }
