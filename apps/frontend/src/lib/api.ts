@@ -288,6 +288,10 @@ export interface GalleryPrintOrder {
   trackingCarrier: string | null;
   trackingUrl: string | null;
   providerLabel: string;
+  /** Whether the buyer got the order by mail, or will with the payment. */
+  buyerMail: boolean;
+  /** The online payment failed and none is under way. */
+  paymentFailed: boolean;
   paidAt: string | null;
   shippedAt: string | null;
   deliveredAt: string | null;

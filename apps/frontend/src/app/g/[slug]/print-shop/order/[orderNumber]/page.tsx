@@ -15,6 +15,7 @@ import { api, ApiError, type GalleryPrintOrder } from "@/lib/api";
 import { useT, useFormat} from "@/lib/i18n";
 import type { Formatters } from "@/lib/i18n/format";
 import { useErrorText } from "@/lib/error-i18n";
+import { orderStatusKey } from "@/lib/print-order-status";
 
 type Order = GalleryPrintOrder;
 
@@ -96,21 +97,9 @@ export default function PrintOrderConfirmationPage({
           </div>
 
           <div className="bg-surface-sunken rounded p-3 text-sm text-center mb-6">
-            {order.paymentMode === "offline_invoice" ? (
-              <>
-                {t("orderPage.invoiceComing")}
-              </>
-            ) : order.paymentMode === "cash_on_delivery" && !order.paidAt ? (
-              <>
-                {t("orderPage.payOnDelivery", {
-                  amount: formatPrice(fmt, order.totals.totalCents, order.currency),
-                })}
-              </>
-            ) : (
-              <>
-                {t("orderPage.paymentReceived")}
-              </>
-            )}
+            {t(orderStatusKey(order), {
+              amount: formatPrice(fmt, order.totals.totalCents, order.currency),
+            })}
           </div>
 
           {/* Artikel-Liste */}

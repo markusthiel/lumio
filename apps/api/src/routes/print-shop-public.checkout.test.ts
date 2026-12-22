@@ -187,14 +187,21 @@ describe("checkout limits", () => {
     expect((await price(app)).statusCode).toBe(200);
   });
 
-  it("places no order once the gallery or the recipient is over the limit", async () => {
+  // A refusal would let one visitor close the shop for everybody else.
+  it("over a mail limit takes the order without a mail to the buyer", async () => {
     const app = await buildApp();
-    limits.reserveCheckout.mockResolvedValue(false);
-    const res = await checkout(app);
+    await checkout(app);
     expect(limits.reserveCheckout).toHaveBeenCalledWith("gal-demo", "erika@example.com");
-    expect(res.statusCode).toBe(429);
-    expect(res.json().error).toBe("too_many_orders");
-    expect(createOrder).not.toHaveBeenCalled();
+    expect(createOrder.mock.lastCall![0].withholdBuyerMail).toBe(false);
+    limits.reserveCheckout.mockResolvedValue(false);
+    expect((await checkout(app)).statusCode).toBe(200);
+    expect(createOrder.mock.lastCall![0].withholdBuyerMail).toBe(true);
+  });
+
+  it("does not count online orders, which mail nobody before the payment", async () => {
+    const app = await buildApp();
+    expect((await checkout(app, { paymentMode: "stripe_connect" })).statusCode).toBe(200);
+    expect(limits.reserveCheckout).not.toHaveBeenCalled();
   });
 
   it("does not count a checkout that placed no order", async () => {
@@ -203,8 +210,12 @@ describe("checkout limits", () => {
     await checkout(app);
     expect(limits.releaseCheckout).toHaveBeenCalledWith("gal-demo", "erika@example.com");
 
+    // Nor gives back what was never counted.
     limits.releaseCheckout.mockClear();
-    createPaymentIntentForOrder.mockRejectedValue(new Error("stripe"));
+    limits.reserveCheckout.mockResolvedValueOnce(false);
+    createOrder.mockRejectedValueOnce(new CartError("x"));
+    await checkout(app);
+    createOrder.mockRejectedValueOnce(new CartError("x"));
     await checkout(app, { paymentMode: "stripe_connect" });
     await checkout(app);
     expect(limits.releaseCheckout).not.toHaveBeenCalled();

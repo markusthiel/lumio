@@ -24,6 +24,7 @@ import { z } from "zod";
 
 import { prisma } from "../db.js";
 import { config } from "../config.js";
+import { rateLimitError } from "../lib/public-error.js";
 import { isFeatureEnabled } from "../services/feature-flags.js";
 import { resolveGalleryBySlug } from "../services/gallery-lookup.js";
 import { loadVisitor } from "./galleries.js";
@@ -42,6 +43,7 @@ import {
   releaseCheckout,
   reserveCheckout,
 } from "../services/print/checkout-limits.js";
+import { confirmationState } from "../services/print/confirmation-state.js";
 import { getPrintProvider } from "../services/print/providers.js";
 import {
   confirmationTokenMatches,
@@ -360,19 +362,13 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
     /** AGB/Datenschutz-Zustimmung — Pflicht in DE */
     acceptedTerms: z.boolean(),
   });
-  const TOO_MANY_ORDERS = {
-    error: "too_many_orders",
-    message: "Zu viele Bestellungen in kurzer Zeit. Bitte versuche es später noch einmal.",
-  };
   const checkoutRateLimit = {
     max: CHECKOUT_LIMITS.perIp,
     timeWindow: CHECKOUT_LIMITS.perIpWindow,
-    // The central error handler answers with the error's name as the code.
-    errorResponseBuilder: () =>
-      Object.assign(new Error(TOO_MANY_ORDERS.message), {
-        name: TOO_MANY_ORDERS.error,
-        statusCode: 429,
-      }),
+    errorResponseBuilder: rateLimitError(
+      "too_many_orders",
+      "Zu viele Bestellungen in kurzer Zeit. Bitte versuche es später noch einmal."
+    ),
   };
   app.post<{ Params: { slug: string } }>(
     "/g/:slug/print-shop/checkout",
@@ -406,11 +402,11 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
         }
       }
 
-      if (!(await reserveCheckout(gal.galleryId, body.guestEmail))) {
-        return reply.status(429).send(TOO_MANY_ORDERS);
-      }
-
-      let ordered = false;
+      // Only these orders write to the buyer before anything is paid.
+      const mailsBuyerNow = body.paymentMode === "offline_invoice";
+      let counted =
+        mailsBuyerNow && (await reserveCheckout(gal.galleryId, body.guestEmail));
+      const withholdBuyerMail = mailsBuyerNow && !counted;
       try {
         const created = await createOrder({
           tenantId: gal.tenantId,
@@ -433,8 +429,15 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
           invoice: body.invoice ?? null,
           paymentMode: body.paymentMode,
           guestNote: body.guestNote ?? null,
+          withholdBuyerMail,
         });
-        ordered = true;
+        counted = false; // used up: nothing to give back below
+        if (withholdBuyerMail) {
+          req.log.warn(
+            { galleryId: gal.galleryId, orderId: created.orderId },
+            "print.checkout_limit.buyer_mail_withheld"
+          );
+        }
 
         if (body.paymentMode === "stripe_connect") {
           const pi = await createPaymentIntentForOrder(created.orderId);
@@ -459,7 +462,7 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
           payment: { mode: "offline_invoice" },
         };
       } catch (err) {
-        if (!ordered) await releaseCheckout(gal.galleryId, body.guestEmail);
+        if (counted) await releaseCheckout(gal.galleryId, body.guestEmail);
         // A value that fails validation carries its own stable code and the
         // field concerned, so the frontend can translate it. A cart that
         // cannot be ordered stays checkout_failed with its reason. Anything
@@ -605,13 +608,17 @@ async function loadConfirmationOrder(id: string) {
         },
       },
       shippingMethod: { select: { name: true } },
+      events: {
+        where: { eventType: { in: ["created", "payment_failed"] } },
+        select: { eventType: true, data: true },
+      },
     },
   });
 }
 
 /** What the confirmation page shows — no address, no e-mail, no token
  *  hash. */
-function serializeConfirmationOrder(
+async function serializeConfirmationOrder(
   order: NonNullable<Awaited<ReturnType<typeof loadConfirmationOrder>>>
 ) {
   const provider = getPrintProvider(order.providerKey);
@@ -641,6 +648,7 @@ function serializeConfirmationOrder(
     trackingCarrier: order.trackingCarrier,
     trackingUrl: order.trackingUrl,
     providerLabel: provider?.label ?? order.providerKey,
+    ...(await confirmationState(order)),
     paidAt: order.paidAt ? order.paidAt.toISOString() : null,
     shippedAt: order.shippedAt ? order.shippedAt.toISOString() : null,
     deliveredAt: order.deliveredAt ? order.deliveredAt.toISOString() : null,

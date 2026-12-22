@@ -69,6 +69,42 @@ describe("print order mails", () => {
     expect(m.text).toContain("will send you an invoice");
   });
 
+  it("order mail after an online payment has the items and the payment", async () => {
+    const { tmplPrintOrderConfirmGuest } = await load();
+    const m = tmplPrintOrderConfirmGuest({
+      studioName: "Studio X",
+      supportEmail: "",
+      order: order("stripe_connect"),
+      paid: true,
+      locale: "en",
+    });
+    for (const part of [m.text, m.html]) {
+      expect(part).toContain("Fine Art");
+      expect(part).toContain("we have received your payment for order P-1001");
+      expect(part).toContain("preparing your order for production");
+      expect(part).not.toContain("Once your payment has reached");
+    }
+  });
+
+  it("order mail for payment on delivery does not wait for an online payment", async () => {
+    const { tmplPrintOrderConfirmGuest } = await load();
+    for (const locale of MAIL_LOCALES) {
+      const m = tmplPrintOrderConfirmGuest({
+        studioName: "Studio X",
+        supportEmail: "",
+        order: order("cash_on_delivery"),
+        locale,
+      });
+      const online = tmplPrintOrderConfirmGuest({
+        studioName: "Studio X",
+        supportEmail: "",
+        order: order("stripe_connect"),
+        locale,
+      });
+      expect(m.text).not.toBe(online.text);
+    }
+  });
+
   it("paid mail confirms the payment and the production start", async () => {
     const { tmplPrintOrderPaidGuest } = await load();
     const m = tmplPrintOrderPaidGuest({

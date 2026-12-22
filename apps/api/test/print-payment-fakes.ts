@@ -110,6 +110,7 @@ export const fakePrisma = {
       store.connect.find((c) => matches(c, where)) ?? null,
     delete: async () => store.connect.pop(),
   },
+  $queryRaw: async () => [],
   $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(fakePrisma),
 };
 

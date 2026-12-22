@@ -5,9 +5,12 @@
  * the name the visitor typed in. Without a limit, anybody who can open a
  * gallery could use the studio's sender to mail strangers in bulk.
  *
- * Three limits work together: one per client address on the route, and two
- * counters in Redis that hold across addresses and API nodes. A checkout that
- * places no order (wrong tax code, sold-out format) is not counted.
+ * The route is limited per client address. On top of that the mails are
+ * counted in Redis, per gallery and per buyer, across addresses and API
+ * nodes. Over a cap the order is still taken, only without that mail:
+ * refusing it would let one visitor close a shop, or shut out one buyer.
+ * Orders that mail nobody before the payment are not counted, nor are
+ * checkouts that place no order (wrong tax code, sold-out format).
  */
 import { createHash } from "node:crypto";
 
@@ -22,15 +25,14 @@ export const CHECKOUT_LIMITS = {
    *  person needs. */
   perIp: 60,
   perIpWindow: "10 minutes",
-  /** Orders per gallery and hour. Even a large wedding or a school stays
+  /** Order mails per gallery and hour. Even a large wedding or a school stays
    *  below this right after the link went out. */
   perGalleryHour: 100,
-  /** Orders per gallery and day. Bounds what a patient sender gets out of
+  /** Order mails per gallery and day. Bounds what a patient sender gets out of
    *  one gallery link. */
   perGalleryDay: 300,
-  /** Orders per buyer's e-mail and day, across all galleries. Room for
-   *  several orders and a few abandoned payments, useless for flooding
-   *  somebody's inbox. */
+  /** Order mails per buyer's address and day, across all galleries. Room for
+   *  several orders, useless for flooding somebody's inbox. */
   perRecipientDay: 10,
 } as const;
 
@@ -79,9 +81,9 @@ return 1
 `;
 
 /**
- * Counts a checkout for this gallery and buyer. False = over a limit, place
- * no order. Without Redis the answer is true: the limit per client address
- * still holds, and an outage must not close every shop.
+ * Counts the mail to the buyer of an order in this gallery. False = over a
+ * cap, send none. Without Redis the answer is true: the limit per client
+ * address still holds.
  */
 export async function reserveCheckout(
   galleryId: string,
@@ -106,7 +108,7 @@ export async function reserveCheckout(
   }
 }
 
-/** Takes a reservation back when no order came of it. */
+/** Takes the count back when no order came of it. */
 export async function releaseCheckout(
   galleryId: string,
   email: string

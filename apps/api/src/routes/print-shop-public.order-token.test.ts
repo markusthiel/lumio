@@ -25,6 +25,9 @@ const createOrder = vi.hoisted(() => vi.fn());
 const priceCart = vi.hoisted(() => vi.fn());
 const createPaymentIntentForOrder = vi.hoisted(() => vi.fn());
 
+vi.mock("../services/outbound-mail-gate.js", () => ({
+  canSendExternalMail: vi.fn().mockResolvedValue(true),
+}));
 vi.mock("../db.js", () => ({
   prisma: {
     tenantPrintShopConfig: {
@@ -126,6 +129,7 @@ function order(orderNumber: string, galleryId: string, hash: string | null) {
     shippingCents: 500,
     taxCents: 240,
     totalCents: 1500,
+    events: [],
     items: [],
     shippingMethod: { name: "DHL" },
     trackingNumber: "TRACK-1",
