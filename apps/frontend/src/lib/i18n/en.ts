@@ -187,6 +187,8 @@ export const en = {
       "This gallery archive could not be created. The other galleries are unaffected.",
     imageTooLarge:
       "This image or video has too many pixels to be processed. Please upload a smaller version.",
+    fileProcessingCrashed:
+      "This file could not be processed: several attempts were aborted. Please check the file and upload it again.",
   },
 
   nav: {

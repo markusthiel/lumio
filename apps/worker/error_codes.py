@@ -47,6 +47,9 @@ EXPORT_BUILD_FAILED = "export_build_failed"
 #: The image or video has more pixels than the worker decodes.
 IMAGE_TOO_LARGE = "image_too_large"
 
+#: The worker process died several times while working on the file.
+FILE_PROCESSING_CRASHED = "file_processing_crashed"
+
 
 def classify(err: BaseException, default: str) -> str:
     """Ordnet eine Exception einem Code zu.

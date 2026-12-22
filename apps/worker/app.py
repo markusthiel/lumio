@@ -20,6 +20,7 @@ from celery.signals import worker_process_init
 from dotenv import load_dotenv
 
 from isolation import make_undumpable
+from redelivery import CountedTask
 from version import __version__
 
 load_dotenv()
@@ -83,6 +84,7 @@ app = Celery(
     "lumio",
     broker=REDIS_URL,
     backend=REDIS_URL,
+    task_cls=CountedTask,
     include=[
         "tasks.process_file",
         "tasks.process_pdf",
@@ -114,6 +116,7 @@ app.conf.update(
     timezone="UTC",
     enable_utc=True,
     task_acks_late=True,
+    # Celery itself redelivers without a limit; redelivery.py adds one.
     task_reject_on_worker_lost=True,
     # See task_time_limits(). Without these, a hung ffmpeg held a worker slot
     # forever, and a task running longer than an hour was started a second

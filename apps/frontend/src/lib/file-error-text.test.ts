@@ -6,7 +6,10 @@ import { dictionaries, type Locale } from "./i18n/dict";
  * files.errorMessage holds a code from the worker (apps/worker/error_codes.py)
  * or, for most failures, the plain error text.
  */
-const CODES = { image_too_large: "imageTooLarge" };
+const CODES = {
+  image_too_large: "imageTooLarge",
+  file_processing_crashed: "fileProcessingCrashed",
+};
 
 function translator(locale: Locale) {
   return (key: string) => {
