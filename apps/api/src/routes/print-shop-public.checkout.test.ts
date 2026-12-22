@@ -4,7 +4,7 @@ import Stripe from "stripe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** Checkout and price preview: what a visitor gets to see when something
- *  goes wrong. */
+ *  goes wrong, and how often they may order. */
 
 const createOrder = vi.hoisted(() => vi.fn());
 const priceCart = vi.hoisted(() => vi.fn());
@@ -47,7 +47,17 @@ vi.mock("../services/print/shop.js", () => ({
   resolveDefaultCountry: vi.fn(),
 }));
 
+const limits = vi.hoisted(() => ({
+  reserveCheckout: vi.fn(),
+  releaseCheckout: vi.fn(),
+}));
+vi.mock("../services/print/checkout-limits.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/print/checkout-limits.js")>()),
+  ...limits,
+}));
+
 import { errorStatus } from "../lib/public-error.js";
+import { CHECKOUT_LIMITS } from "../services/print/checkout-limits.js";
 import { CartError } from "../services/print/order-error.js";
 import { registerPrintShopPublicRoutes } from "./print-shop-public.js";
 
@@ -102,6 +112,8 @@ const price = (app: App, over: object = {}) =>
   });
 
 beforeEach(() => {
+  limits.reserveCheckout.mockReset().mockResolvedValue(true);
+  limits.releaseCheckout.mockReset().mockResolvedValue(undefined);
   createOrder.mockReset().mockResolvedValue({
     orderId: "o1",
     orderNumber: "LP-1",
@@ -159,5 +171,42 @@ describe("error messages", () => {
       error: "price_failed",
       message: "Versandmethode unbekannt",
     });
+  });
+});
+
+describe("checkout limits", () => {
+  it("limits the checkouts per client address", async () => {
+    const app = await buildApp();
+    for (let i = 0; i < CHECKOUT_LIMITS.perIp; i++) {
+      expect((await checkout(app)).statusCode).toBe(200);
+    }
+    const res = await checkout(app);
+    expect(res.statusCode).toBe(429);
+    expect(res.json().error).toBe("too_many_orders");
+    expect((await checkout(app, {}, "demo", "198.51.100.2")).statusCode).toBe(200);
+    expect((await price(app)).statusCode).toBe(200);
+  });
+
+  it("places no order once the gallery or the recipient is over the limit", async () => {
+    const app = await buildApp();
+    limits.reserveCheckout.mockResolvedValue(false);
+    const res = await checkout(app);
+    expect(limits.reserveCheckout).toHaveBeenCalledWith("gal-demo", "erika@example.com");
+    expect(res.statusCode).toBe(429);
+    expect(res.json().error).toBe("too_many_orders");
+    expect(createOrder).not.toHaveBeenCalled();
+  });
+
+  it("does not count a checkout that placed no order", async () => {
+    const app = await buildApp();
+    createOrder.mockRejectedValueOnce(new CartError("x"));
+    await checkout(app);
+    expect(limits.releaseCheckout).toHaveBeenCalledWith("gal-demo", "erika@example.com");
+
+    limits.releaseCheckout.mockClear();
+    createPaymentIntentForOrder.mockRejectedValue(new Error("stripe"));
+    await checkout(app, { paymentMode: "stripe_connect" });
+    await checkout(app);
+    expect(limits.releaseCheckout).not.toHaveBeenCalled();
   });
 });

@@ -164,6 +164,7 @@ export const it: LocaleDict = {
     notScheduled: "Nessuna archiviazione programmata.",
     onlinePaymentUnavailable: "Il pagamento online non è attualmente disponibile.",
     internalError: "Si è verificato un errore imprevisto. Riprova.",
+    tooManyOrders: "Sono arrivati troppi ordini in poco tempo. Riprova più tardi.",
     orderChanged: "Nel frattempo l'ordine è cambiato. Ricarica la pagina e riprova.",
     onlinePaymentReceived: "Il cliente ha già pagato online. L'ordine risulterà pagato a breve; rimborsalo se non vuoi evaderlo.",
     onlinePaymentProcessing: "Il pagamento online del cliente è in elaborazione. Riprova quando sarà riuscito o fallito.",

@@ -37,6 +37,11 @@ import {
 import { CartError, PrintOrderError } from "../services/print/order-error.js";
 import { createPaymentIntentForOrder } from "../services/print/payment.js";
 import { isOnlinePrintPaymentConfigured } from "../services/stripe-client.js";
+import {
+  CHECKOUT_LIMITS,
+  releaseCheckout,
+  reserveCheckout,
+} from "../services/print/checkout-limits.js";
 import { getPrintProvider } from "../services/print/providers.js";
 import {
   confirmationTokenMatches,
@@ -355,8 +360,23 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
     /** AGB/Datenschutz-Zustimmung — Pflicht in DE */
     acceptedTerms: z.boolean(),
   });
+  const TOO_MANY_ORDERS = {
+    error: "too_many_orders",
+    message: "Zu viele Bestellungen in kurzer Zeit. Bitte versuche es später noch einmal.",
+  };
+  const checkoutRateLimit = {
+    max: CHECKOUT_LIMITS.perIp,
+    timeWindow: CHECKOUT_LIMITS.perIpWindow,
+    // The central error handler answers with the error's name as the code.
+    errorResponseBuilder: () =>
+      Object.assign(new Error(TOO_MANY_ORDERS.message), {
+        name: TOO_MANY_ORDERS.error,
+        statusCode: 429,
+      }),
+  };
   app.post<{ Params: { slug: string } }>(
     "/g/:slug/print-shop/checkout",
+    { config: { rateLimit: checkoutRateLimit } },
     async (req, reply) => {
       const gal = await resolveGalleryForPrintShop(req);
       if (!gal) return reply.status(404).send({ error: "not_found" });
@@ -386,6 +406,11 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
         }
       }
 
+      if (!(await reserveCheckout(gal.galleryId, body.guestEmail))) {
+        return reply.status(429).send(TOO_MANY_ORDERS);
+      }
+
+      let ordered = false;
       try {
         const created = await createOrder({
           tenantId: gal.tenantId,
@@ -409,6 +434,7 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
           paymentMode: body.paymentMode,
           guestNote: body.guestNote ?? null,
         });
+        ordered = true;
 
         if (body.paymentMode === "stripe_connect") {
           const pi = await createPaymentIntentForOrder(created.orderId);
@@ -433,6 +459,7 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
           payment: { mode: "offline_invoice" },
         };
       } catch (err) {
+        if (!ordered) await releaseCheckout(gal.galleryId, body.guestEmail);
         // A value that fails validation carries its own stable code and the
         // field concerned, so the frontend can translate it. A cart that
         // cannot be ordered stays checkout_failed with its reason. Anything
