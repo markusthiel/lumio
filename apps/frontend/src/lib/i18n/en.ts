@@ -68,6 +68,8 @@ export const en = {
       "The Stripe portal can't be opened right now. Please try again later or contact support.",
     openInvoice:
       "There is an open invoice for your subscription. Pay it in the Stripe portal (“Manage card & invoices”) to reactivate your studio.",
+    deletionRefundPending:
+      "The refund for this studio is not finished yet. Lumio keeps trying; you can delete the studio after that.",
     stripeCancelFailed:
       "The Stripe subscription could not be cancelled. Nothing was deleted. Please try again.",
     disposableEmail:
@@ -1828,7 +1830,7 @@ export const en = {
     galleriesOfflineNote:
       "Important: all galleries, share links and upload links go offline immediately — your clients lose access the moment you submit the request. The data is kept during the grace period; if you undo the deletion, every gallery becomes reachable again unchanged.",
     stripeNote:
-      "Your Stripe subscription is cancelled immediately — no further billing.",
+      "Your Stripe subscription is cancelled immediately — no further billing. If you took out the subscription at most 14 days ago (with a trial, the sign-up counts), we refund the last payment, once per studio. The paid period ends with it, even if you undo the deletion.",
     deleteButton: "Delete studio…",
     cancelDeletionConfirm:
       "Really undo the deletion? Your studio becomes active again. The Stripe subscription must be restarted separately.",
@@ -2955,9 +2957,9 @@ export const en = {
     dayAgo: "{d} day ago",
     daysAgo: "{d} days ago",
     paymentIssues: "Payment issues",
-    cancelFailedTitle: "Subscriptions that could not be cancelled",
+    cancelFailedTitle: "Failed Stripe cancellations and refunds",
     cancelFailedDesc:
-      "These studios are being deleted or were archived, but Stripe may still charge them. Lumio tries again every 6 hours and deletes nothing until it works.",
+      "These studios are being deleted, were archived or are still owed a refund, but Stripe did not cancel the subscription or did not refund the last payment. They may still be charged. Lumio tries again every 6 hours and deletes nothing until it works.",
     cancelFailedSince: "since {date}",
     paymentIssuesDesc:
       "Subscriptions with status past_due, unpaid or incomplete. Oldest first — they need attention most urgently.",
@@ -3482,7 +3484,7 @@ export const en = {
     tdBillingPurgeHint:
       "Only after both reminders have reached all owners; otherwise it moves back. A payment keeps the studio.",
     tdCancelFailed:
-      "The Stripe subscription could not be cancelled (since {date}). It may still be charged. Lumio tries again and deletes nothing until it works.",
+      "Stripe did not cancel the subscription or did not refund the last payment (since {date}). The studio may still be charged. Lumio tries again and deletes nothing until it works.",
     tdCancelGraceHint:
       "The owner can reverse this themselves until then. If they don't, you can cancel manually in the dashboard.",
     tdSlug: "Slug",

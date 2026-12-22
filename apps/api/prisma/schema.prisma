@@ -228,7 +228,19 @@ model Tenant {
   // archiveReminderMailedAt damit nicht mehrfach gemailed wird.
   selfDeletionReminderMailedAt DateTime?
 
-  // Cancelling the Stripe subscription for a deletion or archive failed.
+  // Refund for a deletion requested soon after the checkout, see
+  // services/early-deletion-refund.ts. State: null = not looked at yet for
+  // this request, "pending" = money is owed, "settled" = nothing left to do.
+  // RequestedAt: the request the refund was made for, kept because a studio
+  // gets it only once. The subscriptions give no access any more.
+  deletionRefundState       String?
+  deletionRefundRequestedAt DateTime?
+  refundedSubscriptionIds   String[]  @default([])
+  // End of the paid period before the refund, restored if Stripe refuses it.
+  deletionRefundPeriodEnd   DateTime?
+
+  // Cancelling the Stripe subscription for a deletion or archive failed, or
+  // the refund for an early deletion.
   // Retried by the sweeper; the studio's data stays until it worked.
   stripeCancelFailedAt DateTime?
   stripeCancelError    String?

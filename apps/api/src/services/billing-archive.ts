@@ -439,7 +439,13 @@ export async function liftBillingRestrictions(tenantId: string): Promise<void> {
       data: { status: "active", ...NO_BILLING_SUSPENSION },
     }),
     prisma.tenant.updateMany({
-      where: { id: tenantId, status: "active", stripeCancelFailedAt: { not: null } },
+      where: {
+        id: tenantId,
+        status: "active",
+        stripeCancelFailedAt: { not: null },
+        // The error of a refund that is still owed stays.
+        OR: [{ deletionRefundState: null }, { deletionRefundState: { not: "pending" } }],
+      },
       data: { stripeCancelFailedAt: null, stripeCancelError: null },
     }),
     prisma.gallery.updateMany({

@@ -39,6 +39,11 @@ const m = vi.hoisted(() => ({
 function matches(row: Row | null, where: Row): boolean {
   if (!row) return false;
   for (const [key, cond] of Object.entries(where)) {
+    if (key === "AND" || key === "OR") {
+      const parts = (cond as Row[]).map((c) => matches(row, c));
+      if (!(key === "AND" ? parts.every(Boolean) : parts.some(Boolean))) return false;
+      continue;
+    }
     if (key === "subscription") {
       const c = cond as { is?: Row };
       if (!c.is || Object.keys(c).length !== 1) throw new Error("unsupported relation filter");
@@ -55,6 +60,8 @@ function matches(row: Row | null, where: Row): boolean {
     for (const [op, arg] of Object.entries(cond as Row)) {
       if (op === "not" && arg === null) {
         if (v === null || v === undefined) return false;
+      } else if (op === "not" && typeof arg === "string") {
+        if (v === null || v === undefined || v === arg) return false; // NULL as in SQL
       } else if (op === "lte" && arg instanceof Date) {
         if (!(v instanceof Date) || v.getTime() > arg.getTime()) return false;
       } else if (op === "gte" && arg && typeof arg === "object" && "__field" in (arg as Row)) {
@@ -199,6 +206,8 @@ describe("executeHardDeletion vs. cancelDeletion", () => {
       status: "pending_deletion",
       selfDeletionScheduledFor: PAST(),
       stripeCustomerId: null,
+      refundedSubscriptionIds: [],
+      deletionRefundState: null,
     };
     db.sub = null;
   });
@@ -334,6 +343,8 @@ describe("purgeArchivedTenant vs. reactivation", () => {
       name: "Studio",
       status: "active",
       stripeCustomerId: null,
+      refundedSubscriptionIds: [],
+      deletionRefundState: null,
     };
     db.sub = {
       readOnlySince: new Date(Date.now() - 400 * 86_400_000),

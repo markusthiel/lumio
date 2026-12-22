@@ -369,6 +369,45 @@ def test_an_ended_subscription_is_not_adopted_by_a_late_event(studio):
     assert studio.sub["stripeSubscriptionId"].startswith("sub_1")
 
 
+def refund(studio, sub_id: str) -> None:
+    """What the API leaves behind after the refund of an early deletion."""
+    studio.sql(
+        'UPDATE tenants SET "refundedSubscriptionIds" = ARRAY[%s] WHERE id = %s',
+        studio.subscription(sub_id)["id"], studio.id,
+    )
+
+
+@pytest.mark.parametrize("what", ["created", "updated"])
+def test_late_events_do_not_bring_back_a_refunded_subscription(studio, what):
+    """Bought and refunded before the first event was processed."""
+    refund(studio, "sub_2")
+    before = studio.sub["stripeSubscriptionId"]
+    studio.sub_event(what, at=ago(minutes=5), sub_id="sub_2", created=ago(minutes=6))
+    studio.sub_event("deleted", at=ago(minutes=4), sub_id="sub_2", status="canceled")
+    assert studio.sub["stripeSubscriptionId"] == before
+
+
+def test_no_fallback_to_a_refunded_subscription(studio):
+    studio.sub_event("created", at=ago(minutes=40), sub_id="sub_1", created=ago(minutes=40))
+    studio.sub_event("created", at=ago(minutes=30), sub_id="sub_2", created=ago(minutes=30))
+    refund(studio, "sub_1")
+    studio.sub_event("deleted", at=ago(minutes=5), sub_id="sub_2", status="canceled")
+    assert studio.sub["status"] == "canceled"
+    assert studio.sub["stripeSubscriptionId"].startswith("sub_2")
+
+
+def test_the_end_of_a_refunded_subscription_is_still_stored(studio):
+    studio.sub_event("created", at=ago(minutes=40), sub_id="sub_1", created=ago(minutes=40))
+    refund(studio, "sub_1")
+    studio.set_sub(currentPeriodEnd=ago(minutes=10), readOnlySince=ago(minutes=10))
+    studio.sub_event("updated", at=ago(minutes=9), sub_id="sub_1", created=ago(minutes=40))
+    assert studio.sub["readOnlySince"]
+    studio.sub_event("deleted", at=ago(minutes=5), sub_id="sub_1", status="canceled")
+    assert studio.sub["status"] == "canceled"
+    assert studio.sub["readOnlySince"]
+    assert studio.sub["currentPeriodEnd"] < ago(minutes=9).replace(tzinfo=None)
+
+
 def test_end_of_the_newer_subscription_falls_back_to_one_that_still_pays(studio):
     gallery = studio.add_gallery("live")
     studio.sub_event("updated", at=ago(minutes=50), sub_id="sub_1")

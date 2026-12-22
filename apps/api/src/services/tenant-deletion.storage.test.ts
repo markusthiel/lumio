@@ -55,7 +55,10 @@ vi.mock("./queue.js", () => ({
 }));
 vi.mock("./storage.js", () => ({ deleteObject: m.deleteObject }));
 vi.mock("./audit.js", () => ({ logEvent: m.logEvent }));
-vi.mock("./stripe-service.js", () => ({ cancelSubscriptionImmediately: vi.fn() }));
+vi.mock("./stripe-service.js", () => ({
+  cancelSubscriptionImmediately: async () => ({ canceled: false, reason: "ok" }),
+}));
+vi.mock("./early-deletion-refund.js", () => ({ refundEarlyDeletion: async () => {} }));
 vi.mock("./mail.js", () => ({
   sendMail: m.sendMail,
   tmplDeletionRequested: () => ({ subject: "s", html: "h", text: "t" }),

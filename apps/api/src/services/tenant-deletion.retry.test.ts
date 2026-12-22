@@ -11,6 +11,7 @@ const m = vi.hoisted(() => ({
   findFirst: vi.fn(),
   updateMany: vi.fn(),
   cancel: vi.fn(),
+  refund: vi.fn(),
   config: { STRIPE_SECRET_KEY: "test" as string | undefined, PUBLIC_URL: "" },
 }));
 vi.mock("../db.js", () => ({
@@ -18,6 +19,7 @@ vi.mock("../db.js", () => ({
 }));
 vi.mock("../config.js", () => ({ config: m.config }));
 vi.mock("./stripe-service.js", () => ({ cancelSubscriptionImmediately: m.cancel }));
+vi.mock("./early-deletion-refund.js", () => ({ refundEarlyDeletion: m.refund }));
 vi.mock("./billing-archive.js", () => ({ restartReadOnlyPhase: vi.fn() }));
 vi.mock("./storage-cleanup.js", () => ({}));
 vi.mock("./audit.js", () => ({ logEvent: vi.fn() }));
@@ -47,11 +49,12 @@ describe("retrySubscriptionCancellations", () => {
     expect(m.cancel.mock.calls.map((c) => c[0])).toEqual(["t1", "t2"]);
   });
 
-  it("covers every pending deletion, and archived studios only after a failure", async () => {
+  it("covers pending deletions, archived studios after a failure, and open refunds", async () => {
     await retrySubscriptionCancellations();
     expect(m.findMany.mock.calls[0][0].where.OR).toEqual([
       { status: "pending_deletion" },
       { status: "archived", stripeCancelFailedAt: { not: null } },
+      { deletionRefundState: "pending" },
     ]);
   });
 
@@ -68,6 +71,7 @@ describe("retrySubscriptionCancellations", () => {
       where: {
         status: "active",
         stripeCancelFailedAt: { not: null },
+        OR: [{ deletionRefundState: null }, { deletionRefundState: { not: "pending" } }],
         subscription: {
           is: { readOnlySince: null, status: { in: ["active", "trialing"] } },
         },

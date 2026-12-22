@@ -65,6 +65,8 @@ export const it: LocaleDict = {
       "Al momento non è possibile aprire il portale Stripe. Riprova più tardi o contatta l'assistenza.",
     openInvoice:
       "C'è una fattura aperta per il tuo abbonamento. Pagala nel portale Stripe per riattivare il tuo studio.",
+    deletionRefundPending:
+      "Il rimborso per questo studio non è ancora concluso. Lumio continua a riprovare; dopo potrai eliminarlo.",
     stripeCancelFailed:
       "Non è stato possibile annullare l'abbonamento Stripe. Non è stato eliminato nulla. Riprova.",
     disposableEmail:
@@ -1837,7 +1839,7 @@ export const it: LocaleDict = {
     galleriesOfflineNote:
       "Importante: tutte le gallerie, i link di condivisione e i link di caricamento vengono disattivati immediatamente — i tuoi clienti perdono l'accesso non appena invii la richiesta. I dati vengono conservati durante il periodo di tolleranza; se annulli l'eliminazione, ogni galleria torna raggiungibile invariata.",
     stripeNote:
-      "Il tuo abbonamento Stripe viene annullato immediatamente — nessun ulteriore addebito.",
+      "Il tuo abbonamento Stripe viene annullato immediatamente — nessun ulteriore addebito. Se hai sottoscritto l'abbonamento da non più di 14 giorni (con una prova conta la registrazione), rimborsiamo l'ultimo pagamento, una sola volta per studio. Con il rimborso termina il periodo pagato, anche se annulli l'eliminazione.",
     deleteButton: "Elimina studio…",
     cancelDeletionConfirm:
       "Annullare davvero l'eliminazione? Il tuo studio torna attivo. L'abbonamento Stripe deve essere riavviato separatamente.",
@@ -2965,9 +2967,9 @@ export const it: LocaleDict = {
     dayAgo: "{d} giorno fa",
     daysAgo: "{d} giorni fa",
     paymentIssues: "Problemi di pagamento",
-    cancelFailedTitle: "Abbonamenti che non è stato possibile annullare",
+    cancelFailedTitle: "Annullamenti e rimborsi Stripe non riusciti",
     cancelFailedDesc:
-      "Questi studi sono in fase di eliminazione o sono stati archiviati, ma Stripe potrebbe continuare ad addebitarli. Lumio riprova ogni 6 ore e fino ad allora non elimina nulla.",
+      "Questi studi sono in fase di eliminazione, sono stati archiviati o attendono ancora un rimborso, ma Stripe non ha annullato l'abbonamento o non ha rimborsato l'ultimo pagamento. Potrebbero essere ancora addebitati. Lumio riprova ogni 6 ore e fino ad allora non elimina nulla.",
     cancelFailedSince: "dal {date}",
     paymentIssuesDesc:
       "Abbonamenti con stato past_due, unpaid o incomplete. Dal più vecchio — richiedono attenzione più urgente.",
@@ -3492,7 +3494,7 @@ export const it: LocaleDict = {
     tdBillingPurgeHint:
       "Solo dopo che entrambi i promemoria hanno raggiunto tutti i titolari, altrimenti viene rinviata. Un pagamento conserva lo studio.",
     tdCancelFailed:
-      "Non è stato possibile annullare l'abbonamento Stripe (dal {date}). Potrebbe essere ancora addebitato. Lumio riprova e fino ad allora non elimina nulla.",
+      "Stripe non ha annullato l'abbonamento o non ha rimborsato l'ultimo pagamento (dal {date}). Lo studio potrebbe essere ancora addebitato. Lumio riprova e fino ad allora non elimina nulla.",
     tdCancelGraceHint:
       "Fino ad allora il proprietario può annullare autonomamente. In caso contrario, puoi annullare manualmente dalla dashboard.",
     tdSlug: "Slug",

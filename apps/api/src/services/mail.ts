@@ -1642,6 +1642,91 @@ export function tmplDeletionRequested(opts: {
   };
 }
 
+// Refund at an early deletion request. {amount} can cover several payments.
+const deletionRefundPhrases = {
+  subject: {
+    de: "Erstattung für dein Lumio-Studio „{studio}“",
+    en: "Refund for your Lumio studio “{studio}”",
+    it: "Rimborso per il tuo studio Lumio «{studio}»",
+    fi: "Hyvitys Lumio-studiostasi ”{studio}”",
+    fr: "Remboursement pour votre studio Lumio « {studio} »",
+  },
+  greeting: { de: "Hallo,", en: "Hello,", it: "Ciao,", fi: "Hei,", fr: "Bonjour," },
+  reason: {
+    de: "du hast die Löschung deines Studios „{studio}“ innerhalb von 14 Tagen nach dem Abschluss angefordert.",
+    en: "You requested the deletion of your studio “{studio}” within 14 days after the checkout.",
+    it: "Hai richiesto la cancellazione del tuo studio «{studio}» entro 14 giorni dall'acquisto.",
+    fi: "Pyysit studiosi ”{studio}” poistoa 14 päivän kuluessa tilauksesta.",
+    fr: "Vous avez demandé la suppression de votre studio « {studio} » dans les 14 jours suivant la souscription.",
+  },
+  refund: {
+    de: "Wir haben eine Erstattung für dein Abo veranlasst: {amount}. Das Geld geht an die ursprüngliche Zahlungsart. Je nach Bank dauert das einige Tage.",
+    en: "We have issued a refund for your subscription: {amount}. The money goes back to the original payment method. Depending on the bank, this takes a few days.",
+    it: "Abbiamo disposto un rimborso per il tuo abbonamento: {amount}. Il denaro viene riaccreditato sul metodo di pagamento originale. A seconda della banca, possono volerci alcuni giorni.",
+    fi: "Olemme käynnistäneet tilauksesi hyvityksen: {amount}. Rahat palautetaan alkuperäiselle maksutavalle. Pankista riippuen tämä kestää muutaman päivän.",
+    fr: "Nous avons lancé un remboursement pour votre abonnement : {amount}. L'argent est reversé sur le moyen de paiement d'origine. Selon la banque, cela prend quelques jours.",
+  },
+  periodEnded: {
+    de: "Damit ist dein bezahlter Zeitraum beendet. Nimmst du die Löschung zurück, bleibt das Studio im Nur-Lesen-Modus, bis du einen neuen Plan buchst. Eine automatische Erstattung gibt es nur einmal pro Studio.",
+    en: "This ends your paid period. If you reverse the deletion, the studio stays read-only until you book a new plan. There is only one automatic refund per studio.",
+    it: "Con questo termina il periodo pagato. Se annulli la cancellazione, lo studio resta in sola lettura finché non prenoti un nuovo piano. Il rimborso automatico è previsto una sola volta per studio.",
+    fi: "Maksettu jaksosi päättyy tähän. Jos perut poiston, studio pysyy vain luku -tilassa, kunnes tilaat uuden paketin. Automaattisen hyvityksen saa vain kerran studiota kohden.",
+    fr: "Votre période payée prend ainsi fin. Si vous annulez la suppression, le studio reste en lecture seule jusqu'à ce que vous choisissiez un nouveau plan. Le remboursement automatique n'a lieu qu'une seule fois par studio.",
+  },
+} satisfies Record<string, Phrase>;
+
+/** Currencies Stripe counts in whole units, and in thousandths. All others,
+ *  also ISK and UGX, are in hundredths: docs.stripe.com/currencies. */
+const STRIPE_WHOLE_UNITS = new Set(
+  "bif clp djf gnf jpy kmf krw mga pyg rwf vnd vuv xaf xof xpf".split(" ")
+);
+const STRIPE_THOUSANDTHS = new Set("bhd jod kwd omr tnd".split(" "));
+
+/** An amount from Stripe in the recipient's language. */
+export function formatStripeAmount(
+  amount: number,
+  currency: string,
+  locale: MailLocale
+): string {
+  const c = currency.toLowerCase();
+  const units = STRIPE_WHOLE_UNITS.has(c) ? 1 : STRIPE_THOUSANDTHS.has(c) ? 1000 : 100;
+  return (amount / units).toLocaleString(localeTag(locale), {
+    style: "currency",
+    currency: c.toUpperCase(),
+  });
+}
+
+export function tmplDeletionRefund(opts: {
+  studioName: string;
+  /** Amounts as Stripe has them. */
+  refunds: { amount: number; currency: string }[];
+  locale?: MailLocale;
+}): { subject: string; text: string; html: string } {
+  const l = opts.locale ?? instanceMailLocale();
+  const P = deletionRefundPhrases;
+  const vars = { studio: opts.studioName };
+  const totals = new Map<string, number>();
+  for (const r of opts.refunds) {
+    totals.set(r.currency, (totals.get(r.currency) ?? 0) + r.amount);
+  }
+  const amount = [...totals].map(([c, a]) => formatStripeAmount(a, c, l)).join(" + ");
+  const paragraphs = [
+    phrase(P.greeting, l),
+    phrase(P.reason, l, vars),
+    phrase(P.refund, l, { amount }),
+    phrase(P.periodEnded, l),
+  ];
+  return {
+    subject: phrase(P.subject, l, vars),
+    text: `${paragraphs.join("\n\n")}\n\n${phrase(common.signature, l)}`,
+    html: renderMailLayout({
+      locale: l,
+      preheader: phrase(P.subject, l, vars),
+      bodyHtml: paragraphs.map((p) => mailParagraph(p)).join(""),
+    }),
+  };
+}
+
 const deletionCancelledPhrases = {
   subject: {
     de: "Löschung deines Studios „{studio}“ zurückgenommen",
@@ -1675,6 +1760,13 @@ const deletionCancelledPhrases = {
     it: "{greeting} — hai annullato la cancellazione del tuo studio «{studio}». Il tuo studio è di nuovo attivo e pienamente utilizzabile.",
     fi: "{greeting} — olet perunut studiosi ”{studio}” poiston. Studiosi on taas aktiivinen ja täysin käytettävissä.",
   fr: "{greeting} — vous avez annulé la suppression de votre studio « {studio} ». Votre studio est à nouveau actif et entièrement utilisable." },
+  bodyRefunded: {
+    de: "du hast die Löschung deines Studios „{studio}“ zurückgenommen. Weil wir deine letzte Zahlung erstatten, ist dein bezahlter Zeitraum beendet: Das Studio ist im Nur-Lesen-Modus, bis du einen neuen Plan buchst. Sollte die Erstattung nicht möglich sein, läuft dein bezahlter Zeitraum weiter.",
+    en: "You reversed the deletion of your studio “{studio}”. Because we are refunding your last payment, your paid period has ended: the studio is read-only until you book a new plan. If the refund turns out not to be possible, your paid period continues.",
+    it: "Hai annullato la cancellazione del tuo studio «{studio}». Poiché rimborsiamo il tuo ultimo pagamento, il periodo pagato è terminato: lo studio è in sola lettura finché non prenoti un nuovo piano. Se il rimborso non fosse possibile, il periodo pagato continua.",
+    fi: "Peruit studiosi ”{studio}” poiston. Koska hyvitämme viimeisimmän maksusi, maksettu jaksosi on päättynyt: studio on vain luku -tilassa, kunnes tilaat uuden paketin. Jos hyvitys ei onnistu, maksettu jaksosi jatkuu.",
+    fr: "Vous avez annulé la suppression de votre studio « {studio} ». Comme nous remboursons votre dernier paiement, votre période payée est terminée : le studio est en lecture seule jusqu'à ce que vous choisissiez un nouveau plan. Si le remboursement s'avère impossible, votre période payée continue.",
+  },
   billingTitle: {
     de: "Wichtiger Hinweis zur Abrechnung:",
     en: "Important note about billing:",
@@ -1698,6 +1790,8 @@ const deletionCancelledPhrases = {
 export function tmplDeletionCancelled(opts: {
   displayName: string | null;
   studioName: string;
+  /** The last payment is refunded, so a new plan is needed. */
+  refunded: boolean;
   locale?: MailLocale;
 }): { subject: string; text: string; html: string } {
   const l = opts.locale ?? instanceMailLocale();
@@ -1710,7 +1804,7 @@ export function tmplDeletionCancelled(opts: {
     subject: phrase(P.subject, l, vars),
     text:
       `${greeting}\n\n` +
-      `${phrase(P.bodyText, l, vars)}\n\n` +
+      `${phrase(opts.refunded ? P.bodyRefunded : P.bodyText, l, vars)}\n\n` +
       `${phrase(P.billingTitle, l)}\n` +
       `${phrase(P.billingText, l)}\n\n` +
       `${phrase(common.signature, l)}`,
@@ -1719,12 +1813,14 @@ export function tmplDeletionCancelled(opts: {
       preheader: phrase(P.preheader, l, vars),
       bodyHtml:
         mailHeading(phrase(P.heading, l)) +
-        mailParagraph(
-          phrase(P.bodyHtml, l, {
-            ...vars,
-            greeting: greeting.replace(",", ""),
-          })
-        ) +
+        (opts.refunded
+          ? mailParagraph(greeting) + mailParagraph(phrase(P.bodyRefunded, l, vars))
+          : mailParagraph(
+              phrase(P.bodyHtml, l, {
+                ...vars,
+                greeting: greeting.replace(",", ""),
+              })
+            )) +
         mailNoticeBox(phrase(P.billingBox, l)),
     }),
   };
