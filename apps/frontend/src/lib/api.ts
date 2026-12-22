@@ -221,6 +221,8 @@ export interface GalleryDetail extends Gallery {
   hasPassword?: boolean;
   /** #104: Sammelgalerien, die auf Dateien dieser Galerie verweisen. */
   usedInCollections?: Array<{ id: string; title: string }>;
+  /** How many more there are that the user has no access to. */
+  usedInCollectionsHidden?: number;
 }
 
 export interface UploadInit {

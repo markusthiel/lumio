@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api, ApiError, type PublicGalleryMeta } from "@/lib/api";
 import { useT } from "@/lib/i18n";
 import { useErrorText } from "@/lib/error-i18n";
@@ -22,7 +22,9 @@ export function UnlockForm({
 }) {
   const errText = useErrorText();
   const t = useT();
-  const [password, setPassword] = useState("");
+  // Uncontrolled on purpose: React copies a controlled value into the `value`
+  // attribute, and the custom CSS of a branding can match on attributes.
+  const passwordRef = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -34,7 +36,7 @@ export function UnlockForm({
     setPending(true);
     try {
       await api.unlockGallery(slug, {
-        password: showPassword ? password : undefined,
+        password: showPassword ? passwordRef.current?.value ?? "" : undefined,
         token: urlToken,
       });
       await onUnlocked();
@@ -87,12 +89,11 @@ export function UnlockForm({
                 {t("gallery.password")}
               </label>
               <input
+                ref={passwordRef}
                 id="pw"
                 type="password"
                 autoFocus
                 required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
                 className="w-full rounded bg-white/5 border border-white/15 hover:border-white/30 focus:border-brand-accent focus:bg-white/10 px-3 h-10 text-ui placeholder:opacity-40 focus:outline-none transition-colors duration-motion"
                 placeholder={t("gallery.passwordPlaceholder")}
               />

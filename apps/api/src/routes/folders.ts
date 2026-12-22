@@ -94,6 +94,25 @@ function isManager(s: SessionContext): boolean {
   return s.user.role === "owner" || s.user.role === "admin";
 }
 
+/** Owner/admin: always. Others: only when they have access to every gallery
+ *  in the folder and its subfolders. */
+async function mayRestructure(
+  tenantId: string,
+  s: SessionContext,
+  folders: FolderNode[],
+  folderId: string
+): Promise<boolean> {
+  if (isManager(s)) return true;
+  const subtree = [folderId, ...descendantIds(folders, folderId)];
+  const [all, mine] = await Promise.all([
+    prisma.gallery.count({ where: { tenantId, folderId: { in: subtree } } }),
+    prisma.gallery.count({
+      where: { tenantId, folderId: { in: subtree }, ...galleryAccessWhere(s) },
+    }),
+  ]);
+  return all === mine;
+}
+
 function notFound(reply: FastifyReply) {
   return reply.status(404).send({ error: "folder_not_found", message: "Folder not found." });
 }
@@ -172,8 +191,11 @@ export async function registerFolderRoutes(app: FastifyInstance) {
   // -------------------------------------------------------------------------
   // PATCH /folders/:id
   // -------------------------------------------------------------------------
+  // Renaming is open to everyone. Moving is not: a folder assigned to a
+  // customer covers everything below it, so a move can open galleries to a
+  // customer or take them away. Same rule as for deleting.
   app.patch<{ Params: { id: string } }>("/folders/:id", async (req, reply) => {
-    req.requireAuth();
+    const s = req.requireAuth();
     const parsed = updateSchema.safeParse(req.body);
     if (!parsed.success) {
       return reply.status(400).send({ error: "bad_request", issues: parsed.error.issues });
@@ -188,6 +210,15 @@ export async function registerFolderRoutes(app: FastifyInstance) {
 
     if (nextParent && !folders.some((f) => f.id === nextParent)) {
       return reply.status(404).send({ error: "folder_not_found", message: "Parent folder not found." });
+    }
+    if (
+      nextParent !== self.parentId &&
+      !(await mayRestructure(req.tenantId, s, folders, self.id))
+    ) {
+      return reply.status(403).send({
+        error: "folder_move_forbidden",
+        message: "This folder contains galleries you have no access to.",
+      });
     }
     if (wouldCreateCycle(folders, self.id, nextParent)) {
       return reply.status(400).send({
@@ -212,6 +243,22 @@ export async function registerFolderRoutes(app: FastifyInstance) {
       data: { name: nextName, parentId: nextParent },
       select: { id: true, parentId: true, name: true },
     });
+    if (nextName !== self.name || nextParent !== self.parentId) {
+      await logEvent({
+        tenantId: req.tenantId,
+        actorType: "user",
+        actorId: s.user.id,
+        action: "folder.update",
+        targetType: "folder",
+        targetId: self.id,
+        payload: {
+          name: nextName,
+          parentId: nextParent,
+          previous: { name: self.name, parentId: self.parentId },
+        },
+        ipAddress: req.ip,
+      });
+    }
     return { folder };
   });
 
@@ -221,25 +268,30 @@ export async function registerFolderRoutes(app: FastifyInstance) {
   // Unterordner und Galerien wandern in den Elternordner (bzw. auf die
   // oberste Ebene). Es wird nichts außer dem Ordner selbst gelöscht.
   // Owner/Admin dürfen immer; andere nur, wenn im Teilbaum keine Galerie
-  // liegt, auf die sie keinen Zugriff haben.
+  // liegt, auf die sie keinen Zugriff haben, und der Ordner keinem Kunden
+  // zugeordnet ist.
   app.delete<{ Params: { id: string } }>("/folders/:id", async (req, reply) => {
     const s = req.requireAuth();
     const folders = await loadFolders(req.tenantId);
     const self = folders.find((f) => f.id === req.params.id);
     if (!self) return notFound(reply);
 
+    if (!(await mayRestructure(req.tenantId, s, folders, self.id))) {
+      return reply.status(403).send({
+        error: "folder_delete_forbidden",
+        message: "This folder contains galleries you have no access to.",
+      });
+    }
+    // Customer assignments are deleted with the folder (FK cascade), and
+    // assigning folders is for owners and admins.
     if (!isManager(s)) {
-      const subtree = [self.id, ...descendantIds(folders, self.id)];
-      const [all, mine] = await Promise.all([
-        prisma.gallery.count({ where: { tenantId: req.tenantId, folderId: { in: subtree } } }),
-        prisma.gallery.count({
-          where: { tenantId: req.tenantId, folderId: { in: subtree }, ...galleryAccessWhere(s) },
-        }),
-      ]);
-      if (all !== mine) {
+      const grants = await prisma.customerGrant.count({
+        where: { tenantId: req.tenantId, folderId: self.id },
+      });
+      if (grants > 0) {
         return reply.status(403).send({
-          error: "folder_delete_forbidden",
-          message: "This folder contains galleries you have no access to.",
+          error: "folder_assigned_to_customer",
+          message: "This folder is assigned to a customer. Only owners and admins can delete it.",
         });
       }
     }

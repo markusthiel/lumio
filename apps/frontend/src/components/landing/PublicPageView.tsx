@@ -10,7 +10,7 @@
  * expiry, ...). What a card shows is decided by the API; this component only
  * draws what it is given.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 
 import {
@@ -477,7 +477,9 @@ function UnlockForm({
   onUnlocked: () => Promise<void>;
 }) {
   const t = useT();
-  const [password, setPassword] = useState("");
+  // Uncontrolled on purpose: React copies a controlled value into the `value`
+  // attribute, and the custom CSS of a branding can match on attributes.
+  const passwordRef = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -486,7 +488,7 @@ function UnlockForm({
     setError(null);
     setPending(true);
     try {
-      await api.unlockPage(slug, password);
+      await api.unlockPage(slug, passwordRef.current?.value ?? "");
       await onUnlocked();
     } catch (err) {
       setError(
@@ -518,12 +520,11 @@ function UnlockForm({
             {t("gallery.password")}
           </label>
           <input
+            ref={passwordRef}
             id="page-pw"
             type="password"
             autoFocus
             required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
             placeholder={t("gallery.passwordPlaceholder")}
             className="w-full rounded bg-transparent px-3 h-10 text-ui placeholder:opacity-50 focus:outline-none focus:ring-2 focus:ring-brand-accent transition-colors duration-motion"
             style={{ border: `1px solid ${line}`, color: "inherit" }}

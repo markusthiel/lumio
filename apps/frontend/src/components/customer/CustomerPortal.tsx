@@ -8,7 +8,7 @@
  * Seiten, die dem Kunden oder seiner Firma zugeordnet sind. Im Look des
  * Studios (GalleryShell), wie Galerien und Seiten.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 
 import {
@@ -402,18 +402,21 @@ function PageCard({ page: p }: { page: CustomerPortalMe["pages"][number] }) {
 
 function LoginForm({ studioName }: { studioName: string | null }) {
   const t = useT();
-  const [email, setEmail] = useState("");
+  // Uncontrolled on purpose: React copies a controlled value into the `value`
+  // attribute, and the custom CSS of a branding can match on attributes.
+  const emailRef = useRef<HTMLInputElement>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    const email = emailRef.current?.value.trim() ?? "";
     setPending(true);
     setError(null);
     try {
-      await api.customerPortalLogin(email.trim());
-      setSentTo(email.trim());
+      await api.customerPortalLogin(email);
+      setSentTo(email);
     } catch (err) {
       setError(
         err instanceof ApiError && err.status === 429
@@ -455,13 +458,12 @@ function LoginForm({ studioName }: { studioName: string | null }) {
                 {t("customerPortal.email")}
               </label>
               <input
+                ref={emailRef}
                 id="portal-email"
                 type="email"
                 autoComplete="email"
                 autoFocus
                 required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
                 className="w-full rounded bg-transparent px-3 h-11 text-ui placeholder:opacity-50 focus:outline-none focus:ring-2 focus:ring-brand-accent transition-colors duration-motion"
                 style={{ border: `1px solid ${LINE}`, color: "inherit" }}
               />

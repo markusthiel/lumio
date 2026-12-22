@@ -37,6 +37,7 @@ const ACTION_LABELS: Record<string, string> = {
   "branding.update": "audit.actBrandingUpdate",
   "branding.delete": "audit.actBrandingDelete",
   "branding.set_default": "audit.actBrandingDefault",
+  "folder.update": "audit.actFolderUpdate",
   "folder.delete": "audit.actFolderDelete",
   "customers.enabled": "audit.actCustomersOn",
   "customers.disabled": "audit.actCustomersOff",

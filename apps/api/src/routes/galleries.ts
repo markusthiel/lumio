@@ -43,7 +43,7 @@ import {
 } from "../services/customer-auth.js";
 import { checkActiveGalleriesLimit, checkFeatureAvailable } from "../services/usage.js";
 import { publishEvent } from "../services/webhooks.js";
-import { galleryAccessWhere, canDeleteGallery } from "../lib/gallery-access.js";
+import { galleryAccessWhere, canAccessGallery, canDeleteGallery } from "../lib/gallery-access.js";
 import { isGalleryAssetRef, servableGalleryAsset } from "../lib/gallery-asset-key.js";
 import {
   createVisitorToken,
@@ -394,6 +394,12 @@ export async function loadVisitor(
 function safeDate(s: string): Date | undefined {
   const d = new Date(s);
   return isNaN(d.getTime()) ? undefined : d;
+}
+
+/** A gallery row for the response: whether a password is set, never its hash. */
+function withoutPasswordHash<T extends { passwordHash: string | null }>(gallery: T) {
+  const { passwordHash, ...rest } = gallery;
+  return { ...rest, hasPassword: !!passwordHash };
 }
 
 export async function registerGalleryRoutes(app: FastifyInstance) {
@@ -751,7 +757,7 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
       },
     });
 
-    return reply.status(201).send({ gallery });
+    return reply.status(201).send({ gallery: withoutPasswordHash(gallery) });
   });
 
   // Felder einer Datei in der Studio-Detailansicht. Für Sammelgalerien
@@ -979,15 +985,24 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
               tenantId: req.tenantId,
               fileLinks: { some: { file: { galleryId: gallery.id } } },
             },
-            select: { id: true, title: true },
+            select: {
+              id: true,
+              title: true,
+              ownerId: true,
+              collaborators: { where: { userId: s.user.id }, select: { userId: true } },
+            },
             orderBy: { title: "asc" },
           });
+      // Titles only of collections the user may open; the rest as a number,
+      // so the hint and the delete warning stay complete.
+      const usedInVisible = usedIn.filter((c) => canAccessGallery(s, c));
 
       return {
         gallery: {
           ...gallery,
           files,
-          usedInCollections: usedIn,
+          usedInCollections: usedInVisible.map((c) => ({ id: c.id, title: c.title })),
+          usedInCollectionsHidden: usedIn.length - usedInVisible.length,
           fileCount: isCollection(gallery) ? files.length : gallery._count.files,
           tags: gallery.tags.map((gt) => gt.tag),
           hasPassword: !!gallery.passwordHash,
@@ -1306,7 +1321,7 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
         });
       }
 
-      return { gallery };
+      return { gallery: withoutPasswordHash(gallery) };
     }
   );
 
