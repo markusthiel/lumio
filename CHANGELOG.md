@@ -37,13 +37,13 @@ Only for installations with Stripe; everyone else has nothing to do. Two databas
 - Online orders that stay unpaid for seven days are now cancelled, including existing ones. Lumio asks Stripe first, so paid orders are recorded instead.
 
 ### Fixed
-- Print shop: online payments are recorded. The webhook was only available with `BILLING_ENABLED`, had no signing secret for connected accounts, and its handlers failed on every event.
-- Print shop: a payment is only recorded when connected account, PaymentIntent, amount and currency match the order. Events of connected accounts no longer reach the subscription handlers.
-- Print shop: a declined card no longer cancels the order. Cancelling an order or marking it as paid by hand first cancels the open payment and is refused if the customer has already paid. If Stripe says the payment can no longer be reached (other keys, closed account), or no key is set, the order can still be closed and its history shows why. A payment that arrives for a closed order is stored, reported to the studio and can be refunded.
-- Print shop: an order only becomes "refunded" when Stripe has confirmed the refund; errors are shown. Refunds made outside Lumio can be recorded. Orders paid online can no longer be cancelled without a refund.
-- Print shop: customers no longer see an order confirmation for an online order they were never able to pay for.
-- Stripe events that failed or got stuck are processed again, up to five times within three days.
-- Print shop: the order history shows readable details instead of `[object Object]`.
+- Print shop: online payments are recorded. The webhook was only available with `BILLING_ENABLED`, had no signing secret for connected accounts, and its handlers failed on every event. (#179)
+- Print shop: a payment is only recorded when connected account, PaymentIntent, amount and currency match the order. Events of connected accounts no longer reach the subscription handlers. (#179)
+- Print shop: a declined card no longer cancels the order. Cancelling an order or marking it as paid by hand first cancels the open payment and is refused if the customer has already paid. If Stripe says the payment can no longer be reached (other keys, closed account), or no key is set, the order can still be closed and its history shows why. A payment that arrives for a closed order is stored, reported to the studio and can be refunded. (#179)
+- Print shop: an order only becomes "refunded" when Stripe has confirmed the refund; errors are shown. Refunds made outside Lumio can be recorded. Orders paid online can no longer be cancelled without a refund. (#179)
+- Print shop: customers no longer see an order confirmation for an online order they were never able to pay for. (#179)
+- Stripe events that failed or got stuck are processed again, up to five times within three days. (#179)
+- Print shop: the order history shows readable details instead of `[object Object]`. (#179)
 
 ## [0.121.0] - 2026-12-22
 
