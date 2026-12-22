@@ -185,6 +185,10 @@ export const it: LocaleDict = {
       "Non è stato possibile preparare il download. Riprova; se continua a non funzionare, contatta lo studio.",
     exportBuildFailed:
       "Non è stato possibile creare questo archivio della galleria. Le altre gallerie non sono interessate.",
+    imageTooLarge:
+      "Questa immagine o questo video ha troppi pixel per essere elaborato. Carica una versione più piccola.",
+    fileProcessingCrashed:
+      "Non è stato possibile elaborare questo file: diversi tentativi sono stati interrotti. Controlla il file e caricalo di nuovo.",
   },
 
   nav: {

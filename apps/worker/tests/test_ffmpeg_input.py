@@ -123,7 +123,8 @@ def test_local_input_args_whitelist_protocols_and_demuxers():
 def test_remote_input_args_only_allow_the_urls_own_scheme(url, protocols):
     args = ffmpeg_input.remote_input_args(url, formats=ffmpeg_input.MP4_FORMATS)
     assert args == ["-protocol_whitelist", protocols,
-                    "-format_whitelist", ffmpeg_input.MP4_FORMATS, "-i", url]
+                    "-format_whitelist", ffmpeg_input.MP4_FORMATS,
+                    "-max_pixels", str(ffmpeg_input.MAX_VIDEO_PIXELS), "-i", url]
 
 
 @pytest.mark.parametrize("url", ["file:///etc/passwd", "concat:a|b", "rtmp://x/y", "/etc/passwd"])

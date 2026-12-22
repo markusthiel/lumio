@@ -11,6 +11,8 @@ Strategy (speed > absolute quality):
   3. Fallback: full demosaic via rawpy.postprocess (takes seconds) with
      use_camera_wb=True for a usable camera white balance.
 
+These steps run in a separate, limited process, see raw_decoder.py.
+
 The final renditions (thumb/preview/web) are then derived from the
 preview JPEG with libvips -- the exact same code as for standard images,
 invoked via _generate_renditions_from_path.
@@ -33,8 +35,11 @@ from db import (
     set_taken_at,
     upsert_rendition,
 )
+from error_codes import IMAGE_TOO_LARGE
 from exif_meta import extract_all
 from hashing import sha256_file
+from image_limits import ImageTooLargeError
+from raw_decoder import decode_raw
 from rt import file_status as _publish_status
 from storage import download_to_file, rendition_key, upload_file
 from watermark_queue import queue_watermark
@@ -71,6 +76,15 @@ def generate_raw_preview(self, file_id: str) -> dict:
     try:
         _process(file_row)
         return {"file_id": file_id, "status": "ready"}
+    except ImageTooLargeError as err:
+        # Another attempt would fail the same way, see process_file.
+        log.warning("process_raw.image_too_large", file_id=file_id, err=str(err))
+        try:
+            status = mark_file_failed(file_id, IMAGE_TOO_LARGE) or "failed"
+            _publish_status(file_row["gallery_id"], file_id, status)
+        except Exception as mark_err:
+            raise self.retry(exc=err) from mark_err
+        return {"file_id": file_id, "status": "failed"}
     except Exception as err:
         log.exception("process_raw.failed", file_id=file_id, err=str(err))
         try:
@@ -83,10 +97,6 @@ def generate_raw_preview(self, file_id: str) -> dict:
 
 def _process(file_row: dict) -> None:
     """Decodes RAW -> JPEG preview -> three renditions, same as process_file."""
-    # Kept on purpose: fail fast with ImportError if the RAW libs are missing.
-    import imageio.v3 as iio  # noqa: F401
-    import rawpy  # noqa: F401
-
     file_id = file_row["id"]
     tenant_id = file_row["tenant_id"]
     gallery_id = file_row["gallery_id"]
@@ -117,8 +127,8 @@ def _process(file_row: dict) -> None:
         )
 
         preview_jpeg_path = os.path.join(tmp, "preview.jpg")
-        method = _extract_or_demosaic(src_path, preview_jpeg_path)
-        log.info("process_raw.decoded", file_id=file_id, method=method)
+        raw = decode_raw(src_path, preview_jpeg_path)
+        log.info("process_raw.decoded", file_id=file_id, method=raw.method)
 
         # Derive the renditions from the preview -- identical pipeline to
         # process_file, except the source is already a JPEG.
@@ -143,11 +153,10 @@ def _process(file_row: dict) -> None:
         )
 
         # Width/height of the original -- for the embedded preview that's
-        # not necessarily the real sensor size. We use rawpy for the
-        # actual sensor dimensions.
-        orig_w, orig_h = _read_sensor_size(src_path)
-        final_w = orig_w or src_w
-        final_h = orig_h or src_h
+        # not necessarily the real sensor size, so the decoder reports
+        # the actual sensor dimensions.
+        final_w = raw.width or src_w
+        final_h = raw.height or src_h
         status = mark_file_ready(
             file_id, final_w, final_h, sha256=src_sha,
             original_md5=original_md5, original_size=original_size,
@@ -168,57 +177,6 @@ def _process(file_row: dict) -> None:
         except Exception as err:
             log.warning("process_raw.auto_tag_enqueue_failed",
                         file_id=file_id, err=str(err))
-
-
-def _extract_or_demosaic(src_path: str, out_jpeg: str) -> str:
-    """Writes either the embedded preview or a demosaiced full image as
-    JPEG to `out_jpeg`. Returns the method used ("embedded_jpeg",
-    "embedded_bitmap", "demosaic")."""
-    import imageio.v3 as iio
-    import rawpy
-
-    with rawpy.imread(src_path) as raw:
-        # 1. Try the embedded preview
-        try:
-            thumb = raw.extract_thumb()
-            if thumb.format == rawpy.ThumbFormat.JPEG:
-                with open(out_jpeg, "wb") as f:
-                    f.write(thumb.data)
-                return "embedded_jpeg"
-            elif thumb.format == rawpy.ThumbFormat.BITMAP:
-                # ndarray -> JPEG via imageio
-                iio.imwrite(out_jpeg, thumb.data, extension=".jpg", quality=92)
-                return "embedded_bitmap"
-        except rawpy.LibRawNoThumbnailError:
-            log.info("process_raw.no_embedded_thumb")
-        except rawpy.LibRawUnsupportedThumbnailError:
-            log.info("process_raw.unsupported_embedded_thumb")
-        except Exception as err:
-            # Defensive -- some builds throw other exceptions
-            log.warning("process_raw.thumb_extract_failed", err=str(err))
-
-        # 2. Full demosaic -- slow, but reliable
-        rgb = raw.postprocess(
-            use_camera_wb=True,
-            no_auto_bright=False,
-            output_bps=8,
-        )
-        iio.imwrite(out_jpeg, rgb, extension=".jpg", quality=92)
-        return "demosaic"
-
-
-def _read_sensor_size(src_path: str) -> tuple[int | None, int | None]:
-    """Reads the real sensor dimensions from the RAW. Robust against errors."""
-    import rawpy
-    try:
-        with rawpy.imread(src_path) as raw:
-            sizes = raw.sizes
-            return (
-                int(sizes.width or 0) or None,
-                int(sizes.height or 0) or None,
-            )
-    except Exception:
-        return (None, None)
 
 
 def _store_photo_meta(file_id: str, meta) -> None:

@@ -19,7 +19,7 @@ Log — dort steht sie vollstaendig und mit Stacktrace, wo sie hingehoert.
 
 Neuen Code ergaenzen: hier eine Konstante anlegen, in ``classify()``
 einordnen falls automatisch erkennbar, und ``apiError.<camelCase>`` in
-en/de/it ergaenzen. Die i18n-Pruefung im Frontend meldet fehlende Keys.
+en/de/it/fr/fi ergaenzen. Die i18n-Pruefung im Frontend meldet fehlende Keys.
 """
 
 from __future__ import annotations
@@ -43,6 +43,12 @@ ZIP_BUILD_FAILED = "zip_build_failed"
 
 #: Export eines einzelnen Galerie-Archivs fehlgeschlagen.
 EXPORT_BUILD_FAILED = "export_build_failed"
+
+#: The image or video has more pixels than the worker decodes.
+IMAGE_TOO_LARGE = "image_too_large"
+
+#: The worker process died several times while working on the file.
+FILE_PROCESSING_CRASHED = "file_processing_crashed"
 
 
 def classify(err: BaseException, default: str) -> str:

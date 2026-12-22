@@ -16,11 +16,18 @@ import os
 
 import structlog
 from celery import Celery
+from celery.signals import worker_process_init
 from dotenv import load_dotenv
 
+from isolation import make_undumpable
+from redelivery import CountedTask
 from version import __version__
 
 load_dotenv()
+
+# Before any upload is processed: decoders running as the same user must not
+# read this process's environment, see isolation.py.
+make_undumpable()
 
 REDIS_URL = os.environ.get("REDIS_URL", "redis://redis:6379")
 CONCURRENCY = int(os.environ.get("WORKER_CONCURRENCY", "4"))
@@ -77,6 +84,7 @@ app = Celery(
     "lumio",
     broker=REDIS_URL,
     backend=REDIS_URL,
+    task_cls=CountedTask,
     include=[
         "tasks.process_file",
         "tasks.process_pdf",
@@ -108,6 +116,7 @@ app.conf.update(
     timezone="UTC",
     enable_utc=True,
     task_acks_late=True,
+    # Celery itself redelivers without a limit; redelivery.py adds one.
     task_reject_on_worker_lost=True,
     # See task_time_limits(). Without these, a hung ffmpeg held a worker slot
     # forever, and a task running longer than an hour was started a second
@@ -136,6 +145,14 @@ app.conf.update(
     },
     task_default_queue="default",
 )
+
+
+@worker_process_init.connect
+def _guard_pool_process(**_kwargs) -> None:
+    # A forked pool process inherits the flag; set it again so this does not
+    # depend on how the pool starts its processes.
+    make_undumpable()
+
 
 if __name__ == "__main__":
     log.info("starting_worker", concurrency=CONCURRENCY)

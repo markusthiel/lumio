@@ -49,8 +49,11 @@ from db import (
     upsert_rendition,
 )
 from encoder_profile import profile_for
-from ffmpeg_input import JPEG_FORMATS, local_input_args
+from error_codes import IMAGE_TOO_LARGE
+from ffmpeg_input import JPEG_FORMATS, MAX_VIDEO_PIXELS, local_input_args
 from hashing import sha256_file
+from image_limits import ImageTooLargeError
+from isolation import tool_env
 from rt import file_status as _publish_status
 from storage import (
     download_to_file,
@@ -166,6 +169,15 @@ def transcode_video(self, file_id: str) -> dict:
             # Must not mask the timeout itself.
             log.exception("process_video.mark_failed_failed", file_id=file_id)
         raise
+    except ImageTooLargeError as err:
+        # Another attempt would fail the same way, see process_file.
+        log.warning("process_video.image_too_large", file_id=file_id, err=str(err))
+        try:
+            status = mark_file_failed(file_id, IMAGE_TOO_LARGE) or "failed"
+            _publish_status(file_row["gallery_id"], file_id, status)
+        except Exception as mark_err:
+            raise self.retry(exc=err) from mark_err
+        return {"file_id": file_id, "status": "failed"}
     except Exception as err:
         log.exception("process_video.failed", file_id=file_id)
         try:
@@ -333,20 +345,29 @@ def _process(file_row: dict) -> None:
 # ---------------------------------------------------------------------------
 # ffprobe
 # ---------------------------------------------------------------------------
+# ffmpeg's own words when a frame exceeds -max_pixels.
+_OVER_PIXEL_LIMIT = "exceeds specified max pixel count"
+
+
 def _probe(path: Path) -> dict:
     """Gibt {duration_s, width, height, has_audio} zurück."""
-    result = subprocess.run(
-        [
-            "ffprobe", "-v", "error",
-            # SSRF/LFI hardening: local file only, real video demuxers
-            # only (no playlists), see ffmpeg_input.py.
-            *local_input_args(path),
-            "-show_format", "-show_streams",
-            "-of", "json",
-        ],
-        capture_output=True, text=True, check=True,
-        timeout=FFPROBE_TIMEOUT_S,
-    )
+    try:
+        result = subprocess.run(
+            [
+                "ffprobe", "-v", "error",
+                # SSRF/LFI hardening: local file only, real video demuxers
+                # only (no playlists), see ffmpeg_input.py.
+                *local_input_args(path),
+                "-show_format", "-show_streams",
+                "-of", "json",
+            ],
+            capture_output=True, text=True, check=True, env=tool_env(),
+            timeout=FFPROBE_TIMEOUT_S,
+        )
+    except subprocess.CalledProcessError as err:
+        if _OVER_PIXEL_LIMIT in (err.stderr or ""):
+            raise ImageTooLargeError("video frame over the pixel limit") from err
+        raise
     data = json.loads(result.stdout)
     streams = data.get("streams", [])
     fmt = data.get("format", {})
@@ -357,6 +378,13 @@ def _probe(path: Path) -> dict:
     duration_s = float(fmt.get("duration", "0"))
     width = int(video_stream.get("width", 0)) if video_stream else 0
     height = int(video_stream.get("height", 0)) if video_stream else 0
+    # For some codecs (MJPEG, ProRes) ffprobe succeeds nevertheless and
+    # reports 0x0.
+    if not width * height and _OVER_PIXEL_LIMIT in (result.stderr or ""):
+        raise ImageTooLargeError("video frame over the pixel limit")
+    # Not every decoder is opened by ffprobe, so check the declared size too.
+    if width * height > MAX_VIDEO_PIXELS:
+        raise ImageTooLargeError(f"video frame too large: {width}x{height}")
 
     return {
         "duration_s": duration_s,
@@ -381,6 +409,7 @@ def _make_poster(src: Path, dest: Path, timestamp_s: float) -> None:
             str(dest),
         ],
         check=True,
+        env=tool_env(),
         timeout=FFMPEG_FRAME_TIMEOUT_S,
     )
 
@@ -553,7 +582,7 @@ def _run_ffmpeg(cmd: list[str], *,
     """
     try:
         subprocess.run(cmd, check=True, stderr=subprocess.PIPE, text=True,
-                       timeout=timeout)
+                       env=tool_env(), timeout=timeout)
     except subprocess.CalledProcessError as err:
         log.error("process_video.ffmpeg_stderr",
                   returncode=err.returncode,
@@ -648,6 +677,7 @@ def _make_sprite(src: Path, dest: Path, duration_s: float) -> dict | None:
                 str(dest),
             ],
             check=True,
+            env=tool_env(),
             # Decodes the whole video (fps filter), so it gets the same
             # budget as an encode, not the short probe timeout.
             timeout=FFMPEG_ENCODE_TIMEOUT_S,
@@ -670,6 +700,7 @@ def _make_sprite(src: Path, dest: Path, duration_s: float) -> dict | None:
              "-show_entries", "stream=width,height",
              "-of", "csv=p=0:s=x"],
             text=True,
+            env=tool_env(),
             timeout=FFPROBE_TIMEOUT_S,
         ).strip()
         _sheet_w, sheet_h = (int(x) for x in out.split("x"))

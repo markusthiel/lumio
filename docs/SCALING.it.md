@@ -277,7 +277,7 @@ La rete privata non è end-to-end. Esegui `ip addr | grep 10.0.0` su entrambi i 
 Controlla se `mingle: sync` ha funzionato. Se `mingle: all alone`, il nodo non vede la coda — di solito una connessione Redis sbagliata o mancante. Controlla anche: c'è effettivamente carico sul server principale? Con una coda vuota, il silenzio è normale.
 
 **`SecurityWarning: running with superuser privileges`**
-Solo un avviso, non un errore. I worker girano come root nel container (come sul server principale). Non critico.
+Sul nodo gira ancora una vecchia immagine del worker. Da v0.110.0 i worker girano come utente non privilegiato `lumio` (UID 10001), l'immagine per l'auto-tagging IA dalla versione successiva a v0.120.0. Aggiorna il nodo, vedi [Aggiornamenti sul nodo worker](#aggiornamenti-sul-nodo-worker).
 
 **Le immagini vengono elaborate ma mancano le rendition**
 Le credenziali S3 sul nodo worker non corrispondono a quelle del server principale, oppure bucket/endpoint sbagliati. Il worker allora scrive nel vuoto. Confronta `.env.worker` con il `.env` principale.

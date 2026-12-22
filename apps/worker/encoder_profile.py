@@ -29,6 +29,8 @@ from typing import Literal
 
 import structlog
 
+from isolation import tool_env
+
 log = structlog.get_logger(__name__)
 
 EncoderName = Literal["nvenc", "qsv", "vaapi", "software"]
@@ -44,7 +46,7 @@ def _detect_available() -> set[str]:
     try:
         out = subprocess.check_output(
             ["ffmpeg", "-hide_banner", "-encoders"],
-            text=True, stderr=subprocess.DEVNULL,
+            text=True, stderr=subprocess.DEVNULL, env=tool_env(),
             timeout=30,  # only lists the build's encoders
         )
     except Exception as err:

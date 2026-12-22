@@ -32,6 +32,7 @@ from app import app  # isort: skip
 import db
 import storage
 from ffmpeg_input import MP4_FORMATS, remote_input_args
+from isolation import tool_env
 
 log = structlog.get_logger("lumio.render_comment_snapshot")
 
@@ -222,7 +223,7 @@ def _video_frame(file_id: str, t: float, tmpdir: str) -> Image.Image | None:
         "-vf", f"scale='min({MAX_EDGE},iw)':-2",
         "-q:v", "3", out,
     ]
-    subprocess.run(cmd, check=True, timeout=60,
+    subprocess.run(cmd, check=True, timeout=60, env=tool_env(),
                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     if not os.path.exists(out):
         return None

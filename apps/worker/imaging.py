@@ -22,6 +22,7 @@ import threading
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
+from image_limits import check_image_size
 from tiff_guard import check_tiff
 
 # The only libvips loaders an upload may reach. libvips picks the loader
@@ -97,21 +98,39 @@ def vips():
     return pyvips
 
 
-def open_image(src_path: str | Path, **kwargs):
+# Bytes per sample of the libvips band formats.
+_SAMPLE_BYTES = {
+    "uchar": 1, "char": 1, "ushort": 2, "short": 2, "uint": 4, "int": 4,
+    "float": 4, "complex": 8, "double": 8, "dpcomplex": 16,
+}
+
+
+def _checked(img, known_pixels: int = 0):
+    """Raises ImageTooLargeError if decoding `img` would need too much
+    memory. Opening an image only reads its header, so nothing has been
+    decoded yet."""
+    check_image_size(img.width, img.height, img.bands,
+                     _SAMPLE_BYTES.get(img.format, 16), known_pixels)
+    return img
+
+
+def open_image(src_path: str | Path, *, known_pixels: int = 0, **kwargs):
     """The only way worker code opens an image file with libvips (a test
     enforces it). Refuses TIFFs with compressions the worker does not
-    decode (see tiff_guard) before libvips sees the file."""
+    decode (see tiff_guard) before libvips sees the file, and images over
+    the size limit (see image_limits, also for `known_pixels`) before they
+    are decoded."""
     pyvips = vips()
     with open(src_path, "rb") as fh:
         check_tiff(fh)
-    return pyvips.Image.new_from_file(str(src_path), **kwargs)
+    return _checked(pyvips.Image.new_from_file(str(src_path), **kwargs), known_pixels)
 
 
 def open_image_buffer(data: bytes, options: str = "", **kwargs):
     """Like open_image() for an in-memory image."""
     pyvips = vips()
     check_tiff(io.BytesIO(data))
-    return pyvips.Image.new_from_buffer(data, options, **kwargs)
+    return _checked(pyvips.Image.new_from_buffer(data, options, **kwargs))
 
 
 def probe_dimensions(src_path: str | Path, autorotate: bool = True) -> tuple[int, int]:
@@ -216,6 +235,7 @@ def render_print_crop(
     out_path: str | Path,
     crop: dict,
     quality: int = 95,
+    known_pixels: int = 0,
 ) -> tuple[int, int]:
     """Schneidet ``crop`` aus dem Original und schreibt ein druckfertiges
     JPEG in voller Aufloesung (#55).
@@ -238,7 +258,7 @@ def render_print_crop(
 
     :returns: ``(width, height)`` der geschriebenen Datei.
     """
-    img = open_image(src_path, access="sequential")
+    img = open_image(src_path, access="sequential", known_pixels=known_pixels)
     img = img.autorot()
 
     w, h = img.width, img.height

@@ -19,6 +19,8 @@ Fall schlägt die Verarbeitung kontrolliert fehl (File wird ``failed``).
 """
 from __future__ import annotations
 
+from image_limits import ImageTooLargeError
+
 PSD_MAGIC = b"8BPS"  # gilt für .psd und .psb
 
 # Largest composite we flatten, in pixels. Pillow holds the whole composite
@@ -31,7 +33,7 @@ PSD_MAGIC = b"8BPS"  # gilt für .psd und .psb
 PSD_MAX_PIXELS = 250_000_000
 
 
-class PsdTooLargeError(ValueError):
+class PsdTooLargeError(ImageTooLargeError):
     """The PSD declares a composite larger than PSD_MAX_PIXELS.
 
     Deterministic: retrying the file cannot succeed.

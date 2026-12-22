@@ -277,7 +277,7 @@ The `REDIS_URL` in `.env.worker` doesn't contain (or contains the wrong) passwor
 Check whether `mingle: sync` worked. If `mingle: all alone`, the node doesn't see the queue — usually a wrong/missing Redis connection. Also check: is there any load on the main server at all? With an empty queue, silence is normal.
 
 **`SecurityWarning: running with superuser privileges`**
-Just a notice, not an error. Workers run as root in the container (like on the main server). Not critical.
+The node still runs an old worker image. Workers have been running as the unprivileged user `lumio` (UID 10001) since v0.110.0, the image for AI tagging since the version after v0.120.0. Update the node, see [Updates on the worker node](#updates-on-the-worker-node).
 
 **Images are processed but renditions are missing**
 The S3 credentials on the worker node don't match the main server, or the wrong bucket/endpoint. The worker then writes into nothing. Compare `.env.worker` against the main `.env`.

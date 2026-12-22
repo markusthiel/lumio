@@ -185,6 +185,10 @@ export const en = {
       "The download could not be prepared. Please try again; if it keeps failing, contact the studio.",
     exportBuildFailed:
       "This gallery archive could not be created. The other galleries are unaffected.",
+    imageTooLarge:
+      "This image or video has too many pixels to be processed. Please upload a smaller version.",
+    fileProcessingCrashed:
+      "This file could not be processed: several attempts were aborted. Please check the file and upload it again.",
   },
 
   nav: {

@@ -52,7 +52,7 @@ docker compose \
 
 > **Bundled RustFS?** If your `.env` contains `COMPOSE_FILE=…docker-compose.rustfs.yml` (the default since v0.89), add `-f docker-compose.rustfs.yml` right after `-f docker-compose.yml`. See [Storage](STORAGE.md#bundled-storage-rustfs-or-minio).
 
-This swaps the standard worker for one with PyTorch + open_clip_torch. On first start the worker downloads the CLIP model from HuggingFace (~150 MB), which is cached in `lumio_model_cache`.
+This swaps the standard worker for one with PyTorch + open_clip_torch. On first start the worker downloads the CLIP model from HuggingFace (~150 MB), which is cached in `lumio_model_cache`. The container starts as root only to give this volume to the worker's user; the worker itself runs as `lumio` (UID 10001).
 
 Check status:
 
@@ -152,6 +152,8 @@ LUMIO_CLIP_PRETRAINED=openai
 # Higher = fewer but more confident tags. 0.15 is conservative, 0.05 generous.
 LUMIO_CLIP_THRESHOLD=0.08
 ```
+
+The model must be available as `safetensors`; this is the case for all models named here. Other formats can contain program code and are not loaded, the worker then tags without CLIP.
 
 After a change, restart the worker:
 

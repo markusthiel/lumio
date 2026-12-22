@@ -185,6 +185,10 @@ export const de: LocaleDict = {
       "Der Download konnte nicht vorbereitet werden. Bitte versuche es erneut; wenn es weiter fehlschlägt, wende dich an das Studio.",
     exportBuildFailed:
       "Dieses Galerie-Archiv konnte nicht erstellt werden. Die übrigen Galerien sind davon nicht betroffen.",
+    imageTooLarge:
+      "Dieses Bild oder Video hat zu viele Pixel für die Verarbeitung. Bitte lade eine kleinere Version hoch.",
+    fileProcessingCrashed:
+      "Diese Datei konnte nicht verarbeitet werden: Mehrere Versuche wurden abgebrochen. Bitte prüfe die Datei und lade sie erneut hoch.",
   },
 
   nav: {

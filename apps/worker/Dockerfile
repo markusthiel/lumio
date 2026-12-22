@@ -64,17 +64,32 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY . .
 RUN chmod +x entrypoint.sh
 
+# tini and the entrypoint's bash hold the container's environment (database
+# URL, S3 keys). Without read permission on the program file the kernel runs
+# them undumpable, so a decoder running as the same user cannot read that
+# environment through /proc. The worker's Python processes do the same for
+# themselves, see isolation.py.
+RUN chmod 0711 /usr/bin/tini /bin/bash
+
 # Run unprivileged. Everything the worker writes goes through Python's
 # tempfile (TMPDIR, /tmp by default), so the code under /app stays
-# root-owned and read-only. A real home directory keeps tools that cache
-# there (fontconfig, for example) quiet. A TMPDIR mounted from the host must
-# be writable for UID 10001; hardware encoding through /dev/dri needs the
-# host's render group (group_add, see docs/DEVELOPMENT.md, "Hardware video
-# encoding"). NVIDIA device nodes are usable without it.
-RUN useradd --system --uid 10001 --user-group --create-home \
-        --home-dir /home/lumio --shell /usr/sbin/nologin lumio
+# root-owned and read-only. So does the home directory: several programs
+# load code or settings from there (Python, exiftool, boto3), and a
+# decoder taken over by a crafted file could leave something for them. A
+# TMPDIR mounted from the host must be writable for UID 10001; hardware
+# encoding through /dev/dri needs the host's render group (group_add, see
+# docs/DEVELOPMENT.md, "Hardware video encoding"). NVIDIA device nodes are
+# usable without it.
+RUN useradd --system --uid 10001 --user-group --no-create-home \
+        --home-dir /home/lumio --shell /usr/sbin/nologin lumio \
+    && install -d -m 0755 /home/lumio
+ENV PYTHONNOUSERSITE=1
 USER lumio
 
 # Default-Queue + Heavy + IO bedient + Stream-Consumer
-ENTRYPOINT ["/usr/bin/tini", "--"]
+#
+# env starts tini a second time on purpose: the container runtime still holds
+# capabilities when it starts the first program, so the file mode above only
+# takes effect from the next one on. env replaces itself, tini stays PID 1.
+ENTRYPOINT ["/usr/bin/env", "/usr/bin/tini", "--"]
 CMD ["./entrypoint.sh"]

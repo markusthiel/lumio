@@ -75,6 +75,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useErrorText } from "@/lib/error-i18n";
+import { fileErrorText } from "@/lib/file-error-text";
 import { useConfirm } from "@/components/ui/dialogs";
 import { shouldIgnoreShortcut } from "@/lib/keyboard";
 import {
@@ -3313,7 +3314,9 @@ function _FileTile({
             ? `${t("studio.uploadLinks.rejectedBadge")}: ${file.rejectedReason}`
             : t("studio.uploadLinks.rejectedBadge")
           : isFailed
-          ? file.errorMessage ?? "Verarbeitung fehlgeschlagen"
+          ? file.errorMessage
+            ? fileErrorText(t, file.errorMessage)
+            : "Verarbeitung fehlgeschlagen"
           : undefined
       }
       {...(sortMode ? attributes : {})}

@@ -13,7 +13,8 @@ ffmpeg open more than the one input it was given:
   (secrets in /proc/self/environ, config, other tenants' temp files) into
   the rendered output.
 
-So every input gets both a protocol whitelist and a demuxer whitelist.
+So every input gets both a protocol whitelist and a demuxer whitelist, and
+a limit on the frame size, because a decoder keeps many frames in memory.
 Build ffmpeg/ffprobe inputs only through the helpers below; the test
 tests/test_ffmpeg_input.py fails if a module passes "-i" itself.
 """
@@ -46,6 +47,9 @@ _UPLOADED_VIDEO_DEMUXERS = (
 )
 UPLOADED_VIDEO_FORMATS = ",".join(_UPLOADED_VIDEO_DEMUXERS)
 
+# Largest frame ffmpeg decodes: covers 8K (7680x4320) and 8192x8192 VR.
+MAX_VIDEO_PIXELS = 8192 * 8192
+
 # Files the worker wrote itself (web MP4 rendition).
 MP4_FORMATS = "mov,mp4,m4a,3gp,3g2,mj2"
 
@@ -64,6 +68,7 @@ def local_input_args(path: str | PathLike[str], *,
     return [
         "-protocol_whitelist", LOCAL_PROTOCOLS,
         "-format_whitelist", formats,
+        "-max_pixels", str(MAX_VIDEO_PIXELS),
         "-i", str(path),
     ]
 
@@ -81,5 +86,6 @@ def remote_input_args(url: str, *, formats: str) -> list[str]:
     return [
         "-protocol_whitelist", protocols,
         "-format_whitelist", formats,
+        "-max_pixels", str(MAX_VIDEO_PIXELS),
         "-i", url,
     ]

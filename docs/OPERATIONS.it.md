@@ -502,6 +502,29 @@ done
 
 `-At` rende l'output pulito (`A` = unaligned, `t` = tuples only).
 
+### File che il worker rifiuta o abbandona
+
+Due motivi vengono salvati come codice in `files."errorMessage"`; lo studio li mostra tradotti:
+
+| Codice | Significato |
+|---|---|
+| `image_too_large` | Più di 250 megapixel (o oltre 2 GB una volta decodificata), oppure un fotogramma video più grande di 8192 × 8192 pixel. Il controllo avviene sull'header, prima della decodifica. I file RAW vengono rifiutati solo se non contengono un'immagine di anteprima, ma in quel caso anche prima: la decodifica può usare al massimo 4 GB di memoria (in un test 204 megapixel hanno funzionato, 248 no). |
+| `file_processing_crashed` | Il processo del worker è morto tre volte su questo file, di solito per memoria insufficiente. Cercare `redelivery.gave_up` nel log del worker. Deploy e riavvii non contano. |
+
+I file oltre il limite già elaborati da una versione precedente restano invariati e gli ordini di stampa ritagliati continuano a funzionare. I limiti sono costanti in `apps/worker/image_limits.py`, `psd.py` e `ffmpeg_input.py`. Un'immagine da 250 megapixel può comunque richiedere da 2 a 3 GB di memoria per slot del worker. I file compose non impostano un limite di memoria per il worker; su un host condiviso con altri servizi conviene impostarne uno adatto a `WORKER_CONCURRENCY`.
+
+### Cosa può raggiungere il decoder RAW
+
+I file RAW vengono decodificati in un processo separato di breve durata, senza l'ambiente del worker e con limiti su memoria, tempo CPU, dimensione dei file e file aperti. Non può leggere l'URL del database, le chiavi S3 o l'URL di Redis dai processi del worker. Gira però con lo stesso utente nello stesso container; se un file manipolato ne prende il controllo, restano raggiungibili:
+
+- la rete del worker, compreso Redis, che nella configurazione predefinita **non ha password**,
+- i file temporanei dei task in esecuzione nello stesso momento; nell'immagine per l'auto-tagging IA anche la cache dei modelli,
+- gli altri processi del worker: non può leggerli, ma può terminarli. Il container allora si riavvia.
+
+Ciò che può scrivere non viene eseguito in seguito come codice: i file dei programmi, la home del worker e le impostazioni di sistema appartengono a root, e i modelli vengono caricati solo come `safetensors`.
+
+Nell'immagine standard anche i comandi avviati con `docker compose exec` hanno per breve tempo l'ambiente del container. Nell'immagine ML questi girano come root, come l'healthcheck, e il decoder non può leggerli.
+
 ---
 
 ## Backfill del worker

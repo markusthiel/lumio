@@ -185,6 +185,10 @@ export const fr = {
       "Le téléchargement n'a pas pu être préparé. Veuillez réessayer ; s'il continue d'échouer, contactez le studio.",
     exportBuildFailed:
       "Cette archive de galerie n'a pas pu être créée. Les autres galeries ne sont pas concernées.",
+    imageTooLarge:
+      "Cette image ou cette vidéo contient trop de pixels pour être traitée. Veuillez envoyer une version plus petite.",
+    fileProcessingCrashed:
+      "Ce fichier n'a pas pu être traité : plusieurs tentatives ont été interrompues. Veuillez vérifier le fichier et l'envoyer à nouveau.",
   },
 
   nav: {

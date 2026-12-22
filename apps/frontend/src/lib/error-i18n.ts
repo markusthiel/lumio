@@ -24,16 +24,8 @@
  */
 import { ApiError } from "@/lib/api";
 import { blockedFileNames } from "@/lib/blocked-files";
+import { camel } from "@/lib/file-error-text";
 import { useT } from "@/lib/i18n";
-
-/** "wrong_current_password" -> "wrongCurrentPassword" */
-function camel(code: string): string {
-  return code
-    .split(/[_-]/)
-    .filter(Boolean)
-    .map((part, i) => (i === 0 ? part : part[0].toUpperCase() + part.slice(1)))
-    .join("");
-}
 
 export interface ErrorTextResolver {
   /**

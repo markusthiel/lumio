@@ -73,21 +73,36 @@ RUN ARCH="${TARGETARCH:-$(dpkg --print-architecture)}" \
                -r requirements-ml.txt; \
        fi
 
+# Same unprivileged user as in the standard image, with a home directory that
+# belongs to root (see the comments there).
+RUN useradd --system --uid 10001 --user-group --no-create-home \
+        --home-dir /home/lumio --shell /usr/sbin/nologin lumio \
+    && install -d -m 0755 /home/lumio
+ENV PYTHONNOUSERSITE=1
+
 # Modell-Cache-Verzeichnis. Wird beim ersten Job befuellt; via Volume
-# mountbar fuer Persistenz ueber Container-Restarts.
-RUN mkdir -p /tmp/lumio_models
+# mountbar fuer Persistenz ueber Container-Restarts. A new volume takes the
+# owner over from here, an existing one is handled by entrypoint-ml.sh.
+RUN install -d -o lumio -g lumio /tmp/lumio_models
 
 COPY apps/worker /app
 
-# Health-Check identisch zum Standard-Worker
+# Healthy while Celery runs. The pattern must match the command in entrypoint.sh.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD ps aux | grep -v grep | grep -q "celery worker" || exit 1
+    CMD ps aux | grep -v grep | grep -q "celery -A app worker" || exit 1
 
-# WICHTIG: gleicher Entrypoint wie das Standard-Worker-Image. Der
+# WICHTIG: gleiches Startskript wie das Standard-Worker-Image. Das
 # entrypoint.sh startet Celery UND den Stream-Consumer parallel.
 # Wenn wir hier nur 'celery worker' starten wuerden, kaemen Stream-Jobs
 # (z.B. Re-Tag-Galerie aus dem Studio) nie an — die Tasks waeren zwar
 # registriert, aber kein Prozess wuerde sie aus Redis lesen.
-RUN chmod +x /app/entrypoint.sh
-ENTRYPOINT ["tini", "--"]
+RUN chmod +x /app/entrypoint.sh /app/entrypoint-ml.sh
+
+# Hide the environment of tini and bash from decoders, as in the standard
+# image (see the comment there).
+RUN chmod 0711 /usr/bin/tini /bin/bash
+
+# No USER line: entrypoint-ml.sh starts as root to hand an existing model
+# cache over, then switches to lumio and starts tini and the command below.
+ENTRYPOINT ["/app/entrypoint-ml.sh"]
 CMD ["/app/entrypoint.sh"]
