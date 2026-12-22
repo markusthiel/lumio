@@ -2,6 +2,8 @@ import Fastify from "fastify";
 import rateLimit from "@fastify/rate-limit";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { CheckoutValidationError } from "../services/print/customer-data.js";
+
 import {
   hashConfirmationToken,
   newConfirmationToken,
@@ -20,6 +22,7 @@ const printOrderFindFirst = vi.hoisted(() => vi.fn());
 const printOrderFindUnique = vi.hoisted(() => vi.fn());
 const redisFails = vi.hoisted(() => ({ on: false }));
 const createOrder = vi.hoisted(() => vi.fn());
+const priceCart = vi.hoisted(() => vi.fn());
 const createPaymentIntentForOrder = vi.hoisted(() => vi.fn());
 
 vi.mock("../db.js", () => ({
@@ -38,7 +41,7 @@ vi.mock("../services/feature-flags.js", () => ({ isFeatureEnabled }));
 vi.mock("./galleries.js", () => ({ loadVisitor }));
 vi.mock("../services/print/orders.js", () => ({
   createOrder,
-  priceCart: vi.fn(),
+  priceCart,
 }));
 vi.mock("../services/print/payment.js", () => ({ createPaymentIntentForOrder }));
 vi.mock("../services/print/providers.js", () => ({
@@ -318,6 +321,23 @@ describe("POST /g/:slug/print-shop/checkout", () => {
       expect(res.json().confirmationToken).toBe(tokenA.token);
     }
   );
+
+  it.each([
+    ["checkout", createOrder, { ...body, paymentMode: "offline_invoice" }],
+    ["price", priceCart, { items: body.items, shippingMethodId: null }],
+  ])("%s names a photo that is no longer available by its code", async (path, fn, payload) => {
+    fn.mockRejectedValueOnce(
+      new CheckoutValidationError("photo_unavailable", "A photo is no longer available.")
+    );
+    const app = await buildApp();
+    const res = await app.inject({
+      method: "POST",
+      url: `/g/demo/print-shop/${path}`,
+      payload,
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe("photo_unavailable");
+  });
 });
 
 describe("POST /g/:slug/print-shop/order/:orderNumber/lookup (e-mail check)", () => {

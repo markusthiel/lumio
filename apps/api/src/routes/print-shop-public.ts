@@ -284,6 +284,9 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
         });
         return result;
       } catch (err) {
+        if (err instanceof CheckoutValidationError) {
+          return reply.status(400).send({ error: err.code, message: err.message });
+        }
         return reply.status(400).send({
           error: "price_failed",
           message: err instanceof Error ? err.message : "Fehler",

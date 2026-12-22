@@ -31,7 +31,8 @@ export type CheckoutValidationCode =
   | "invalid_e_address"
   | "invoice_details_required"
   | "invalid_phone"
-  | "phone_required";
+  | "phone_required"
+  | "photo_unavailable";
 
 /** Error with a stable code — the public route passes it through as the
  *  `error` field and the frontend translates it via `apiError.<code>`. */
