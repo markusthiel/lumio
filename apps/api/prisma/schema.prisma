@@ -1294,7 +1294,7 @@ model BillingSubscription {
   planId             String   @db.Uuid
   plan               BillingPlan @relation(fields: [planId], references: [id])
   
-  status             String   // trialing | active | past_due | canceled | unpaid
+  status             String   // Stripe's status: trialing | active | past_due | canceled | unpaid | paused | incomplete_expired
   billingInterval    String   // monthly | yearly
 
   // Manuell zugewiesenes Gratis-Abo (Partner/Goodwill). Wenn true: kein
@@ -1306,6 +1306,10 @@ model BillingSubscription {
   // Stripe
   stripeCustomerId   String?
   stripeSubscriptionId String? @unique
+  // When Stripe created the subscription, and the time of the newest event
+  // applied to this row. Events arrive in any order; older ones are ignored.
+  stripeSubscriptionCreatedAt DateTime?
+  stripeStateAt               DateTime?
 
   // Subscription-Item-IDs — jedes Stripe-Subscription-Item entspricht
   // einer Price (Plan oder Storage-Pack). Wir tracken sie separat,

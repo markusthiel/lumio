@@ -134,6 +134,15 @@ class Studio:
             **kw,
         }
 
+    def invoice(self, sub_id: str = "sub_1", **kw) -> dict:
+        details = {"subscription": self.subscription(sub_id)["id"]}
+        return {
+            "id": "in_1",
+            "customer": self.customer,
+            "parent": {"type": "subscription_details", "subscription_details": details},
+            **kw,
+        }
+
     def sub_event(self, what: str, at: datetime = NOW, previous=None, **kw) -> dict:
         return self.event(
             f"customer.subscription.{what}", self.subscription(**kw), at, previous
@@ -337,3 +346,202 @@ def test_billing_run_waits_for_a_reactivation_in_progress(studio, billing):
         run.join(10)
     assert studio.tenant["status"] == "active"
     assert studio.gallery_status(gallery) == "live"
+
+
+# --- events by state, not by arrival ------------------------------------------
+def test_late_end_of_an_old_subscription_does_not_end_the_new_one(studio):
+    studio.sub_event("updated", at=ago(minutes=30), sub_id="sub_1")
+    studio.sub_event("created", at=ago(minutes=10), sub_id="sub_2", created=ago(minutes=10))
+    studio.sub_event("deleted", at=ago(minutes=5), sub_id="sub_1", status="canceled")
+    assert studio.sub["status"] == "active"
+    assert studio.sub["stripeSubscriptionId"].startswith("sub_2")
+
+
+def test_an_ended_subscription_is_not_adopted_by_a_late_event(studio):
+    """The end can carry an older time than the late event: it is final."""
+    studio.sub_event("created", at=ago(minutes=40), sub_id="sub_1")
+    studio.sub_event("deleted", at=ago(minutes=9), sub_id="sub_2", status="canceled",
+                     created=ago(minutes=30))
+    studio.sub_event("updated", at=ago(minutes=8), sub_id="sub_2", created=ago(minutes=30))
+    assert studio.sub["stripeSubscriptionId"].startswith("sub_1")
+
+
+def test_end_of_the_newer_subscription_falls_back_to_one_that_still_pays(studio):
+    gallery = studio.add_gallery("live")
+    studio.sub_event("updated", at=ago(minutes=50), sub_id="sub_1")
+    studio.sub_event("created", at=ago(minutes=40), sub_id="sub_2",
+                     created=ago(minutes=40), period_end=ago(minutes=6))
+    studio.sub_event("updated", at=ago(minutes=30), sub_id="sub_1")
+    studio.sub_event("deleted", at=ago(minutes=5), sub_id="sub_2", status="canceled",
+                     created=ago(minutes=40), period_end=ago(minutes=6))
+    assert studio.sub["status"] == "active"
+    assert studio.sub["stripeSubscriptionId"].startswith("sub_1")
+    studio.billing.enforce_limits()
+    assert studio.sub["readOnlySince"] is None
+    assert studio.gallery_status(gallery) == "live"
+
+    # The remaining one ends as well.
+    studio.sub_event("deleted", at=ago(minutes=2), sub_id="sub_1", status="canceled")
+    assert studio.sub["status"] == "canceled"
+
+
+def test_no_fallback_to_a_subscription_that_no_longer_pays(studio):
+    studio.sub_event("updated", at=ago(minutes=50), sub_id="sub_0")
+    studio.sub_event("created", at=ago(minutes=40), sub_id="sub_1", created=ago(minutes=40))
+    studio.sub_event("updated", at=ago(minutes=30), sub_id="sub_0", status="unpaid")
+    foreign = studio.subscription(sub_id="sub_x", metadata={})
+    foreign["items"]["data"][0]["price"] = {"id": "price_x", "lookup_key": "hosting"}
+    studio.event("customer.subscription.created", foreign, at=ago(minutes=20))
+    studio.sub_event("deleted", at=ago(minutes=5), sub_id="sub_1", status="canceled")
+    assert studio.sub["status"] == "canceled"
+    assert studio.sub["stripeSubscriptionId"].startswith("sub_1")
+
+
+def test_failed_payment_after_the_end_does_not_reopen_the_subscription(studio):
+    studio.sub_event("updated", at=ago(minutes=30))
+    studio.sub_event("deleted", at=ago(minutes=10), status="canceled")
+    studio.event("invoice.payment_failed", studio.invoice(), at=ago(minutes=5))
+    assert studio.sub["status"] == "canceled"
+
+
+def test_two_events_in_the_same_second_give_the_same_result_in_any_order(studio):
+    active = {"what": "updated", "status": "active", "previous": {"status": "past_due"}}
+    ended = {"what": "deleted", "status": "canceled"}
+    for order in ([active, ended], [ended, active]):
+        studio.set_sub(status="past_due", stripeSubscriptionId=studio.subscription()["id"],
+                       stripeStateAt=ago(hours=1))
+        for event in order:
+            studio.sub_event(**event)
+        assert studio.sub["status"] == "canceled"
+
+
+def test_replayed_events_change_nothing(studio):
+    gallery = studio.add_gallery("live")
+    studio.sub_event("created", at=ago(minutes=30), status="trialing")
+    studio.sub_event("updated", at=ago(minutes=20), status="active")
+    before = studio.sub
+    studio.sub_event("created", at=ago(minutes=30), status="trialing")
+    studio.sub_event("updated", at=ago(minutes=20), status="active")
+    after = studio.sub
+    assert {**before, "updatedAt": 0} == {**after, "updatedAt": 0}
+    assert studio.gallery_status(gallery) == "live"
+    assert studio.sql(
+        'SELECT COUNT(*) AS n FROM events WHERE "tenantId" = %s', studio.id
+    )["n"] == 0
+
+
+def test_retry_of_an_event_older_than_what_an_older_version_applied(studio):
+    """The row has no time yet, but the newer event is on record."""
+    studio.sub_event("deleted", at=ago(minutes=5), status="canceled")
+    studio.set_sub(status="canceled", stripeStateAt=None,
+                   stripeSubscriptionId=studio.subscription()["id"])
+    studio.sub_event("updated", at=ago(minutes=30))
+    assert studio.sub["status"] == "canceled"
+
+
+def test_foreign_subscriptions_of_the_customer_are_ignored(studio):
+    foreign = studio.subscription(sub_id="sub_x", metadata={})
+    foreign["items"]["data"][0]["price"] = {"id": "price_x", "lookup_key": "hosting"}
+    assert studio.event("customer.subscription.created", foreign)["status"] == "processed"
+    other = studio.subscription(sub_id="sub_y", metadata={"lumio_tenant_id": str(uuid.uuid4())})
+    assert studio.event("customer.subscription.created", other)["status"] == "processed"
+    assert studio.sub["stripeSubscriptionId"] is None
+    assert studio.sub["status"] == "trialing"
+
+
+def test_lumio_subscription_with_an_unknown_plan_is_an_error(studio):
+    sub = studio.subscription()
+    sub["items"]["data"][0]["price"]["id"] = "price_unknown"
+    assert studio.event("customer.subscription.created", sub)["status"] == "failed"
+
+
+def test_a_paid_subscription_ends_the_free_plan(studio):
+    studio.set_sub(status="active", comped=True, trialEndsAt=None)
+    studio.sub_event("created")
+    assert studio.sub["comped"] is False
+    studio.sub_event("deleted", status="canceled", at=ahead(seconds=5))
+    studio.set_sub(currentPeriodEnd=ago(days=1))
+    studio.billing.enforce_limits()
+    assert studio.sub["readOnlySince"] is not None
+
+
+# --- how long a studio keeps access -------------------------------------------
+def test_past_due_studio_keeps_access(studio):
+    gallery = studio.add_gallery("live")
+    studio.sub_event("updated", status="past_due", period_end=ago(days=1))
+    studio.event("invoice.payment_failed", studio.invoice())
+    studio.billing.enforce_limits()
+    assert studio.sub["readOnlySince"] is None
+    assert studio.tenant["status"] == "active"
+    assert studio.gallery_status(gallery) == "live"
+
+
+def test_cancelled_studio_keeps_the_period_it_paid_for(studio):
+    end = ahead(days=300)
+    studio.sub_event("updated", at=ago(minutes=5), period_end=end)
+    studio.sub_event("deleted", status="canceled", period_end=end,
+                     cancellation_details={"reason": "cancellation_requested"})
+    studio.billing.enforce_limits()
+    assert studio.sub["readOnlySince"] is None
+    assert studio.sub["currentPeriodEnd"] == end.replace(tzinfo=None)
+
+
+@pytest.mark.parametrize(("left", "kept"), [(300, 30), (9, 9)])
+def test_unpaid_period_is_not_kept_in_full_but_never_cut_below_30_days(studio, left, kept):
+    end = ahead(days=left)
+    studio.sub_event("updated", at=ago(minutes=5), status="past_due", period_end=end)
+    studio.sub_event("deleted", status="canceled", period_end=end,
+                     cancellation_details={"reason": "payment_failed"})
+    assert studio.sub["currentPeriodEnd"] == ahead(days=kept).replace(tzinfo=None)
+    studio.billing.enforce_limits()
+    assert studio.sub["readOnlySince"] is None
+
+
+def test_repeated_unpaid_events_do_not_extend_the_access(studio):
+    end = ahead(days=300)
+    studio.sub_event("updated", at=ago(days=20), status="unpaid", period_end=end)
+    studio.sub_event("updated", status="unpaid", period_end=end)
+    assert studio.sub["currentPeriodEnd"] == ahead(days=10).replace(tzinfo=None)
+
+
+@pytest.mark.parametrize("status", ["unpaid", "paused", "canceled", "incomplete_expired"])
+def test_studio_without_a_running_subscription_becomes_read_only(studio, status):
+    studio.set_sub(status=status, stripeSubscriptionId="sub_z",
+                   currentPeriodEnd=ago(days=1), trialEndsAt=None)
+    studio.billing.enforce_limits()
+    assert studio.sub["readOnlySince"] is not None
+
+
+def test_recovered_studio_is_not_locked_again(studio):
+    gallery = studio.add_gallery("live")
+    studio.sub_event("updated", at=ago(days=40), status="unpaid", period_end=ago(days=35))
+    studio.set_sub(readOnlySince=ago(days=31))
+    studio.billing.enforce_limits()
+    studio.sub_event("updated", status="active")
+    studio.sub_event("updated", at=ago(days=1), status="unpaid", period_end=ago(days=35))
+    studio.billing.enforce_limits()
+    assert studio.sub["readOnlySince"] is None
+    assert studio.tenant["status"] == "active"
+    assert studio.gallery_status(gallery) == "live"
+
+
+# --- invoices -----------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("invoice", "at", "lifted"),
+    [
+        ({}, NOW, True),
+        ({"parent": None, "subscription": "stored"}, NOW, True),  # older API versions
+        ({"parent": None}, NOW, False),  # a one-off invoice
+        ({"sub_id": "sub_9"}, NOW, False),
+        ({}, ago(days=6), False),  # paid before the studio was locked
+    ],
+)
+def test_paid_invoice_lifts_the_lock_of_its_subscription(studio, invoice, at, lifted):
+    studio.set_sub(status="unpaid", stripeSubscriptionId=studio.subscription()["id"],
+                   readOnlySince=ago(days=5), trialEndsAt=None)
+    invoice = dict(invoice)
+    sub_id = invoice.pop("sub_id", "sub_1")
+    if invoice.get("subscription"):
+        invoice["subscription"] = studio.subscription()["id"]
+    studio.event("invoice.paid", studio.invoice(sub_id, **invoice), at=at)
+    assert (studio.sub["readOnlySince"] is None) is lifted

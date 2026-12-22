@@ -17,7 +17,7 @@ und verarbeitet je nach Event-Type:
   - invoice.paid
       -> lifts the restrictions
   - invoice.payment_failed
-      -> Subscription auf 'past_due'
+      -> logged; the status comes with customer.subscription.updated
   - checkout.session.completed
       -> Initial-Sign-up: Tenant <-> Customer mapping persisten
 
@@ -38,7 +38,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import psycopg
@@ -53,6 +53,16 @@ log = structlog.get_logger(__name__)
 # one before. Stripe itself also gives up after three days.
 MAX_EVENT_RETRIES = 5
 MAX_EVENT_AGE_DAYS = 3
+
+# Stripe subscription statuses that never change again.
+ENDED_STATUSES = ("canceled", "incomplete_expired")
+# Statuses in which nothing is paid; the studio becomes read-only when its
+# period is over.
+UNPAID_STATUSES = ("unpaid", "paused")
+# Stripe moves the period on at a renewal even if the payment fails. A studio
+# that never paid for the current period keeps access for at most this long
+# after Stripe gave up, and never longer than the period itself.
+PAYMENT_FAILED_GRACE_DAYS = 30
 
 
 # =============================================================================
@@ -169,14 +179,227 @@ def _reactivate(conn: psycopg.Connection, tenant_id: str) -> None:
     log.info("billing.tenant_reactivated", tenant_id=tenant_id, **details)
 
 
+def _utc(timestamp: int) -> datetime:
+    """A Stripe timestamp as stored in the database (naive UTC)."""
+    return datetime.fromtimestamp(timestamp, tz=UTC).replace(tzinfo=None)
+
+
+def _is_end(event: dict[str, Any]) -> bool:
+    return (
+        event["type"] == "customer.subscription.deleted"
+        or event["data"]["object"]["status"] in ENDED_STATUSES
+    )
+
+
+def _ignore_reason(
+    stored: dict[str, Any] | None, event: dict[str, Any]
+) -> str | None:
+    """Why a subscription event must not change the stored row, or None if it
+    applies. `stored` is the studio's billing_subscriptions row.
+
+    Stripe delivers events in any order, more than once, and for every
+    subscription of the customer, so arrival says nothing. What counts is
+    which subscription the event is about and when it was created."""
+    sub = event["data"]["object"]
+    status = sub["status"]
+    at = _utc(event["created"])
+    ended = _is_end(event)
+    stored_id = stored["stripeSubscriptionId"] if stored else None
+    state_at = stored["stripeStateAt"] if stored else None
+
+    if stored and stored_id == sub["id"]:
+        if ended:
+            return None  # final, whenever it arrives
+        if state_at is None:
+            return None
+        if stored["status"] in ENDED_STATUSES:
+            return "subscription_ended"
+        if at < state_at:
+            return "older_state"
+        if at == state_at:
+            # Stripe's times are in seconds. Within one, only a change that
+            # starts from the stored status is known to be the newer one.
+            if event["type"] == "customer.subscription.created":
+                return "older_state"
+            before = (event["data"].get("previous_attributes") or {}).get("status", status)
+            if stored["status"] not in (status, before):
+                return "older_state"
+        return None
+
+    # Another subscription than the stored one, or the first.
+    if ended or status == "incomplete":
+        return "other_subscription_not_running"
+    if not stored:
+        return None
+    paid = status in ("active", "trialing")
+    if stored_id is None:
+        # A free plan by the super admin only gives way to a paid one.
+        return None if paid or not stored["comped"] else "free_plan"
+    since = stored["stripeSubscriptionCreatedAt"] or stored["currentPeriodStart"]
+    newer_subscription = since is None or _utc(sub["created"]) > since
+    newer_state = state_at is None or at > state_at
+    if stored["status"] in ENDED_STATUSES:
+        return None if newer_subscription or newer_state else "older_state"
+    if not paid:
+        return "other_subscription_running"
+    if newer_subscription:
+        return None
+    if stored["status"] in UNPAID_STATUSES and newer_state:
+        return None
+    return "other_subscription_running"
+
+
+def _newer_event_processed(
+    conn: psycopg.Connection, subscription_id: str, created: int
+) -> bool:
+    """Whether a newer event about this subscription, or its end, was
+    processed already. For subscriptions whose state has no stored time to
+    compare with."""
+    row = conn.execute(
+        """
+        SELECT EXISTS (
+          SELECT 1 FROM stripe_webhook_events
+          WHERE status = 'processed'
+            AND payload #>> '{data,object,id}' = %s
+            AND (
+              type = 'customer.subscription.deleted'
+              OR (
+                type LIKE 'customer.subscription.%%'
+                AND "createdAt" > NOW() - make_interval(days => %s)
+                AND (payload->>'created')::bigint > %s
+              )
+            )
+        ) AS newer
+        """,
+        (subscription_id, MAX_EVENT_AGE_DAYS + 1, created),
+    ).fetchone()
+    return bool(row["newer"])
+
+
+def _lock_subscription(
+    conn: psycopg.Connection, tenant_id: str
+) -> dict[str, Any] | None:
+    """The studio's subscription row, locked until the event is handled."""
+    query = (
+        'SELECT "stripeSubscriptionId", status, comped, "stripeStateAt", '
+        '       "stripeSubscriptionCreatedAt", "currentPeriodStart", '
+        '       "currentPeriodEnd", "readOnlySince" '
+        'FROM billing_subscriptions WHERE "tenantId" = %s FOR UPDATE'
+    )
+    row = conn.execute(query, (tenant_id,)).fetchone()
+    if not row:
+        # Nothing to lock yet: two first events must not both see no row.
+        conn.execute("SELECT id FROM tenants WHERE id = %s FOR UPDATE", (tenant_id,))
+        row = conn.execute(query, (tenant_id,)).fetchone()
+    return row
+
+
+def _is_foreign(
+    stored: dict[str, Any] | None, tenant_id: str, sub: dict[str, Any]
+) -> bool:
+    """A subscription of the same Stripe customer that Lumio did not sell, or
+    that names another studio."""
+    if stored and stored["stripeSubscriptionId"] == sub["id"]:
+        return False
+    owner = (sub.get("metadata") or {}).get("lumio_tenant_id")
+    if owner:
+        return owner != tenant_id
+    return not any(
+        ((item.get("price") or {}).get("lookup_key") or "").startswith("plan_")
+        for item in sub.get("items", {}).get("data", [])
+    )
+
+
+def _other_paid_subscription(
+    conn: psycopg.Connection, tenant_id: str, event: dict[str, Any]
+) -> dict[str, Any] | None:
+    """The newest event of another Lumio subscription of the studio that is
+    still paid for, when the stored one ends. Usually None: a second one only
+    exists if the studio went through the checkout twice."""
+    rows = conn.execute(
+        """
+        SELECT DISTINCT ON (payload #>> '{data,object,id}') payload
+        FROM stripe_webhook_events
+        WHERE "tenantId" = %s
+          AND status = 'processed'
+          AND type LIKE 'customer.subscription.%%'
+          AND payload #>> '{data,object,id}' <> %s
+        ORDER BY payload #>> '{data,object,id}',
+                 (type = 'customer.subscription.deleted') DESC,
+                 (payload->>'created')::bigint DESC
+        """,
+        (tenant_id, event["data"]["object"]["id"]),
+    ).fetchall()
+    paid = []
+    for row in rows:
+        sub = row["payload"]["data"]["object"]
+        ends = [
+            item.get("current_period_end") or sub.get("current_period_end") or 0
+            for item in sub.get("items", {}).get("data", [])
+        ]
+        if (
+            not _is_end(row["payload"])
+            and sub["status"] in ("active", "trialing")
+            and not _is_foreign(None, tenant_id, sub)
+            # A renewal would have sent an event: without one, it is over.
+            and max(ends, default=0) + MAX_EVENT_AGE_DAYS * 86400 > event["created"]
+        ):
+            paid.append(row["payload"])
+    return max(paid, key=lambda e: e["data"]["object"]["created"], default=None)
+
+
+def _unpaid_period_end(
+    period_end: datetime | None, at: datetime
+) -> datetime:
+    limit = at + timedelta(days=PAYMENT_FAILED_GRACE_DAYS)
+    return min(period_end, limit) if period_end else limit
+
+
+def _end_subscription(
+    conn: psycopg.Connection,
+    tenant_id: str,
+    stored: dict[str, Any],
+    event: dict[str, Any],
+) -> None:
+    """The stored subscription is over. A period that was paid for stays
+    usable until its end; enforce_limits locks the studio after that."""
+    sub = event["data"]["object"]
+    at = _utc(event["created"])
+    status = sub["status"] if sub["status"] in ENDED_STATUSES else "canceled"
+    reason = (sub.get("cancellation_details") or {}).get("reason")
+    period_end = stored["currentPeriodEnd"]
+    if stored["status"] not in ENDED_STATUSES and (
+        reason == "payment_failed"
+        or status == "incomplete_expired"
+        or stored["status"] in ("past_due", *UNPAID_STATUSES)
+    ):
+        period_end = _unpaid_period_end(period_end, at)
+    conn.execute(
+        'UPDATE billing_subscriptions '
+        'SET status = %s, comped = FALSE, "currentPeriodEnd" = %s, '
+        '    "stripeStateAt" = GREATEST("stripeStateAt", %s), "updatedAt" = NOW() '
+        'WHERE "tenantId" = %s',
+        (status, period_end, at, tenant_id),
+    )
+    log.info(
+        "stripe.subscription_ended",
+        tenant_id=tenant_id,
+        subscription_id=sub["id"],
+        status=status,
+    )
+
+
 def _sync_subscription(
     conn: psycopg.Connection,
     tenant_id: str,
-    sub: dict[str, Any],
+    stored: dict[str, Any] | None,
+    event: dict[str, Any],
 ) -> None:
     """Aus einem Stripe-Subscription-Object den billing_subscriptions-Row
     upserten. Items werden via price.lookup_key in Plan-Item vs Storage-
-    Pack-Item aufgedröselt."""
+    Pack-Item aufgedröselt. The caller holds the lock on the row and has
+    checked that the event applies."""
+    sub = event["data"]["object"]
     items = sub.get("items", {}).get("data", [])
     plan_item = None
     storage_item = None
@@ -238,17 +461,23 @@ def _sync_subscription(
             f"verfügbare Sub-Keys: {sorted(sub.keys())[:20]}, "
             f"Item-Keys: {sorted(plan_item.keys())[:20]}"
         )
-    period_start = datetime.fromtimestamp(period_start_ts, tz=UTC)
-    period_end = datetime.fromtimestamp(period_end_ts, tz=UTC)
-    trial_end = (
-        datetime.fromtimestamp(sub["trial_end"], tz=UTC)
-        if sub.get("trial_end")
-        else None
-    )
+    period_start = _utc(period_start_ts)
+    period_end = _utc(period_end_ts)
+    trial_end = _utc(sub["trial_end"]) if sub.get("trial_end") else None
 
     storage_item_id = storage_item["id"] if storage_item else None
     cancel_at_period_end = bool(sub.get("cancel_at_period_end"))
     status = sub["status"]
+    if status in UNPAID_STATUSES:
+        period_end = _unpaid_period_end(period_end, _utc(event["created"]))
+        if (
+            stored
+            and stored["stripeSubscriptionId"] == sub["id"]
+            and stored["status"] in UNPAID_STATUSES
+            and stored["currentPeriodEnd"]
+        ):
+            # Still unpaid: another event does not extend the access.
+            period_end = min(period_end, stored["currentPeriodEnd"])
 
     conn.execute(
         '''
@@ -257,14 +486,16 @@ def _sync_subscription(
           "stripeSubscriptionId", "stripePlanItemId",
           "stripeStorageAddonItemId", "storageAddonGib",
           "currentPeriodStart", "currentPeriodEnd",
-          "cancelAtPeriodEnd", "trialEndsAt", "readOnlySince",
+          "cancelAtPeriodEnd", "trialEndsAt",
+          "stripeSubscriptionCreatedAt", "stripeStateAt",
           "createdAt", "updatedAt"
         ) VALUES (
-          %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NULL, NOW(), NOW()
+          %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), NOW()
         )
         ON CONFLICT ("tenantId") DO UPDATE SET
           "planId" = EXCLUDED."planId",
           status = EXCLUDED.status,
+          comped = FALSE,
           "billingInterval" = EXCLUDED."billingInterval",
           "stripeSubscriptionId" = EXCLUDED."stripeSubscriptionId",
           "stripePlanItemId" = EXCLUDED."stripePlanItemId",
@@ -274,6 +505,8 @@ def _sync_subscription(
           "currentPeriodEnd" = EXCLUDED."currentPeriodEnd",
           "cancelAtPeriodEnd" = EXCLUDED."cancelAtPeriodEnd",
           "trialEndsAt" = EXCLUDED."trialEndsAt",
+          "stripeSubscriptionCreatedAt" = EXCLUDED."stripeSubscriptionCreatedAt",
+          "stripeStateAt" = EXCLUDED."stripeStateAt",
           "updatedAt" = NOW()
         ''',
         (
@@ -281,6 +514,7 @@ def _sync_subscription(
             sub["id"], plan_item["id"], storage_item_id,
             storage_addon_gib, period_start, period_end,
             cancel_at_period_end, trial_end,
+            _utc(sub["created"]), _utc(event["created"]),
         ),
     )
     if status in ("active", "trialing"):
@@ -314,22 +548,54 @@ def _handle_subscription_event(
         )
         return None
 
-    if event["type"] == "customer.subscription.deleted":
-        conn.execute(
-            'UPDATE billing_subscriptions '
-            'SET status = %s, "updatedAt" = NOW() '
-            'WHERE "tenantId" = %s',
-            ("canceled", tenant_id),
+    stored = _lock_subscription(conn, tenant_id)
+    if _is_foreign(stored, tenant_id, sub):
+        reason = "foreign_subscription"
+    else:
+        reason = _ignore_reason(stored, event)
+    if (
+        reason is None
+        and not _is_end(event)
+        and not (
+            stored
+            and stored["stripeSubscriptionId"] == sub["id"]
+            and stored["stripeStateAt"]
         )
+        and _newer_event_processed(conn, sub["id"], event["created"])
+    ):
+        reason = "older_state"
+    if reason:
         log.info(
-            "stripe.subscription_deleted",
+            "stripe.subscription.event_ignored",
             tenant_id=tenant_id,
             subscription_id=sub["id"],
+            type=event["type"],
+            status=sub["status"],
+            reason=reason,
         )
+    elif _is_end(event):
+        _end_subscription(conn, tenant_id, stored, event)
+        other = _other_paid_subscription(conn, tenant_id, event)
+        if other:
+            try:
+                with conn.transaction():
+                    _sync_subscription(conn, tenant_id, None, other)
+            except Exception:
+                # The end above must still be stored.
+                log.exception(
+                    "stripe.subscription.fallback_failed", tenant_id=tenant_id
+                )
     else:
-        _sync_subscription(conn, tenant_id, sub)
-
+        _sync_subscription(conn, tenant_id, stored, event)
     return tenant_id
+
+
+def _invoice_subscription_id(invoice: dict[str, Any]) -> str | None:
+    """The subscription an invoice belongs to; None for a one-off invoice."""
+    parent = invoice.get("parent") or {}
+    details = parent.get("subscription_details") or {}
+    # Older API versions have it on the invoice itself.
+    return details.get("subscription") or invoice.get("subscription")
 
 
 def _handle_invoice_paid(
@@ -343,12 +609,17 @@ def _handle_invoice_paid(
     if not tenant_id:
         return None
 
-    paid = conn.execute(
-        'SELECT 1 AS found FROM billing_subscriptions '
-        'WHERE "tenantId" = %s AND status IN (%s, %s) FOR UPDATE',
-        (tenant_id, "past_due", "unpaid"),
-    ).fetchone()
-    if paid:
+    # The status follows with customer.subscription.updated; this only lifts
+    # the lock a little earlier. Not for a payment from before the lock.
+    stored = _lock_subscription(conn, tenant_id)
+    if (
+        stored
+        and stored["stripeSubscriptionId"]
+        and stored["stripeSubscriptionId"] == _invoice_subscription_id(invoice)
+        and stored["status"] in ("past_due", "unpaid")
+        and stored["readOnlySince"]
+        and _utc(event["created"]) > stored["readOnlySince"]
+    ):
         _reactivate(conn, tenant_id)
     log.info(
         "stripe.invoice_paid",
@@ -370,12 +641,8 @@ def _handle_invoice_payment_failed(
     if not tenant_id:
         return None
 
-    conn.execute(
-        'UPDATE billing_subscriptions '
-        'SET status = %s, "updatedAt" = NOW() '
-        'WHERE "tenantId" = %s',
-        ("past_due", tenant_id),
-    )
+    # Only logged: an invoice says nothing about the state of a subscription,
+    # and Stripe sends customer.subscription.updated with the new status.
     log.warning(
         "stripe.invoice_payment_failed",
         tenant_id=tenant_id,
@@ -660,37 +927,27 @@ def _dispatch_event(
 def _is_superseded(
     conn: psycopg.Connection, event_type: str, event: dict[str, Any]
 ) -> bool:
-    """Whether a newer event about the same state has been applied already.
+    """Whether a newer event about the same connected account has been applied
+    already.
 
     Checked for retries only: they run minutes to hours late, and an old
-    subscription or account state must not overwrite a newer one. Payments
-    are facts, not states, and are never skipped."""
-    if event_type.startswith("customer.subscription."):
-        path, newer = "{data,object,customer}", ["customer.subscription.%"]
-    elif event_type in ("invoice.paid", "invoice.payment_failed"):
-        path = "{data,object,customer}"
-        newer = ["customer.subscription.%", "invoice.paid", "invoice.payment_failed"]
-    elif event_type == "account.updated":
-        path, newer = "{account}", ["account.updated"]
-    else:
+    account state must not overwrite a newer one. Subscription events compare
+    their time with the stored state (_ignore_reason). Payments are facts,
+    not states, and are never skipped."""
+    if event_type != "account.updated":
         return False
-    subject = (
-        event.get("account")
-        if event_type == "account.updated"
-        else event["data"]["object"].get("customer")
-    )
     row = conn.execute(
         """
         SELECT EXISTS (
           SELECT 1 FROM stripe_webhook_events
           WHERE status = 'processed'
             AND "createdAt" > NOW() - make_interval(days => %s)
-            AND type LIKE ANY(%s)
-            AND payload #>> %s::text[] = %s
+            AND type = 'account.updated'
+            AND payload->>'account' = %s
             AND (payload->>'created')::bigint > %s
         ) AS superseded
         """,
-        (MAX_EVENT_AGE_DAYS + 1, newer, path, subject, event["created"]),
+        (MAX_EVENT_AGE_DAYS + 1, event.get("account"), event["created"]),
     ).fetchone()
     return bool(row["superseded"])
 
@@ -883,7 +1140,7 @@ def enforce_limits() -> dict:
                 tenant_id=str(row["tenantId"]),
             )
 
-        # 1b) Stripe-Abo beendet (gekündigt/unbezahlt) und Periode vorbei
+        # 1b) Stripe-Abo beendet (gekündigt/unbezahlt/pausiert) und Periode vorbei
         #     → read-only. Deckt die Fälle ab, die NICHT über den kartenlosen
         #     Trial laufen: gekündigte Trials MIT Karte, abgewanderte Zahler,
         #     ausgelaufene Zahlungsversuche. Bisher setzte KEIN Webhook-Handler
@@ -897,13 +1154,13 @@ def enforce_limits() -> dict:
             '''
             UPDATE billing_subscriptions
             SET "readOnlySince" = NOW(), "updatedAt" = NOW()
-            WHERE status IN (%s, %s)
+            WHERE status = ANY(%s)
               AND comped = FALSE
               AND ("currentPeriodEnd" IS NULL OR "currentPeriodEnd" < NOW())
               AND "readOnlySince" IS NULL
             RETURNING "tenantId"
             ''',
-            ("canceled", "unpaid"),
+            ([*ENDED_STATUSES, *UNPAID_STATUSES],),
         ).fetchall()
         counts["to_readonly"] += len(result)
         for row in result:
