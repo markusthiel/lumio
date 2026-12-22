@@ -38,6 +38,12 @@ import {
   effectiveUploadLimitBytes,
   formatLimit,
 } from "../services/upload-limit.js";
+import {
+  deleteFileObjects,
+  fileHasPrintOrders,
+  findOrderedFiles,
+  type StoredFile,
+} from "../services/file-deletion.js";
 import { invalidateZipCacheForGallery } from "../services/zip-cache.js";
 import {
   originalKey,
@@ -48,7 +54,6 @@ import {
   numberOfParts,
   chunkSizeBytes,
   MULTIPART_THRESHOLD,
-  deleteObject,
 } from "../services/storage.js";
 import { enqueue, Queues } from "../services/queue.js";
 import { notifyUploadReceived } from "../services/notifier.js";
@@ -543,10 +548,15 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
         return { fileId: file.id, publicVisibility: "visible" };
       }
 
-      await prisma.file.update({
-        where: { id: file.id },
+      // Only a pending upload. The original of a rejected one is gone, so
+      // it must not come back as a visible (and orderable) photo.
+      const approved = await prisma.file.updateMany({
+        where: { id: file.id, publicVisibility: "hidden" },
         data: { publicVisibility: "visible" },
       });
+      if (approved.count === 0) {
+        return reply.status(409).send(FILE_NOT_PENDING);
+      }
 
       await logEvent({
         tenantId: req.tenantId,
@@ -615,12 +625,21 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
       if (relevant.length === 0) {
         return { approved: [] };
       }
-      const ids = relevant.map((f) => f.id);
+      let ids = relevant.map((f) => f.id);
 
-      await prisma.file.updateMany({
-        where: { id: { in: ids } },
+      const approved = await prisma.file.updateMany({
+        where: { id: { in: ids }, publicVisibility: "hidden" },
         data: { publicVisibility: "visible" },
       });
+      if (approved.count < ids.length) {
+        // Some were rejected (or deleted) since the read above.
+        const visible = await prisma.file.findMany({
+          where: { id: { in: ids }, publicVisibility: "visible" },
+          select: { id: true },
+        });
+        ids = visible.map((f) => f.id);
+        if (ids.length === 0) return { approved: [] };
+      }
 
       // Ein Audit-Event pro File. Bei großen Bulks (z.B. 200 Files)
       // könnte man ein einzelnes Aggregat-Event loggen, aber dann
@@ -659,6 +678,8 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
   //   Studio-User lehnt einen via upload_link reingekommenen File ab.
   //   S3-Objekte (Original + Renditions) werden physisch gelöscht,
   //   DB-Row bleibt mit publicVisibility="rejected" + Audit-Daten.
+  //   409 file_not_pending for a photo that no longer waits for approval,
+  //   409 file_has_print_orders for one that is part of a print order.
   // -------------------------------------------------------------------------
   app.post<{ Params: { id: string; fileId: string }; Body: unknown }>(
     "/galleries/:id/files/:fileId/reject",
@@ -678,6 +699,7 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
         where: { id: req.params.fileId, galleryId: gallery.id },
         select: {
           id: true,
+          galleryId: true,
           publicVisibility: true,
           storageKey: true,
           renditions: { select: { storageKey: true } },
@@ -690,17 +712,19 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
         return { fileId: file.id, publicVisibility: "rejected" };
       }
 
-      await rejectFile({
-        app,
-        fileId: file.id,
-        storageKey: file.storageKey,
-        renditionKeys: file.renditions.map((r) => r.storageKey),
+      const ordered = await findOrderedFiles([file.id]);
+      if (ordered.length > 0) {
+        return reply.status(409).send(fileHasPrintOrders(ordered));
+      }
+
+      const rejected = await rejectFile({
+        file,
         reason: body.data.reason ?? null,
         actorUserId: req.session?.user.id ?? null,
         tenantId: req.tenantId,
-        galleryId: gallery.id,
         ipAddress: req.ip,
       });
+      if (!rejected) return reply.status(409).send(FILE_NOT_PENDING);
 
       // ZIP-Cache invalidieren — File ist jetzt rejected, S3-Objekte
       // sind weg, alte ZIPs die das File enthielten oder einen
@@ -734,22 +758,30 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
         return reply.status(400).send({ error: "invalid_body" });
       }
 
-      // Nur Files dieser Galerie die NICHT schon rejected sind
-      // (anti-tampering + idempotent gegen Doppelklicks).
+      // Only files of this gallery that wait for approval (anti-tampering,
+      // idempotent on a double click). Rejecting deletes the original, so a
+      // visible photo is left alone.
       const relevant = await prisma.file.findMany({
         where: {
           id: { in: body.data.fileIds },
           galleryId: gallery.id,
-          publicVisibility: { not: "rejected" },
+          publicVisibility: "hidden",
         },
         select: {
           id: true,
+          galleryId: true,
           storageKey: true,
           renditions: { select: { storageKey: true } },
         },
       });
       if (relevant.length === 0) {
         return { rejected: [] };
+      }
+
+      // All or nothing, like the bulk delete.
+      const ordered = await findOrderedFiles(relevant.map((f) => f.id));
+      if (ordered.length > 0) {
+        return reply.status(409).send(fileHasPrintOrders(ordered));
       }
 
       // Sequenziell durchgehen — bei 200 Files sind das 200 S3-Deletes,
@@ -759,19 +791,15 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
       // Fotos) sequenziell mit ~50ms pro S3-Delete = ~10s; akzeptabel.
       const rejectedIds: string[] = [];
       for (const f of relevant) {
-        await rejectFile({
-          app,
-          fileId: f.id,
-          storageKey: f.storageKey,
-          renditionKeys: f.renditions.map((r) => r.storageKey),
+        const rejected = await rejectFile({
+          file: f,
           reason: body.data.reason ?? null,
           actorUserId: req.session?.user.id ?? null,
           tenantId: req.tenantId,
-          galleryId: gallery.id,
           ipAddress: req.ip,
           bulk: true,
         });
-        rejectedIds.push(f.id);
+        if (rejected) rejectedIds.push(f.id);
       }
 
       if (rejectedIds.length > 0) {
@@ -1381,13 +1409,18 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
 // ---------------------------------------------------------------------------
 // rejectFile — gemeinsamer Helper für Single- und Bulk-Reject
 // ---------------------------------------------------------------------------
-//   1. S3-Objekte löschen (Original + alle Renditions). Errors werden
-//      geloggt aber nicht thrown — wir wollen den DB-State sauber halten
-//      auch wenn S3-Cleanup teilweise scheitert (verwaiste Objekte werden
-//      später vom Storage-GC-Job aufgeräumt).
-//   2. DB-Row updaten: publicVisibility="rejected", Audit-Felder setzen.
+//   1. DB row: publicVisibility="rejected" plus the audit fields, under a
+//      lock on the row and only while the upload is still pending and not
+//      part of a print order. Checkout locks the row too and orders only
+//      visible photos (lockOrderableFiles in services/print/orders.ts), so a
+//      photo is either ordered or rejected, never both.
+//   2. Only then remove original and renditions from storage. What cannot be
+//      removed is logged with its key (services/file-deletion.ts).
 //   3. Audit-Log-Eintrag schreiben.
 //   4. WS-Event 'file.visibility' pushen damit Studio-Tabs live updaten.
+//
+// Returns false, and changes nothing, when the file can no longer be
+// rejected.
 //
 // Wir LÖSCHEN die Rendition-Rows ABSICHTLICH nicht — die haben kein
 // publicVisibility-Konzept und werden ohne ihr S3-Backing einfach 404en
@@ -1396,48 +1429,43 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
 // Thumbnail mehr (file.thumbUrl im Mapping = null wenn rendition fehlt
 // oder presignGet fehlschlägt). Saubere DB-Hygiene wäre die Rendition-
 // Rows zu löschen, aber dann kollidiert es mit gleichzeitigen Worker-
-// Tasks die Renditions schreiben. Verwaiste DB-Renditions ohne S3 sind
-// Out-of-the-Way und werden vom Storage-GC ebenfalls aufgeräumt.
+// Tasks die Renditions schreiben. They go when the file row is deleted.
 interface RejectFileOpts {
-  app: { log: { warn: (obj: object, msg?: string) => void } };
-  fileId: string;
-  storageKey: string;
-  renditionKeys: string[];
+  file: StoredFile;
   reason: string | null;
   actorUserId: string | null;
   tenantId: string;
-  galleryId: string;
   ipAddress: string;
   bulk?: boolean;
 }
 
-async function rejectFile(opts: RejectFileOpts): Promise<void> {
-  // 1) S3: Original + Renditions löschen (best-effort)
-  await deleteObject(opts.storageKey).catch((err) =>
-    opts.app.log.warn(
-      { err, key: opts.storageKey, fileId: opts.fileId },
-      "s3 delete original failed on reject"
-    )
-  );
-  for (const key of opts.renditionKeys) {
-    await deleteObject(key).catch((err) =>
-      opts.app.log.warn(
-        { err, key, fileId: opts.fileId },
-        "s3 delete rendition failed on reject"
-      )
-    );
-  }
+const FILE_NOT_PENDING = {
+  error: "file_not_pending",
+  message: "This upload is not waiting for approval (any more).",
+};
 
-  // 2) DB: Reject-State persistieren
-  await prisma.file.update({
-    where: { id: opts.fileId },
-    data: {
-      publicVisibility: "rejected",
-      rejectedAt: new Date(),
-      rejectedBy: opts.actorUserId,
-      rejectedReason: opts.reason,
-    },
+async function rejectFile(opts: RejectFileOpts): Promise<boolean> {
+  const { id: fileId, galleryId } = opts.file;
+
+  // 1) DB
+  const rejected = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT 1 FROM "files" WHERE "id" = ${fileId}::uuid FOR UPDATE`;
+    if ((await findOrderedFiles([fileId], tx)).length > 0) return false;
+    const { count } = await tx.file.updateMany({
+      where: { id: fileId, publicVisibility: "hidden" },
+      data: {
+        publicVisibility: "rejected",
+        rejectedAt: new Date(),
+        rejectedBy: opts.actorUserId,
+        rejectedReason: opts.reason,
+      },
+    });
+    return count === 1;
   });
+  if (!rejected) return false;
+
+  // 2) S3
+  await deleteFileObjects([opts.file]);
 
   // 3) Audit
   await logEvent({
@@ -1447,8 +1475,8 @@ async function rejectFile(opts: RejectFileOpts): Promise<void> {
     action: "file.reject",
     targetType: "upload_link",
     payload: {
-      galleryId: opts.galleryId,
-      fileId: opts.fileId,
+      galleryId,
+      fileId,
       reason: opts.reason,
       bulk: opts.bulk ?? false,
     },
@@ -1456,9 +1484,10 @@ async function rejectFile(opts: RejectFileOpts): Promise<void> {
   });
 
   // 4) WS-Push damit andere Studio-Tabs den State live sehen
-  publish(opts.galleryId, {
+  publish(galleryId, {
     type: "file.visibility",
-    fileId: opts.fileId,
+    fileId,
     publicVisibility: "rejected",
   });
+  return true;
 }
