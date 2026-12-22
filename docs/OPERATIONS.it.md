@@ -805,7 +805,7 @@ mc mirror /backup/lumio/storage/ lumio/lumio-bucket/
 
 ### Identificare oggetti S3 orfani
 
-Orfano = si trova nel bucket, ma nessuna voce del DB lo referenzia. Può succedere se i file sono stati eliminati ma il job di pulizia non è stato eseguito.
+Orfano = si trova nel bucket, ma nessuna voce del DB lo referenzia. Può succedere se un file è stato eliminato ma lo storage ha rifiutato la richiesta o non era raggiungibile: l'API scrive allora nel log `files.storage_orphaned` con le chiavi interessate (`docker compose logs api | grep files.storage_orphaned`).
 
 Una pulizia integrata non esiste ancora (roadmap). Rilevamento manuale:
 
