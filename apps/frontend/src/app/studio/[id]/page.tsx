@@ -37,6 +37,7 @@ import { pathOf, useFolders } from "@/lib/folders";
 import { UploadLinksSection } from "@/components/studio/UploadLinksSection";
 import { RejectDialog } from "@/components/studio/RejectDialog";
 import { DuplicatesDialog } from "@/components/studio/DuplicatesDialog";
+import { deleteInChunks } from "@/lib/delete-in-chunks";
 import { SlowConnectionToggle } from "@/components/upload/SlowConnectionToggle";
 import { useSlowConnection } from "@/lib/useSlowConnection";
 import { PageHeader } from "@/components/studio/PageHeader";
@@ -976,14 +977,15 @@ export default function GalleryDetailPage() {
     // Seriell, nicht parallel — pro File macht das Backend einen
     // DB-Update + S3-Delete, parallel würde S3 nur unnötig schwitzen
     // und ein einzelner Fehler wäre schwerer zu lesen.
-    const CHUNK = 500;
-    for (let i = 0; i < ids.length; i += CHUNK) {
-      await api.bulkFileAction({
-        galleryId: gallery.id,
-        fileIds: ids.slice(i, i + CHUNK),
-        action: "delete",
-      });
-    }
+    await deleteInChunks(
+      ids,
+      (fileIds) =>
+        api.bulkFileAction({ galleryId: gallery.id, fileIds, action: "delete" }),
+      (deleted) => {
+        setSelected((prev) => new Set([...prev].filter((id) => !deleted.has(id))));
+        void load();
+      }
+    );
   }
 
   /** Generisch: oeffnet den Confirm-Dialog. Der onConfirm-Callback

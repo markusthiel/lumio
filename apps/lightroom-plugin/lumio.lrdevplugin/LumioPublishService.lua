@@ -703,6 +703,16 @@ local function checkUploadPolicy(policy, fmt, sizeBytes)
     return nil
 end
 
+-- At most ten names, one per line, for a dialog.
+local function photoList(names)
+    local shown = {}
+    for i = 1, math.min(#names, 10) do shown[i] = names[i] end
+    if #names > 10 then
+        table.insert(shown, "(and " .. (#names - 10) .. " more)")
+    end
+    return table.concat(shown, "\n")
+end
+
 -- RE-PUBLISH. Before: every re-publish (edit -> "Republish", or a manual
 -- "Republish" click) uploaded a brand-new file and never touched the
 -- previous one. rendition.publishedPhotoId, set by LR from the ID we
@@ -715,6 +725,9 @@ end
 -- /plugin/galleries/:id/files/:fileId). This trades a small window (old
 -- file gone, new upload not yet done) for never leaving two copies behind;
 -- see the loud failure message below for why that window is acceptable.
+-- One exception: a photo that was ordered as a print is kept by the server.
+-- The new version is then uploaded next to it, and the second return value
+-- is true so the caller can say so.
 --
 -- onPartProgress(partsDone, totalParts) is optional: called after every part
 -- of a multipart upload (files above 100 MB) so the caller can move the
@@ -771,11 +784,13 @@ local function uploadOnePhoto(rendition, filepath, galleryId, onPartProgress)
     -- instead of letting it vanish silently into the log.
     local previousRemoteId = rendition.publishedPhotoId
     local deletedPrevious = false
+    local keptOrdered = false
     if previousRemoteId then
         local okDel, delErr = LrTasks.pcall(api.deleteGalleryFile, galleryId, previousRemoteId)
         if okDel then
             deletedPrevious = true
         else
+            keptOrdered = api.isOrderedPhotoError(delErr)
             log:warn("re-publish: could not delete old file (" ..
                 tostring(previousRemoteId) .. "): " .. tostring(delErr))
         end
@@ -859,7 +874,7 @@ local function uploadOnePhoto(rendition, filepath, galleryId, onPartProgress)
     -- The URL call is optional in the SDK and the upload response carries no
     -- viewable address (only a presigned PUT), so it is removed.
     -- "Show in Lumio" at gallery level still works (host + /studio/<id>).
-    return resultOrErr -- the Lumio fileId, on success
+    return resultOrErr, keptOrdered -- the Lumio fileId, on success
 end
 
 -- Looks up a gallery's public slug: prefer the value already stored on the
@@ -1104,6 +1119,9 @@ function exportServiceProvider.processRenderedPhotos(functionContext, exportCont
     -- to the Section after the loop (see below) instead of one call per
     -- photo -- far fewer HTTP round-trips on a large publish.
     local uploadedFileIds = {}
+    -- Re-published photos whose previous version was ordered as a print and
+    -- therefore stays in the gallery.
+    local keptOrderedList = {}
 
     -- Wire cancellation into the API layer's waits. Without this the retry
     -- sleeps do not react to the Cancel button at all, because cancellation is
@@ -1156,7 +1174,7 @@ function exportServiceProvider.processRenderedPhotos(functionContext, exportCont
                 violation, stopAll = checkUploadPolicy(policy, fmt, attrs.fileSize)
             end
 
-            local ok, resultOrErr
+            local ok, resultOrErr, keptOrdered
             if violation then
                 ok, resultOrErr = false, violation
                 if stopAll then stoppedEarly = true end
@@ -1167,12 +1185,13 @@ function exportServiceProvider.processRenderedPhotos(functionContext, exportCont
                     progressScope:setPortionComplete((i - 1 + done / total) / nPhotos)
                     progressScope:setCaption(string.format("%s — part %d/%d", fname, done, total))
                 end
-                ok, resultOrErr = LrTasks.pcall(uploadOnePhoto, rendition, pathOrMessage, galleryId, onPart)
+                ok, resultOrErr, keptOrdered = LrTasks.pcall(uploadOnePhoto, rendition, pathOrMessage, galleryId, onPart)
                 progressScope:setCaption("")
             end
 
             if ok then
                 uploaded = uploaded + 1
+                if keptOrdered then table.insert(keptOrderedList, fname) end
                 if sectionId and sectionId ~= "" then
                     table.insert(uploadedFileIds, resultOrErr)
                 end
@@ -1271,6 +1290,13 @@ function exportServiceProvider.processRenderedPhotos(functionContext, exportCont
         end
         table.insert(notes, msg)
     end
+    if #keptOrderedList > 0 then
+        table.insert(notes,
+            "The new version was uploaded, but the previous version is part of a " ..
+            "print order and stays in the gallery next to it:\n" ..
+            photoList(keptOrderedList) ..
+            "\nTo show only the new version, hide the previous one in Lumio Studio.")
+    end
     if stoppedEarly then
         table.insert(notes,
             "Publishing stopped early: the remaining photos use the same file " ..
@@ -1307,6 +1333,7 @@ function exportServiceProvider.deletePhotosFromPublishedCollection(
         return
     end
 
+    local ordered = 0
     for _, photoId in ipairs(arrayOfPhotoIds) do
         local ok, err = LrTasks.pcall(api.deleteGalleryFile, galleryId, photoId)
         if ok then
@@ -1314,7 +1341,14 @@ function exportServiceProvider.deletePhotosFromPublishedCollection(
             log:info("deleted file " .. photoId)
         else
             log:warn("delete failed " .. photoId .. ": " .. tostring(err))
+            if api.isOrderedPhotoError(err) then ordered = ordered + 1 end
         end
+    end
+    if ordered > 0 then
+        LrDialogs.message("Lumio",
+            ordered .. " photo(s) could NOT be removed: they are part of a print order, " ..
+            "so Lumio keeps the original.\nTo take them out of the gallery, hide them in " ..
+            "Lumio Studio.", "warning")
     end
 end
 

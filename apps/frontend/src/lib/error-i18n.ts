@@ -23,6 +23,7 @@
  * `apiError.fooBar` in en/de/it.
  */
 import { ApiError } from "@/lib/api";
+import { blockedFileNames } from "@/lib/blocked-files";
 import { useT } from "@/lib/i18n";
 
 /** "wrong_current_password" -> "wrongCurrentPassword" */
@@ -51,7 +52,10 @@ export function useErrorText(): ErrorTextResolver {
   return (err, fallback) => {
     if (err instanceof ApiError && err.code) {
       const key = `apiError.${camel(err.code)}`;
-      const translated = t(key);
+      const translated = t(
+        key,
+        err.files ? { files: blockedFileNames(err.files) } : undefined
+      );
       // t() gibt bei fehlendem Key den Key selbst zurueck.
       if (translated !== key) return translated;
     }

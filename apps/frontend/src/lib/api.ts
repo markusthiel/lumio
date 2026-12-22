@@ -8,6 +8,8 @@
  * adressiert.
  */
 
+import type { BlockedFile } from "./blocked-files";
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 
 // -----------------------------------------------------------------------------
@@ -294,10 +296,13 @@ export interface GalleryPrintOrder {
 class ApiError extends Error {
   status: number;
   code?: string;
-  constructor(message: string, status: number, code?: string) {
+  /** The photos concerned, when the API names them (file_has_print_orders). */
+  files?: BlockedFile[];
+  constructor(message: string, status: number, code?: string, files?: BlockedFile[]) {
     super(message);
     this.status = status;
     this.code = code;
+    this.files = files;
   }
 }
 
@@ -402,7 +407,8 @@ async function request<T>(
     throw new ApiError(
       data?.message ?? data?.error ?? `HTTP ${res.status}`,
       res.status,
-      data?.error
+      data?.error,
+      Array.isArray(data?.files) ? data.files : undefined
     );
   }
   return data as T;

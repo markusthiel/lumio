@@ -89,6 +89,10 @@ export const en = {
     invalidCustomDomain:
       "That is not a valid domain name. Enter it without http:// and without a path, e.g. photos.example.com.",
     emailTaken: "That email address is already in use in this studio.",
+    fileHasPrintOrders:
+      "These photos are part of a print order and have to be kept: {files}. Deselect them and try again.",
+    fileNotPending:
+      "This upload is no longer waiting for approval. Please reload the page.",
     galleryHasPrintOrders:
       "This gallery has print orders and cannot be deleted.",
     galleryNotArchived: "Archive the gallery before deleting it permanently.",
@@ -114,6 +118,8 @@ export const en = {
     invalidEAddress: "The e-invoice address is not valid. Please check it.",
     invalidPhone: "The phone number looks too short. Please check it.",
     phoneRequired: "A phone number is required for delivery.",
+    photoUnavailable:
+      "A photo in your cart is no longer available in this gallery. Please remove it from the cart.",
     taxCodeRequired: "A tax code is required.",
     validationFailed: "Some details are missing or invalid. Please check the form and try again.",
     invalidToken: "That code is not correct.",

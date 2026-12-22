@@ -89,6 +89,10 @@ export const fr = {
     invalidCustomDomain:
       "Ce n'est pas un nom de domaine valide. Saisissez-le sans http:// et sans chemin, par ex. photos.example.fr.",
     emailTaken: "Cette adresse e-mail est déjà utilisée dans ce studio.",
+    fileHasPrintOrders:
+      "Ces photos font partie d'une commande d'impression et doivent être conservées : {files}. Désélectionnez-les et réessayez.",
+    fileNotPending:
+      "Cet envoi n'est plus en attente de validation. Veuillez recharger la page.",
     galleryHasPrintOrders:
       "Cette galerie contient des commandes d'impression et ne peut pas être supprimée.",
     galleryNotArchived: "Archivez la galerie avant de la supprimer définitivement.",
@@ -114,6 +118,8 @@ export const fr = {
     invalidEAddress: "L'adresse de facturation électronique n'est pas valide. Veuillez le vérifier.",
     invalidPhone: "Le numéro de téléphone semble trop court. Veuillez le vérifier.",
     phoneRequired: "Un numéro de téléphone est requis pour la livraison.",
+    photoUnavailable:
+      "Une photo de votre panier n'est plus disponible dans cette galerie. Veuillez la retirer du panier.",
     taxCodeRequired: "Un code fiscal est requis.",
     validationFailed: "Certains détails sont manquants ou invalides. Veuillez vérifier le formulaire et réessayer.",
     invalidToken: "Ce code n'est pas correct.",

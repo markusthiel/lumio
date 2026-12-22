@@ -25,7 +25,7 @@ import { useRouter } from "next/navigation";
 import { loadStripe, Stripe } from "@stripe/stripe-js";
 import { Elements, PaymentElement, useStripe, useElements } from "@stripe/react-stripe-js";
 import { printOrderConfirmationPath } from "@/lib/print-order-url";
-import { api, type PublicFile } from "@/lib/api";
+import { api, ApiError, type PublicFile } from "@/lib/api";
 import { shareFilename } from "@/lib/fileLabel";
 import { useT, useFormat} from "@/lib/i18n";
 import { CropFrame, defaultCropForAspect, type Crop } from "@/components/print-shop/CropFrame";
@@ -810,6 +810,10 @@ function CartStep({
     newUnitPriceCents: number;
   } | null>(null);
 
+  // The studio took a photo of the cart out of the gallery. Shown right away,
+  // not only at checkout.
+  const [photoUnavailable, setPhotoUnavailable] = useState(false);
+
   useEffect(() => {
     if (cart.length === 0) return;
     const ctrl = new AbortController();
@@ -825,9 +829,15 @@ function CartStep({
           })),
           shippingMethodId: shippingMethodId || null,
         });
-        if (!ctrl.signal.aborted) setTotals(r);
-      } catch {
-        // ignore preview-Fehler
+        if (ctrl.signal.aborted) return;
+        setTotals(r);
+        setPhotoUnavailable(false);
+      } catch (err) {
+        // Other preview errors are ignored; checkout reports them.
+        if (ctrl.signal.aborted) return;
+        setPhotoUnavailable(
+          err instanceof ApiError && err.code === "photo_unavailable"
+        );
       }
     })();
     return () => ctrl.abort();
@@ -951,6 +961,11 @@ function CartStep({
         <h2 className="text-sm font-semibold mb-3">
           {t("printShop.cart", { count: cart.length })}
         </h2>
+        {photoUnavailable && (
+          <p role="alert" className="mb-3 text-sm text-semantic-danger">
+            {t("apiError.photoUnavailable")}
+          </p>
+        )}
         {tierDowngrade && (
           <div className="rounded-md border border-semantic-warning/30 bg-semantic-warning/8 px-3 py-2 mb-3 text-sm text-semantic-warning flex items-start justify-between gap-2">
             <span>

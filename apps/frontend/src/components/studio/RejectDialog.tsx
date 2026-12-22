@@ -15,6 +15,7 @@
  */
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { useErrorText } from "@/lib/error-i18n";
 import { useT } from "@/lib/i18n";
 
 interface Props {
@@ -29,6 +30,8 @@ export function RejectDialog({ count, onCancel, onConfirm }: Props) {
   const t = useT();
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const errText = useErrorText();
+  const [error, setError] = useState<string | null>(null);
 
   // Preset-Optionen — i18n-Keys, das User-facing Label kommt aus den
   // Translations. Die geschickten Werte (das was als reason ans Backend
@@ -44,10 +47,13 @@ export function RejectDialog({ count, onCancel, onConfirm }: Props) {
 
   async function submit() {
     setBusy(true);
+    setError(null);
     try {
       // Leerer Text → null (Backend speichert nichts, statt "")
       const finalReason = reason.trim() === "" ? null : reason.trim();
       await onConfirm(finalReason);
+    } catch (err) {
+      setError(errText(err));
     } finally {
       setBusy(false);
     }
@@ -102,6 +108,12 @@ export function RejectDialog({ count, onCancel, onConfirm }: Props) {
             {reason.length}/500
           </div>
         </label>
+
+        {error && (
+          <p role="alert" className="text-ui-sm text-semantic-danger">
+            {error}
+          </p>
+        )}
 
         <div className="flex gap-2 justify-end pt-2">
           <Button variant="ghost" onClick={onCancel} disabled={busy}>

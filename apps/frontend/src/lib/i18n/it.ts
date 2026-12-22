@@ -86,6 +86,10 @@ export const it: LocaleDict = {
     invalidCustomDomain:
       "Non è un nome di dominio valido. Inseriscilo senza http:// e senza percorso, ad es. foto.example.it.",
     emailTaken: "Questo indirizzo email è già in uso in questo studio.",
+    fileHasPrintOrders:
+      "Queste foto fanno parte di un ordine di stampa e devono essere conservate: {files}. Deselezionale e riprova.",
+    fileNotPending:
+      "Questo caricamento non è più in attesa di approvazione. Ricarica la pagina.",
     galleryHasPrintOrders:
       "Questa galleria ha ordini di stampa e non può essere eliminata.",
     galleryNotArchived:
@@ -112,6 +116,8 @@ export const it: LocaleDict = {
     invalidEAddress: "L'indirizzo per la fattura elettronica non è valido. Controllalo.",
     invalidPhone: "Il numero di telefono sembra troppo corto. Controllalo.",
     phoneRequired: "Per la consegna serve un numero di telefono.",
+    photoUnavailable:
+      "Una foto nel carrello non è più disponibile in questa galleria. Rimuovila dal carrello.",
     taxCodeRequired: "Il codice fiscale è obbligatorio.",
     validationFailed: "Alcuni dati mancano o non sono validi. Controlla il modulo e riprova.",
     invalidToken: "Il codice non è corretto.",

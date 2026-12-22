@@ -135,10 +135,16 @@ Se modifichi un'immagine in LR, puoi impostarla manualmente su
 caricamento, il file vecchio viene eliminato da Lumio e viene
 caricato quello nuovo.
 
+Eccezione: se il file vecchio è stato ordinato come stampa, Lumio lo
+conserva, perché l'ordine viene stampato da quel file. Il file nuovo viene
+aggiunto alla galleria accanto a quello vecchio e il plugin lo segnala.
+Puoi nascondere quello vecchio nello Studio.
+
 ### Rimuovere le immagini
 
 Rimuovi la foto dalla raccolta oppure elimina la raccolta → Lumio
-elimina automaticamente i file corrispondenti.
+elimina automaticamente i file corrispondenti. Le foto ordinate vengono
+conservate; il plugin indica quante sono.
 
 ### Capitoli (Chapters Gallery come set di raccolte)
 
