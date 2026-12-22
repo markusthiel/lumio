@@ -13,8 +13,11 @@ vi.mock("../db.js", () => ({
   prisma: {
     billingSubscription: {
       findUnique: async () => ({ archivedSince: new Date() }),
-      update: async () => ({}),
+      updateMany: async () => ({ count: 1 }),
     },
+    tenant: { updateMany: async () => ({ count: 0 }) },
+    gallery: { updateMany: async () => ({ count: 0 }) },
+    $transaction: async (ops: Promise<unknown>[]) => Promise.all(ops),
     file: { findMany: fileFindMany },
   },
 }));
@@ -32,9 +35,9 @@ vi.mock("../logger.js", () => ({
 }));
 vi.mock("../config.js", () => ({ config: { PUBLIC_URL: "http://localhost" } }));
 
-import { clearArchiveOnReactivation } from "./billing-archive.js";
+import { liftBillingRestrictions } from "./billing-archive.js";
 
-describe("clearArchiveOnReactivation", () => {
+describe("liftBillingRestrictions", () => {
   beforeEach(() => {
     enqueue.mockReset().mockResolvedValue("1-0");
     fileFindMany.mockReset().mockResolvedValue([]);
@@ -48,14 +51,14 @@ describe("clearArchiveOnReactivation", () => {
     ["video", "process_video"],
   ])("queues %s files as %s", async (kind, type) => {
     fileFindMany.mockResolvedValue([{ id: "f1", kind, galleryId: "g1" }]);
-    await clearArchiveOnReactivation("t1");
+    await liftBillingRestrictions("t1");
     expect(enqueue.mock.calls).toEqual([
       ["backfill", { type, fileId: "f1", tenantId: "t1", galleryId: "g1" }],
     ]);
   });
 
   it("includes hidden files, their versions were removed as well", async () => {
-    await clearArchiveOnReactivation("t1");
+    await liftBillingRestrictions("t1");
     expect(fileFindMany.mock.calls[0][0].where.status.in).toEqual(
       expect.arrayContaining(["ready", "failed", "hidden"])
     );

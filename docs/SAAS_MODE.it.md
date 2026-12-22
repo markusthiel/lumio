@@ -226,13 +226,34 @@ sottodomini più avanti – vedi [MULTI_TENANT.md](MULTI_TENANT.it.md).
   webhook `trial_will_end` (3 giorni prima) attiva un'email
 - **Scelta del piano** → Stripe Checkout, poi il webhook
   `checkout.session.completed` imposta il piano
-- **Pagamento fallito** → `invoice.payment_failed` → il tenant passa a
-  `past_due`, dopo la logica di retry di Stripe a `suspended`
-- **Sospeso** → il login del tenant funziona ancora (per aggiornare il
-  piano), ma le gallerie sono di sola lettura
-- **Annullamento** → il tenant viene marcato in `tenants.archived`, non
-  eliminato immediatamente. L'eliminazione definitiva viene eseguita da uno
-  sweeper dopo un periodo di grazia.
+- **Pagamento fallito** → Stripe imposta l'abbonamento su `past_due` e
+  riprova. Nel frattempo lo studio mantiene l'accesso completo; cosa succede
+  dopo (annullare, `unpaid` o lasciare `past_due`) si imposta nella dashboard
+  di Stripe. Lasciando `past_due` lo studio mantiene l'accesso per sempre,
+  quindi scegliere l'annullamento o `unpaid`.
+- **Abbonamento terminato** (annullato, `unpaid`, `paused` o scaduto) → lo
+  studio passa in sola lettura alla fine del periodo. Se il periodo non è mai
+  stato pagato, al più tardi 30 giorni dopo che Stripe ha rinunciato. Il
+  proprietario può ancora accedere, scegliere un piano ed eliminare lo
+  studio.
+- **30 giorni in sola lettura** → le gallerie vanno offline e lo studio viene
+  sospeso.
+- **Nuovo pagamento** → vengono rimossi la sola lettura, una sospensione da
+  parte della fatturazione e l'archivio; le gallerie messe offline dalla
+  fatturazione tornano online e le anteprime eliminate vengono rigenerate.
+  Una sospensione da parte del super admin e le gallerie archiviate dallo
+  studio stesso restano invariate.
+- **Eliminazione dello studio da parte del proprietario** → lo studio va
+  offline e viene eliminato dopo un periodo di grazia; fino ad allora il
+  proprietario può annullare l'eliminazione, anche in sola lettura. Il periodo
+  di sola lettura resta fermo mentre l'eliminazione è in sospeso. Lo studio
+  viene eliminato solo quando Stripe ha annullato tutti gli abbonamenti che
+  Lumio gli ha venduto. Se non riesce, Lumio riprova ogni sei ore e mostra lo
+  studio e l'errore nella dashboard del super admin.
+- **Stripe rifiuta sempre l'annullamento** → aprire il cliente nella dashboard
+  di Stripe e annullare lì l'abbonamento, oppure ripristinare la chiave API
+  dell'account Stripe a cui appartiene. Il tentativo successivo va a buon fine
+  e lo studio viene eliminato.
 
 Implementazione concreta in `apps/api/src/services/billing.ts` e
 `apps/api/src/routes/billing.ts`.

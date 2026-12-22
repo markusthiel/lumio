@@ -72,6 +72,10 @@ function DashboardContent() {
             <FailedPaymentsList payments={stats.failedPayments} />
           )}
 
+          {stats.failedCancellations.length > 0 && (
+            <FailedCancellationsList failed={stats.failedCancellations} />
+          )}
+
           {stats.pendingDeletions.length > 0 && (
             <PendingDeletionsList
               pending={stats.pendingDeletions}
@@ -88,6 +92,41 @@ function DashboardContent() {
         </>
       )}
     </div>
+  );
+}
+
+function FailedCancellationsList({
+  failed,
+}: {
+  failed: StatsResponse["failedCancellations"];
+}) {
+  const t = useT();
+  const fmt = useFormat();
+  return (
+    <section className="mt-6">
+      <h2 className="text-lg font-semibold mb-1 text-semantic-danger">
+        {t("superDash.cancelFailedTitle")} · {failed.length}
+      </h2>
+      <p className="text-ui-sm text-ink-tertiary mb-3">
+        {t("superDash.cancelFailedDesc")}
+      </p>
+      <div className="border border-semantic-danger/30 rounded-md bg-semantic-danger/5 divide-y divide-line-subtle">
+        {failed.map((f) => (
+          <div key={f.tenantId} className="p-4">
+            <Link
+              href={`/super/tenants/${f.tenantId}`}
+              className="text-sm font-medium hover:underline"
+            >
+              {f.tenantName}
+            </Link>
+            <div className="text-xs text-ink-tertiary mt-0.5 break-words">
+              {t("superDash.cancelFailedSince", { date: fmt.date(f.since) })}
+              {f.error && <> · {f.error}</>}
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 

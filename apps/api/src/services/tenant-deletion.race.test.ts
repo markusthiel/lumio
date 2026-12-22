@@ -31,6 +31,7 @@ const m = vi.hoisted(() => ({
   enqueueTenant: vi.fn(),
   sendMail: vi.fn(),
   logEvent: vi.fn(),
+  cancelStripe: vi.fn(),
 }));
 
 /** Minimal where evaluator: equality, { not: null }, { lte }, relation { is }.
@@ -84,6 +85,8 @@ vi.mock("../db.js", () => {
       hook?.();
       return row;
     },
+    findFirst: async ({ where }: { where: Row }) =>
+      matches(db.tenant, where) ? { ...db.tenant } : null,
     // Unconditional, like Prisma: throws when the row is gone.
     delete: async () => {
       if (!db.tenant) throw new Error("P2025 record to delete does not exist");
@@ -110,13 +113,20 @@ vi.mock("../db.js", () => {
       return { count: 1 };
     },
   };
-  return {
-    prisma: {
+  let running: Promise<unknown> = Promise.resolve();
+  const prisma: Record<string, unknown> = {
       tenant,
       billingSubscription: {
         fields: {
           readOnlySince: { __field: "readOnlySince" },
           archivedSince: { __field: "archivedSince" },
+        },
+        findUnique: async () => (db.sub ? { ...db.sub } : null),
+        updateMany: async ({ where, data }: { where: Row; data: Row }) => {
+          const { tenantId, ...rest } = where;
+          if (tenantId !== TENANT || !matches(db.sub, rest)) return { count: 0 };
+          Object.assign(db.sub!, data);
+          return { count: 1 };
         },
       },
       user: { findMany: async () => [] },
@@ -124,13 +134,20 @@ vi.mock("../db.js", () => {
         db.calls.push("lock");
         return [];
       },
-      $transaction: async (ops: Promise<unknown>[]) => {
+      // Interactive transactions run one after the other, as they do behind
+      // the lock on the subscription row.
+      $transaction: async (ops: Promise<unknown>[] | ((tx: unknown) => Promise<unknown>)) => {
+        if (typeof ops === "function") {
+          const result = running.then(() => ops(prisma));
+          running = result.catch(() => {});
+          return result;
+        }
         const out: unknown[] = [];
         for (const op of ops) out.push(await op);
         return out;
       },
-    },
   };
+  return { prisma };
 });
 vi.mock("./queue.js", () => ({
   Queues: { CLEANUP: "lumio:jobs:cleanup" },
@@ -139,7 +156,7 @@ vi.mock("./queue.js", () => ({
 }));
 vi.mock("./storage.js", () => ({ deleteObject: vi.fn() }));
 vi.mock("./audit.js", () => ({ logEvent: m.logEvent }));
-vi.mock("./stripe-service.js", () => ({ cancelSubscriptionImmediately: vi.fn() }));
+vi.mock("./stripe-service.js", () => ({ cancelSubscriptionImmediately: m.cancelStripe }));
 vi.mock("./mail.js", () => ({
   sendMail: m.sendMail,
   tmplDeletionRequested: () => ({ subject: "s", html: "h", text: "t" }),
@@ -170,6 +187,7 @@ beforeEach(() => {
   m.enqueueTenant.mockReset().mockResolvedValue(undefined);
   m.sendMail.mockReset().mockResolvedValue(undefined);
   m.logEvent.mockReset().mockResolvedValue(undefined);
+  m.cancelStripe.mockReset().mockResolvedValue({ canceled: true, reason: "ok" });
 });
 
 describe("executeHardDeletion vs. cancelDeletion", () => {
@@ -198,6 +216,8 @@ describe("executeHardDeletion vs. cancelDeletion", () => {
     expect(db.calls).not.toContain("delete");
     expect(auditActions()).not.toContain("tenant.self_deletion_executed");
     expect(m.sendMail).not.toHaveBeenCalled();
+    // The studio is kept, so a subscription still running is not touched.
+    expect(m.cancelStripe).not.toHaveBeenCalled();
     // No second (post-cascade) cleanup job for a studio that still exists.
     expect(m.enqueueTenant).toHaveBeenCalledTimes(1);
   });
@@ -222,6 +242,16 @@ describe("executeHardDeletion vs. cancelDeletion", () => {
     expect(db.tenant).toBeNull();
     expect(auditActions()).toContain("tenant.self_deletion_executed");
     expect(m.sendMail).toHaveBeenCalledTimes(1);
+  });
+
+  it("deletes nothing while the subscription cannot be cancelled, and succeeds later", async () => {
+    m.cancelStripe.mockRejectedValueOnce(new Error("Stripe is down"));
+    await expect(executeHardDeletion(TENANT)).rejects.toThrow("Stripe is down");
+    expect(db.tenant).not.toBeNull();
+    expect(m.sendMail).not.toHaveBeenCalled();
+    expect(auditActions()).toEqual([]);
+
+    expect((await executeHardDeletion(TENANT)).status).toBe("deleted");
   });
 
   it("deletes once when two sweeper runs execute the same deletion concurrently", async () => {
@@ -259,6 +289,41 @@ describe("executeHardDeletion vs. cancelDeletion", () => {
     expect(db.tenant!.selfDeletionScheduledFor).toBeNull();
     expect(auditActions()).toEqual(["tenant.self_deletion_cancelled"]);
   });
+
+  it("gives a read-only studio only the time back that it was pending", async () => {
+    const day = 86_400_000;
+    const now = Date.now();
+    db.tenant!.selfDeletionRequestedAt = new Date(now - 5 * day);
+    db.sub = {
+      readOnlySince: new Date(now - 15 * day),
+      archivedSince: null,
+      purgeScheduledFor: null,
+      reclaimGraceAt: null,
+    };
+    const r = await cancelDeletion({ tenantId: TENANT, cancelledById: "u1" });
+    expect(r.status).toBe("reactivated");
+    // The subscription row is locked first, like in the billing run.
+    expect(db.calls[0]).toBe("lock");
+    const left = now - (db.sub.readOnlySince as Date).getTime();
+    expect(Math.abs(left - 10 * day)).toBeLessThan(5_000);
+  });
+
+  it("does not move the dates twice when two cancels run in parallel", async () => {
+    const day = 86_400_000;
+    const now = Date.now();
+    db.tenant!.selfDeletionRequestedAt = new Date(now - 5 * day);
+    db.sub = {
+      readOnlySince: new Date(now - 15 * day),
+      archivedSince: null,
+      purgeScheduledFor: null,
+      reclaimGraceAt: null,
+    };
+    const cancel = () => cancelDeletion({ tenantId: TENANT, cancelledById: "u1" });
+    const results = await Promise.all([cancel(), cancel()]);
+    expect(results.map((r) => r.status).sort()).toEqual(["not_pending", "reactivated"]);
+    const left = now - (db.sub.readOnlySince as Date).getTime();
+    expect(Math.abs(left - 10 * day)).toBeLessThan(5_000);
+  });
 });
 
 describe("purgeArchivedTenant vs. reactivation", () => {
@@ -277,8 +342,7 @@ describe("purgeArchivedTenant vs. reactivation", () => {
   });
 
   /** What a new subscription does (Stripe sync or super-admin plan
-   *  assignment): readOnlySince is cleared first, then the archive flags
-   *  (clearArchiveOnReactivation). */
+   *  assignment); older versions left the archive flags set. */
   function reactivate(opts: { clearArchiveFlags: boolean }) {
     db.sub!.readOnlySince = null;
     if (opts.clearArchiveFlags) {
@@ -315,8 +379,8 @@ describe("purgeArchivedTenant vs. reactivation", () => {
   });
 
   it("does not purge a studio whose archive belongs to an earlier read-only phase", async () => {
-    // Reactivated through Stripe (the worker sync clears readOnlySince but
-    // not the archive flags), then the subscription lapsed again: the old
+    // Reactivated through Stripe by an older version (which cleared
+    // readOnlySince but not the archive flags), then the subscription lapsed again: the old
     // archive date and purge date must not delete it right away.
     db.sub!.readOnlySince = new Date(Date.now() - 10 * 86_400_000);
     const r = await purgeArchivedTenant(TENANT);
@@ -341,6 +405,14 @@ describe("purgeArchivedTenant vs. reactivation", () => {
     expect(r.status).toBe("skipped");
     expect(m.enqueueTenant).not.toHaveBeenCalled();
     expect(db.tenant).not.toBeNull();
+  });
+
+  it("keeps the studio when Stripe still has a paying subscription for it", async () => {
+    m.cancelStripe.mockRejectedValueOnce(new Error("sub_1 is active"));
+    await expect(purgeArchivedTenant(TENANT)).rejects.toThrow("sub_1 is active");
+    expect(m.cancelStripe).toHaveBeenCalledWith(TENANT, { refuseIfPaying: true });
+    expect(db.tenant).not.toBeNull();
+    expect(m.sendMail).not.toHaveBeenCalled();
   });
 
   it("still deletes, audits and mails when nothing changed, locking the subscription row first", async () => {

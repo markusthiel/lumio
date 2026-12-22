@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * purgeDueArchives selects the same studios that purgeArchivedTenant's
  * conditional delete accepts. A studio whose subscription is active again
  * (readOnlySince cleared) while its archive flags are still set — e.g.
- * clearArchiveOnReactivation failed after the Stripe sync — is not purged;
+ * reactivated by an older version — is not purged;
  * selecting it anyway would skip it on every tick and take a slot of the
  * per-tick limit.
  */

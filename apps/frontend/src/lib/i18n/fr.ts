@@ -60,6 +60,8 @@ export const fr = {
 
 
   apiError: {
+    stripeCancelFailed:
+      "L'abonnement Stripe n'a pas pu être résilié. Rien n'a été supprimé. Veuillez réessayer.",
     disposableEmail:
       "Nous ne pouvons pas accepter d'adresses e-mail jetables pour un studio. Merci d'utiliser votre adresse e-mail habituelle.",
     checkoutRequired:
@@ -2931,6 +2933,10 @@ export const fr = {
     dayAgo: "{d} il y a un jour",
     daysAgo: "{d} il y a jours",
     paymentIssues: "Problèmes de paiement",
+    cancelFailedTitle: "Abonnements qui n'ont pas pu être résiliés",
+    cancelFailedDesc:
+      "Ces studios sont en cours de suppression ou ont été archivés, mais Stripe peut encore les facturer. Lumio réessaie toutes les 6 heures et ne supprime rien d'ici là.",
+    cancelFailedSince: "depuis le {date}",
     paymentIssuesDesc:
       "Abonnements avec le statut past_due, impayé ou incomplet. Les plus âgés en premier : ils ont besoin d’une attention urgente.",
     readOnly: "Lecture seule",
@@ -3450,6 +3456,8 @@ export const fr = {
     tdDeleteFinalHint:
       "Vous pouvez désormais supprimer définitivement ce studio. Toutes les données, galeries, fichiers et objets S3 seront supprimés – ceci est irréversible.",
     tdTriggerExport: "Déclencher l'exportation des données",
+    tdCancelFailed:
+      "L'abonnement Stripe n'a pas pu être résilié (depuis le {date}). Il est peut-être encore facturé. Lumio réessaie et ne supprime rien d'ici là.",
     tdCancelGraceHint:
       "D'ici là, le propriétaire peut annuler lui-même cette décision. Si ce n'est pas le cas, vous pouvez annuler manuellement dans le tableau de bord.",
     tdSlug: "Limace",

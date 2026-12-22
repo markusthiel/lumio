@@ -396,6 +396,21 @@ function TenantDetail() {
         </div>
       )}
 
+      {tenant.stripeCancelFailedAt && (
+        <div className="rounded-md border border-semantic-danger/30 bg-semantic-danger/8 px-4 py-3 mb-6">
+          <div className="text-ui-sm font-medium text-ink-primary">
+            {t("super.tdCancelFailed", {
+              date: fmt.date(tenant.stripeCancelFailedAt),
+            })}
+          </div>
+          {tenant.stripeCancelError && (
+            <div className="text-ui-xs text-ink-tertiary mt-1 break-words">
+              {tenant.stripeCancelError}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Pending-Deletion-Banner: Tenant ist in der 60-Tage-Karenz fuer
           Self-Service-Loeschung. Hinweis + (verlinkter) Cancel im Dashboard. */}
       {tenant.status === "pending_deletion" &&

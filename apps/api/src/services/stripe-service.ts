@@ -17,7 +17,8 @@
  *     manuell updaten (Subscription bleibt aber am alten Tenant).
  */
 import { prisma } from "../db.js";
-import { logger } from "../logger.js";
+import { config } from "../config.js";
+import { liftBillingRestrictions } from "./billing-archive.js";
 import { getStripe } from "./stripe-client.js";
 import type Stripe from "stripe";
 
@@ -87,192 +88,161 @@ export async function findTenantByStripeCustomerId(
   });
 }
 
-/** Stripe-Subscription-Object → DB-Update.
- *
- * Wird sowohl vom Webhook-Worker aufgerufen (customer.subscription.created
- * oder .updated) als auch beim Initial-Checkout-Complete. Idempotent:
- * doppelte Aufrufe mit gleichem State sind no-op. */
-export async function syncSubscriptionFromStripe(
+/** Subscriptions in these states can never charge again. */
+const ENDED_SUBSCRIPTION_STATUSES = ["canceled", "incomplete_expired"];
+
+/**
+ * Whether Lumio sold this subscription to this studio. The same Stripe
+ * customer can have others, which are none of Lumio's business. Same rule as
+ * _is_foreign in the worker's tasks/billing.py.
+ */
+function isLumioSubscription(
+  sub: Stripe.Subscription,
   tenantId: string,
-  sub: Stripe.Subscription
-): Promise<void> {
-  // Items aufdröseln: ein Subscription kann mehrere Items haben
-  // (z.B. Plan + Storage-Pack). Wir matchen via Price-ID auf die
-  // billing_plans-Tabelle.
-  const planItem = sub.items.data.find((item) =>
+  storedId: string | null
+): boolean {
+  if (sub.id === storedId) return true;
+  const owner = sub.metadata?.lumio_tenant_id;
+  if (owner) return owner === tenantId;
+  return (sub.items?.data ?? []).some((item) =>
     item.price.lookup_key?.startsWith("plan_")
   );
-  const storageAddonItem = sub.items.data.find((item) =>
-    item.price.lookup_key?.startsWith("storage_pack_")
-  );
+}
 
-  if (!planItem) {
-    throw new Error(
-      `Subscription ${sub.id} hat kein Plan-Item — lookup_keys: ${sub.items.data.map((i) => i.price.lookup_key).join(", ")}`
-    );
-  }
-
-  // Plan in DB nachschlagen via Stripe-Price-ID
-  const plan = await prisma.billingPlan.findFirst({
-    where: {
-      OR: [
-        { stripePriceIdMonthly: planItem.price.id },
-        { stripePriceIdYearly: planItem.price.id },
-      ],
+/**
+ * Makes sure Lumio charges a studio nothing any more: closes its open
+ * checkouts and cancels every subscription Lumio sold to it right away (no
+ * proration, no refund). Used when a studio is archived or deleted.
+ *
+ * All of them, not only the stored one: a checkout completed after the
+ * deletion request, or one whose webhook got lost, is unknown to Lumio, and
+ * after the deletion nobody would notice that it keeps charging.
+ *
+ * Returns only when nothing is left to cancel (also when Stripe does not
+ * know the subscription any more). Every other error is stored on the
+ * tenant, where the super admin sees it, and thrown: the caller must not
+ * delete the studio then. A later successful call clears the stored error.
+ *
+ * refuseIfPaying is for studios that are deleted because they stopped
+ * paying: an active subscription in Stripe contradicts that, so nothing is
+ * cancelled and the call fails.
+ */
+export async function cancelSubscriptionImmediately(
+  tenantId: string,
+  opts: { refuseIfPaying?: boolean } = {}
+): Promise<{ canceled: boolean; reason: string }> {
+  const tenant = await prisma.tenant.findUnique({
+    where: { id: tenantId },
+    select: {
+      status: true,
+      stripeCustomerId: true,
+      stripeCancelFailedAt: true,
+      subscription: { select: { stripeSubscriptionId: true, status: true } },
     },
   });
-  if (!plan) {
-    throw new Error(
-      `Plan für Stripe-Price ${planItem.price.id} nicht in DB gefunden — Bootstrap-Script gelaufen?`
-    );
-  }
-
-  // Storage-Pack-Quantity (kann 0 sein wenn keiner gekauft)
-  const storageAddonGib =
-    storageAddonItem && storageAddonItem.quantity
-      ? storageAddonItem.quantity * 50 // 50 GiB pro Pack
-      : 0;
-
-  const billingInterval =
-    planItem.price.id === plan.stripePriceIdYearly ? "yearly" : "monthly";
-
-  // Stripe API 2025-08-27+: current_period_start/end leben auf den
-  // Subscription-Items, nicht mehr auf der Subscription selbst.
-  // Wir lesen primär vom Item, fallback auf die Sub.
-  type WithPeriod = {
-    current_period_start?: number;
-    current_period_end?: number;
-  };
-  const planItemAny = planItem as WithPeriod;
-  const subAny = sub as Stripe.Subscription & WithPeriod;
-  const periodStartTs =
-    planItemAny.current_period_start ??
-    subAny.current_period_start ??
-    sub.start_date ??
-    null;
-  const periodEndTs =
-    planItemAny.current_period_end ??
-    subAny.current_period_end ??
-    sub.trial_end ??
-    null;
-  if (!periodStartTs || !periodEndTs) {
-    throw new Error(
-      `Subscription ${sub.id} hat keine current_period_*-Werte — ` +
-        `Sub-Keys: ${Object.keys(sub).slice(0, 20).join(",")}, ` +
-        `Item-Keys: ${Object.keys(planItem).slice(0, 20).join(",")}`
-    );
-  }
-  const currentPeriodStart = new Date(periodStartTs * 1000);
-  const currentPeriodEnd = new Date(periodEndTs * 1000);
-
-  await prisma.billingSubscription.upsert({
-    where: { tenantId },
-    update: {
-      planId: plan.id,
-      status: sub.status,
-      billingInterval,
-      // Sobald ein echtes Stripe-Abo synchronisiert wird, ist es kein
-      // manuell zugewiesenes Gratis-Abo mehr — comped zurücksetzen, damit
-      // der jetzt zahlende Tenant wieder in die MRR zählt. (Greift z.B.
-      // wenn ein comped-Partner über sein Studio einen Plan bucht.)
-      comped: false,
-      stripeSubscriptionId: sub.id,
-      stripePlanItemId: planItem.id,
-      stripeStorageAddonItemId: storageAddonItem?.id ?? null,
-      storageAddonGib,
-      currentPeriodStart,
-      currentPeriodEnd,
-      cancelAtPeriodEnd: sub.cancel_at_period_end,
-      trialEndsAt: sub.trial_end ? new Date(sub.trial_end * 1000) : null,
-      // readOnlySince beim Recovery zurücksetzen
-      ...(sub.status === "active" || sub.status === "trialing"
-        ? { readOnlySince: null }
-        : {}),
-    },
-    create: {
+  try {
+    const result = await cancelAllSubscriptions(
       tenantId,
-      planId: plan.id,
-      status: sub.status,
-      billingInterval,
-      stripeSubscriptionId: sub.id,
-      stripePlanItemId: planItem.id,
-      stripeStorageAddonItemId: storageAddonItem?.id ?? null,
-      storageAddonGib,
-      currentPeriodStart,
-      currentPeriodEnd,
-      cancelAtPeriodEnd: sub.cancel_at_period_end,
-      trialEndsAt: sub.trial_end ? new Date(sub.trial_end * 1000) : null,
-    },
-  });
-
-  // Reaktivierung aus dem Archiv: wenn wieder ein aktives/trial-Abo
-  // besteht, Archiv-Flags leeren und Renditions neu erzeugen. No-op,
-  // wenn der Tenant nie archiviert war.
-  if (sub.status === "active" || sub.status === "trialing") {
-    try {
-      const { clearArchiveOnReactivation } = await import(
-        "./billing-archive.js"
-      );
-      await clearArchiveOnReactivation(tenantId);
-    } catch (err) {
-      logger.warn(
-        { err, tenantId },
-        "stripe: clearArchiveOnReactivation failed (non-fatal)"
-      );
+      tenant?.stripeCustomerId ?? null,
+      tenant?.subscription ?? null,
+      opts.refuseIfPaying ?? false
+    );
+    if (tenant?.stripeCancelFailedAt) {
+      await prisma.tenant.updateMany({
+        where: { id: tenantId },
+        data: { stripeCancelFailedAt: null, stripeCancelError: null },
+      });
     }
+    return result;
+  } catch (err) {
+    await prisma.tenant.updateMany({
+      // Not for a studio its owner took back while this was running.
+      where: { id: tenantId, status: tenant?.status },
+      data: {
+        stripeCancelFailedAt: tenant?.stripeCancelFailedAt ?? new Date(),
+        stripeCancelError: (err instanceof Error ? err.message : String(err)).slice(0, 500),
+      },
+    });
+    throw err;
   }
 }
 
-/** Kündigt die Stripe-Subscription eines Tenants sofort (nicht period-
- * end). Wird beim Archive-Endpoint aufgerufen — Tenant soll nicht
- * weiter abgerechnet werden sobald er stillgelegt ist.
- *
- * Defensiv:
- *  - Wenn der Tenant keine Subscription hat (BillingSubscription-Row
- *    fehlt oder stripeSubscriptionId ist null): no-op, kein Fehler.
- *  - Wenn die Stripe-API antwortet 404 (Subscription gibt's nicht
- *    mehr, z.B. schon manuell im Dashboard gekündigt): no-op, wir
- *    loggen die Info aber werfen nicht.
- *  - Bei anderen Stripe-Fehlern: weiter werfen, Aufrufer entscheidet
- *    wie damit umgegangen wird (Archive selbst sollte nicht failen,
- *    Subscription-Cancel ist Best-Effort).
- *
- * Cancel-Strategie: prorate=false. Tenant hat schon bezahlt, also
- * keine Refunds — wir wollen einfach den Vertrag sofort beenden.
- * Falls ein anteiliger Refund gewünscht ist, macht der Super-Admin
- * das manuell im Stripe-Dashboard.
- */
-export async function cancelSubscriptionImmediately(
-  tenantId: string
+async function cancelAllSubscriptions(
+  tenantId: string,
+  customerId: string | null,
+  stored: { stripeSubscriptionId: string | null; status: string } | null,
+  refuseIfPaying: boolean
 ): Promise<{ canceled: boolean; reason: string }> {
-  const sub = await prisma.billingSubscription.findUnique({
-    where: { tenantId },
-    select: { stripeSubscriptionId: true },
-  });
-  if (!sub?.stripeSubscriptionId) {
-    return { canceled: false, reason: "no_subscription" };
+  const storedId = stored?.stripeSubscriptionId ?? null;
+  if (!storedId && !customerId) return { canceled: false, reason: "no_subscription" };
+  if (
+    !config.STRIPE_SECRET_KEY &&
+    (!storedId || ENDED_SUBSCRIPTION_STATUSES.includes(stored!.status))
+  ) {
+    return { canceled: false, reason: "stripe_not_configured" };
   }
+
   const stripe = getStripe();
-  try {
-    await stripe.subscriptions.cancel(sub.stripeSubscriptionId, {
-      prorate: false,
-    });
-    // DB-Update lassen wir bewusst aus — der Stripe-Webhook
-    // (customer.subscription.deleted) wird gleich danach unsere
-    // BillingSubscription.status auf 'canceled' setzen. Doppelte
-    // Updates wären überflüssig. Sollte der Webhook ausfallen, wird
-    // beim Hard-Delete eh die ganze BillingSubscription via Cascade
-    // entfernt.
-    return { canceled: true, reason: "ok" };
-  } catch (err) {
-    const stripeErr = err as { statusCode?: number; code?: string };
-    if (stripeErr.statusCode === 404) {
-      // Subscription existiert in Stripe nicht mehr — z.B. manuell
-      // im Dashboard storniert. Kein Fehler, einfach loggen.
-      return { canceled: false, reason: "not_found_in_stripe" };
+  const status = new Map<string, string | null>();
+  if (storedId) status.set(storedId, null);
+  if (customerId) {
+    try {
+      for await (const s of stripe.checkout.sessions.list({
+        customer: customerId,
+        status: "open",
+        limit: 100,
+      })) {
+        if (s.metadata?.lumio_tenant_id !== tenantId) continue;
+        await stripe.checkout.sessions.expire(s.id).catch((err) => {
+          // Completed or expired in the meantime: the list below has the result.
+          if ((err as { statusCode?: number }).statusCode !== 400) throw err;
+        });
+      }
+      for await (const s of stripe.subscriptions.list({
+        customer: customerId,
+        status: "all",
+        limit: 100,
+      })) {
+        if (isLumioSubscription(s, tenantId, storedId)) status.set(s.id, s.status);
+      }
+    } catch (err) {
+      // The customer was deleted in Stripe, and its subscriptions with it.
+      if (!isMissingInStripe(err)) throw err;
     }
-    throw err;
   }
+
+  const running = [...status].filter(
+    ([, s]) => s === null || !ENDED_SUBSCRIPTION_STATUSES.includes(s)
+  );
+  const paying = running.find(([, s]) => s === "active" || s === "trialing");
+  if (refuseIfPaying && paying) {
+    throw new Error(
+      `Stripe still has a paying subscription (${paying[0]}, ${paying[1]}) for this studio`
+    );
+  }
+
+  let canceled = false;
+  for (const [id] of running) {
+    try {
+      const result = await stripe.subscriptions.cancel(id, { prorate: false });
+      if (result.status !== "canceled") {
+        throw new Error(`Stripe did not cancel ${id} (status ${result.status})`);
+      }
+      canceled = true;
+    } catch (err) {
+      // Already gone, for example cancelled in the dashboard.
+      if (!isMissingInStripe(err)) throw err;
+    }
+  }
+  // The status in our database follows with customer.subscription.deleted.
+  return canceled
+    ? { canceled: true, reason: "ok" }
+    : { canceled: false, reason: "nothing_to_cancel" };
+}
+
+function isMissingInStripe(err: unknown): boolean {
+  const e = err as { statusCode?: number; code?: string };
+  return e.statusCode === 404 || e.code === "resource_missing";
 }
 
 /**
@@ -424,19 +394,18 @@ export async function endTrialNow(
     });
     // Optimistischer Sync: trialEndsAt leeren, Status übernehmen. Der
     // Webhook (_sync_subscription / invoice.*) setzt currentPeriodEnd +
-    // finalen Status idempotent nach. readOnlySince beim Übergang in
-    // active/trialing zurücksetzen (Recovery), analog zum Webhook.
+    // finalen Status idempotent nach.
     await prisma.billingSubscription.update({
       where: { tenantId },
       data: {
         status: updated.status,
         trialEndsAt: null,
         cancelAtPeriodEnd: updated.cancel_at_period_end,
-        ...(updated.status === "active" || updated.status === "trialing"
-          ? { readOnlySince: null }
-          : {}),
       },
     });
+    if (updated.status === "active" || updated.status === "trialing") {
+      await liftBillingRestrictions(tenantId);
+    }
     return { ok: true, status: updated.status };
   } catch (err) {
     const stripeErr = err as { statusCode?: number; message?: string };

@@ -28,6 +28,9 @@
  *     still waiting for their payment, records missed payments and expires
  *     abandoned orders, see services/print/payment-reconcile.ts.
  *
+ *   - failed Stripe cancellations: every 6h, for studios that are waiting
+ *     for their deletion or were archived, see tenant-deletion.ts.
+ *
  * Warum hier und nicht im Worker selbst: der Worker hat keinen
  * eingebauten Scheduler (kein Celery-Beat-Container). Die API läuft
  * als langlebiger Prozess und kann das easy übernehmen. Bei
@@ -44,6 +47,7 @@ import { logEvent } from "./audit.js";
 import { writeMrrSnapshot } from "./mrr.js";
 import { processBroadcast } from "./broadcast.js";
 import { computeStorageBytes } from "./usage.js";
+import { retrySubscriptionCancellations } from "./tenant-deletion.js";
 import { sweepOpenPrintPayments } from "./print/payment-reconcile.js";
 import { enqueueExpiredZipCleanup } from "./storage-cleanup.js";
 import {
@@ -83,6 +87,8 @@ async function runOnce() {
     // Self-Service-Tenant-Loeschung
     sendSelfDeletionReminders(),
     executeScheduledSelfDeletions(),
+    // Studios waiting for their deletion must not be charged any more.
+    retrySubscriptionCancellations(),
     // Tagesschnappschuss der MRR (idempotent via UNIQUE-Index auf
     // mrr_snapshots.date — mehrfache Calls am gleichen Tag schreiben
     // das gleiche Tagesdatum mit aktualisierten Werten via upsert).

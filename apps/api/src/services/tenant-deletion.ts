@@ -19,6 +19,8 @@
  *
  * 2) cancelDeletion(): the user changes their mind during the grace period
  *    - status='active', timestamps cleared
+ *    - a studio that became read-only in the meantime stays read-only, but
+ *      the periods until suspension, archive and purge start over
  *    - the Stripe subscription may have to be started AGAIN (manually by
  *      the user via the billing portal); reactivating the old one is NOT
  *      attempted, that quickly gets messy in Stripe
@@ -32,6 +34,8 @@
  *      The worker deletes nothing while the tenant row exists. Every
  *      File/Rendition key and the watermark live under that prefix, so
  *      no object is deleted here directly.
+ *    - All Stripe subscriptions are cancelled BEFORE the DB cascade. While
+ *      that fails, nothing is deleted.
  *    - DB: deleting the tenant row removes all dependent records via the
  *      FK cascade (User, Gallery, File, Branding, Subscription, ...); the
  *      delete only matches while the tenant is still pending and due
@@ -58,14 +62,17 @@
  * while the tenant is still pending_deletion.
  *
  * Failure: if the storage cleanup cannot be queued (or the enqueue times
- * out), executeHardDeletion and purgeArchivedTenant throw before anything
- * is deleted or mailed. The tenant stays due, so the next sweeper tick
- * retries (the same way any other failed run is retried). The worker task
- * is idempotent, so queueing it on every attempt is safe.
+ * out) or the Stripe subscription cannot be cancelled, executeHardDeletion
+ * and purgeArchivedTenant throw before anything is deleted or mailed. The
+ * tenant stays due, so the next sweeper tick retries (the same way any other
+ * failed run is retried). The worker task is idempotent, so queueing it on
+ * every attempt is safe.
  */
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../db.js";
 import { logger } from "../logger.js";
 import { logEvent } from "./audit.js";
+import { deadlinesAfterDeletionCancel } from "./billing-archive.js";
 import { cancelSubscriptionImmediately } from "./stripe-service.js";
 import {
   enqueueTenantStorageCleanup,
@@ -139,8 +146,8 @@ export async function requestDeletion(opts: {
   const stripeResult = await cancelSubscriptionImmediately(opts.tenantId).catch(
     (err) => {
       // Defensive: a failed Stripe cancel must NOT kill the deletion
-      // request. The user's wish matters more than billing cleanup; a
-      // super admin can follow up manually.
+      // request. The error is stored for the super admin, and
+      // retrySubscriptionCancellations tries again.
       logger.warn(
         { err, tenantId: opts.tenantId },
         "stripe cancel failed during self-deletion request"
@@ -199,19 +206,49 @@ export async function cancelDeletion(opts: {
     return { status: "not_pending" };
   }
 
-  // Conditional write: if the hard deletion (or a parallel cancel) got
-  // there first, nothing matches and the cancel must not claim success.
-  const { count } = await prisma.tenant.updateMany({
-    where: { id: opts.tenantId, status: "pending_deletion" },
-    data: {
-      status: "active",
-      selfDeletionRequestedAt: null,
-      selfDeletionRequestedById: null,
-      selfDeletionScheduledFor: null,
-      selfDeletionReminderMailedAt: null,
-    },
+  const reactivated = await prisma.$transaction(async (tx) => {
+    // Subscription first: the same lock order as the billing run and the
+    // purge. Parallel cancels wait here, so the dates move only once.
+    await tx.$queryRaw`SELECT 1 FROM "billing_subscriptions" WHERE "tenantId" = ${opts.tenantId}::uuid FOR UPDATE`;
+    const pending = await tx.tenant.findFirst({
+      where: { id: opts.tenantId, status: "pending_deletion" },
+      select: { selfDeletionRequestedAt: true },
+    });
+    // Conditional write: if the hard deletion (or a parallel cancel) got
+    // there first, nothing matches and the cancel must not claim success.
+    const { count } = await tx.tenant.updateMany({
+      where: { id: opts.tenantId, status: "pending_deletion" },
+      data: {
+        status: "active",
+        selfDeletionRequestedAt: null,
+        selfDeletionRequestedById: null,
+        selfDeletionScheduledFor: null,
+        selfDeletionReminderMailedAt: null,
+        // Nothing has to be cancelled for a studio that stays.
+        stripeCancelFailedAt: null,
+        stripeCancelError: null,
+      },
+    });
+    if (!pending || count === 0) return false;
+
+    const sub = await tx.billingSubscription.findUnique({
+      where: { tenantId: opts.tenantId },
+      select: {
+        readOnlySince: true,
+        archivedSince: true,
+        purgeScheduledFor: true,
+        reclaimGraceAt: true,
+      },
+    });
+    if (sub?.readOnlySince) {
+      await tx.billingSubscription.updateMany({
+        where: { tenantId: opts.tenantId },
+        data: deadlinesAfterDeletionCancel(sub, pending.selfDeletionRequestedAt, new Date()),
+      });
+    }
+    return true;
   });
-  if (count === 0) {
+  if (!reactivated) {
     return { status: "not_pending" };
   }
 
@@ -237,17 +274,64 @@ export async function cancelDeletion(opts: {
 }
 
 /**
+ * Makes sure studios waiting for their deletion are not charged: repeats
+ * cancellations that failed at request time, and cancels subscriptions from
+ * a checkout that was still open then. Archived studios are included while
+ * their cancellation has failed. Run by the periodic sweeper.
+ */
+export async function retrySubscriptionCancellations(): Promise<void> {
+  if (!config.STRIPE_SECRET_KEY) return;
+  // An error from a deletion that was given up: the studio stays and pays.
+  await prisma.tenant.updateMany({
+    where: {
+      status: "active",
+      stripeCancelFailedAt: { not: null },
+      subscription: {
+        is: { readOnlySince: null, status: { in: ["active", "trialing"] } },
+      },
+    },
+    data: { stripeCancelFailedAt: null, stripeCancelError: null },
+  });
+  const tenants = await prisma.tenant.findMany({
+    where: {
+      OR: [
+        { status: "pending_deletion" },
+        { status: "archived", stripeCancelFailedAt: { not: null } },
+      ],
+    },
+    select: { id: true, status: true },
+  });
+  for (const t of tenants) {
+    try {
+      // The owner may have taken the studio back since the list was read.
+      const current = await prisma.tenant.findFirst({
+        where: { id: t.id, status: t.status },
+        select: { id: true },
+      });
+      if (!current) continue;
+      const result = await cancelSubscriptionImmediately(t.id);
+      if (result.canceled) {
+        logger.info({ tenantId: t.id }, "tenant-deletion: subscription cancelled on retry");
+      }
+    } catch (err) {
+      logger.error({ err, tenantId: t.id }, "tenant-deletion: stripe cancel failed again");
+    }
+  }
+}
+
+/**
  * Hard-delete phase. Do NOT call from routes directly, only from the
  * sweeper once scheduledFor is reached.
  *
  * The order matters (see deleteTenantCompletely):
  *   1. read the mail recipients (before the DB delete)
  *   2. queue the storage prefix cleanup — throws on failure, nothing deleted
- *   3. DB delete (cascade through the FKs), only while the tenant is still
+ *   3. cancel every Stripe subscription — throws on failure, nothing deleted
+ *   4. DB delete (cascade through the FKs), only while the tenant is still
  *      pending_deletion and due; otherwise (cancelled in between) the run
  *      stops here and reports "skipped"
- *   4. queue the prefix cleanup again (best effort, for late writes)
- *   5. audit event "tenant.self_deletion_executed", mail to the owners
+ *   5. queue the prefix cleanup again (best effort, for late writes)
+ *   6. audit event "tenant.self_deletion_executed", mail to the owners
  *
  * No object is deleted here: the worker removes t/<tenantId>/, which
  * holds every File/Rendition key and the watermark, once the tenant row
@@ -296,21 +380,21 @@ export async function executeHardDeletion(tenantId: string): Promise<{
     "hard-delete: starting self-deletion execution"
   );
 
+  // Same state as checked above, evaluated by the database at delete
+  // time: a cancel (status active) or a new request (scheduledFor in the
+  // future) that committed in the meantime makes this match nothing.
+  const stillDue: Prisma.TenantWhereInput = {
+    id: tenantId,
+    status: "pending_deletion",
+    selfDeletionScheduledFor: { lte: new Date() },
+  };
   const outcome = await deleteTenantCompletely({
     tenant,
     logTag: "hard-delete",
     auditAction: "tenant.self_deletion_executed",
-    // Same state as checked above, evaluated by the database at delete
-    // time: a cancel (status active) or a new request (scheduledFor in the
-    // future) that committed in the meantime makes this match nothing.
+    stillDue,
     deleteRow: async () => {
-      const { count } = await prisma.tenant.deleteMany({
-        where: {
-          id: tenantId,
-          status: "pending_deletion",
-          selfDeletionScheduledFor: { lte: new Date() },
-        },
-      });
+      const { count } = await prisma.tenant.deleteMany({ where: stillDue });
       return count > 0;
     },
   });
@@ -330,7 +414,8 @@ export async function executeHardDeletion(tenantId: string): Promise<{
  * Shared deletion core of executeHardDeletion and purgeArchivedTenant.
  *
  * Throws (before deleting or mailing anything) when the storage prefix
- * cleanup cannot be queued; the caller's sweeper retries on its next tick.
+ * cleanup cannot be queued or the Stripe subscription cannot be cancelled;
+ * the caller's sweeper retries on its next tick.
  * Throws without having deleted any object when the cascade fails.
  * Returns "skipped" without audit or mail when deleteRow matched nothing
  * (the tenant's state changed after the caller checked it).
@@ -344,6 +429,8 @@ async function deleteTenantCompletely(opts: {
   };
   logTag: "hard-delete" | "billing-purge";
   auditAction: "tenant.self_deletion_executed" | "tenant.billing_purge_executed";
+  /** The state the caller checked. */
+  stillDue: Prisma.TenantWhereInput;
   /** Deletes the tenant row (cascade) only if it is still in the state the
    *  caller checked; true if it was deleted. */
   deleteRow: () => Promise<boolean>;
@@ -366,7 +453,21 @@ async function deleteTenantCompletely(opts: {
   //    timeout) aborts the run here, before anything is deleted.
   await enqueueTenantStorageCleanup(tenantId);
 
-  // 3. DB cascade delete, conditional on the checked state. Every FK to
+  // 3. No charges for a studio that no longer exists. After the cascade no
+  //    webhook would find the tenant, so nobody would notice. Checked again
+  //    first: the subscription of a studio that was taken back while the
+  //    cleanup was queued must keep running. A studio purged for not paying
+  //    is kept if Stripe says it does pay.
+  if (!(await prisma.tenant.findFirst({ where: opts.stillDue, select: { id: true } }))) {
+    logger.warn({ tenantId }, `${logTag}: tenant changed before the delete, skipped`);
+    return "skipped";
+  }
+  await cancelSubscriptionImmediately(
+    tenantId,
+    logTag === "billing-purge" ? { refuseIfPaying: true } : undefined
+  );
+
+  // 4. DB cascade delete, conditional on the checked state. Every FK to
   //    tenants is ON DELETE CASCADE in the database (no Prisma relation
   //    emulation), so deleteMany cascades like delete. If nothing matched,
   //    the tenant was cancelled/reactivated in the meantime: it keeps all
@@ -380,7 +481,7 @@ async function deleteTenantCompletely(opts: {
     return "skipped";
   }
 
-  // 4. Once more after the cascade, for objects that in-flight jobs
+  // 5. Once more after the cascade, for objects that in-flight jobs
   //    (renditions, ZIP builds) wrote after the first run. Best effort:
   //    the first job already covers everything that existed before.
   let postCascadeCleanup: "queued" | "failed" = "queued";
@@ -389,7 +490,7 @@ async function deleteTenantCompletely(opts: {
     logger.warn({ err, tenantId }, `${logTag}: post-cascade storage cleanup enqueue failed`);
   });
 
-  // 5. Audit event right after the cascade (super-admin level, because
+  // 6. Audit event right after the cascade (super-admin level, because
   //    the tenant id no longer exists).
   await logEvent({
     tenantId: null, // global event after the delete
@@ -407,7 +508,7 @@ async function deleteTenantCompletely(opts: {
     },
   });
 
-  // 6. Mails only after the deletion went through (a retry would send
+  // 7. Mails only after the deletion went through (a retry would send
   //    them twice otherwise).
   for (const r of ownerRecipients) {
     try {
@@ -474,10 +575,9 @@ async function notifyAllOwners(
  * prefix + cascade + audit + mail) is deleteTenantCompletely, shared with
  * executeHardDeletion.
  *
- * Reactivation clears BillingSubscription.readOnlySince. The super-admin
- * plan assignment then also clears the archive flags
- * (clearArchiveOnReactivation); the worker's Stripe sync does not, so a
- * studio reactivated through Stripe keeps archivedSince/purgeScheduledFor.
+ * Reactivation clears BillingSubscription.readOnlySince and the archive
+ * flags together. Studios reactivated by an older version may still carry
+ * the flags of an earlier archive.
  * The purge therefore also requires archivedSince >= readOnlySince: the
  * archive must belong to the current read-only phase, otherwise a studio
  * whose subscription lapses again would be deleted on the old date.
@@ -538,10 +638,25 @@ export async function purgeArchivedTenant(tenantId: string): Promise<{
     "billing-purge: starting archived-tenant deletion"
   );
 
+  const stillDue: Prisma.TenantWhereInput = {
+    id: tenantId,
+    status: "active",
+    subscription: {
+      is: {
+        readOnlySince: { not: null },
+        archivedSince: {
+          not: null,
+          gte: prisma.billingSubscription.fields.readOnlySince,
+        },
+        purgeScheduledFor: { lte: new Date() },
+      },
+    },
+  };
   const outcome = await deleteTenantCompletely({
     tenant,
     logTag: "billing-purge",
     auditAction: "tenant.billing_purge_executed",
+    stillDue,
     deleteRow: async () => {
       // The reactivation writes the subscription row, not the tenant row,
       // so the row lock of the DELETE alone would not wait for it. Lock the
@@ -550,22 +665,7 @@ export async function purgeArchivedTenant(tenantId: string): Promise<{
       // under READ COMMITTED) sees it and matches nothing.
       const [, { count }] = await prisma.$transaction([
         prisma.$queryRaw`SELECT 1 FROM "billing_subscriptions" WHERE "tenantId" = ${tenantId}::uuid FOR UPDATE`,
-        prisma.tenant.deleteMany({
-          where: {
-            id: tenantId,
-            status: "active",
-            subscription: {
-              is: {
-                readOnlySince: { not: null },
-                archivedSince: {
-                  not: null,
-                  gte: prisma.billingSubscription.fields.readOnlySince,
-                },
-                purgeScheduledFor: { lte: new Date() },
-              },
-            },
-          },
-        }),
+        prisma.tenant.deleteMany({ where: stillDue }),
       ]);
       return count > 0;
     },

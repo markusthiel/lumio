@@ -107,6 +107,18 @@ for (const r of routes) {
       await app.close();
     });
 
+    it("deletes nothing while the Stripe subscription cannot be cancelled", async () => {
+      m.cancelSub.mockRejectedValue(new Error("Stripe is down"));
+      const app = await buildApp();
+      const res = await app.inject({ method: r.method, url: r.url, payload: { confirmSlug: "studio" } });
+      expect(res.statusCode).toBe(502);
+      expect(res.json().error).toBe("stripe_cancel_failed");
+      expect(m.tenantDelete).not.toHaveBeenCalled();
+      expect(m.deleteCustomer).not.toHaveBeenCalled();
+      expect(m.logEvent).not.toHaveBeenCalled();
+      await app.close();
+    });
+
     it("fails with 503 instead of hanging when Redis never answers", async () => {
       const app = await buildApp();
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

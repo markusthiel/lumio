@@ -57,6 +57,8 @@ export const it: LocaleDict = {
 
 
   apiError: {
+    stripeCancelFailed:
+      "Non è stato possibile annullare l'abbonamento Stripe. Non è stato eliminato nulla. Riprova.",
     disposableEmail:
       "Non possiamo accettare indirizzi e-mail usa e getta per uno studio. Usa il tuo indirizzo e-mail abituale.",
     checkoutRequired:
@@ -2941,6 +2943,10 @@ export const it: LocaleDict = {
     dayAgo: "{d} giorno fa",
     daysAgo: "{d} giorni fa",
     paymentIssues: "Problemi di pagamento",
+    cancelFailedTitle: "Abbonamenti che non è stato possibile annullare",
+    cancelFailedDesc:
+      "Questi studi sono in fase di eliminazione o sono stati archiviati, ma Stripe potrebbe continuare ad addebitarli. Lumio riprova ogni 6 ore e fino ad allora non elimina nulla.",
+    cancelFailedSince: "dal {date}",
     paymentIssuesDesc:
       "Abbonamenti con stato past_due, unpaid o incomplete. Dal più vecchio — richiedono attenzione più urgente.",
     readOnly: "Sola lettura",
@@ -3460,6 +3466,8 @@ export const it: LocaleDict = {
     tdDeleteFinalHint:
       "Ora puoi eliminare definitivamente questo tenant. Tutti i dati, le gallerie, i file e gli oggetti S3 verranno rimossi — questa operazione è irreversibile.",
     tdTriggerExport: "Avvia esportazione dati",
+    tdCancelFailed:
+      "Non è stato possibile annullare l'abbonamento Stripe (dal {date}). Potrebbe essere ancora addebitato. Lumio riprova e fino ad allora non elimina nulla.",
     tdCancelGraceHint:
       "Fino ad allora il proprietario può annullare autonomamente. In caso contrario, puoi annullare manualmente dalla dashboard.",
     tdSlug: "Slug",

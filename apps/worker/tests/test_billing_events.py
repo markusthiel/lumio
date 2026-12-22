@@ -18,6 +18,7 @@ import copy
 import os
 import sys
 from contextlib import contextmanager
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -28,6 +29,17 @@ os.environ.setdefault("DATABASE_URL", "postgresql://unused")
 from tasks import billing
 
 ACCOUNT = "acct_1"
+SUBSCRIPTION = {
+    "stripeSubscriptionId": "sub_1",
+    "status": "unpaid",
+    "comped": False,
+    "stripeStateAt": None,
+    "stripeSubscriptionCreatedAt": None,
+    "currentPeriodStart": None,
+    "currentPeriodEnd": None,
+    "readOnlySince": datetime(1970, 1, 1),
+    "archivedSince": None,
+}
 
 
 class Result:
@@ -76,8 +88,12 @@ class FakeConn:
         sql = " ".join(sql.split())
         if sql.startswith("SELECT id, type, payload"):
             return Result([s["event"]] if s["event"] else [])
+        if "FROM billing_plans" in sql:
+            return Result([{"id": "p1", "slug": "solo", "stripePriceIdYearly": None}])
+        if sql.startswith("SELECT DISTINCT ON"):
+            return Result([])
         if sql.startswith("SELECT EXISTS"):
-            return Result([{"superseded": s["newer_event"]}])
+            return Result([{"superseded": s["newer_event"], "newer": s["newer_event"]}])
         if "FROM print_orders" in sql:
             return Result([dict(s["order"])] if params[0] == "o1" else [])
         if sql.startswith("UPDATE print_orders SET status"):
@@ -94,9 +110,11 @@ class FakeConn:
         if sql.startswith("UPDATE tenant_stripe_connect"):
             s["connect"]["chargesEnabled"] = params[1]
             return Result([1])
-        if "billing_subscriptions" in sql or "UPDATE tenants" in sql:
+        if any(t in sql for t in ("billing_subscriptions", "UPDATE tenants", "UPDATE galleries")):
+            if sql.startswith("SELECT"):
+                return Result([dict(SUBSCRIPTION)])
             s["subscription_writes"].append(sql)
-            return Result([1])
+            return Result([])
         if sql.startswith("SELECT id FROM tenants"):
             return Result([{"id": "t1"}])
         if sql.startswith("UPDATE stripe_webhook_events"):
@@ -220,9 +238,11 @@ def test_print_payment_without_account_is_ignored(conn, sent):
 @pytest.mark.parametrize(
     ("event_type", "obj"),
     [
-        ("customer.subscription.deleted", {"id": "sub_1", "customer": "cus_1"}),
-        ("invoice.paid", {"id": "in_1", "customer": "cus_1"}),
-        ("invoice.payment_failed", {"id": "in_1", "customer": "cus_1"}),
+        (
+            "customer.subscription.deleted",
+            {"id": "sub_1", "customer": "cus_1", "status": "canceled"},
+        ),
+        ("invoice.paid", {"id": "in_1", "customer": "cus_1", "subscription": "sub_1"}),
         (
             "checkout.session.completed",
             {"id": "cs_1", "customer": "cus_1", "metadata": {"lumio_tenant_id": "t1"}},
@@ -233,7 +253,15 @@ def test_connected_accounts_cannot_touch_subscriptions(conn, sent, event_type, o
     assert run(conn, event_type, obj)["status"] == "processed"
     assert conn.state["subscription_writes"] == []
     run(conn, event_type, obj, account=None)
-    assert len(conn.state["subscription_writes"]) == 1
+    assert conn.state["subscription_writes"] != []
+
+
+def test_failed_invoice_does_not_change_the_subscription(conn, sent):
+    """The status comes with customer.subscription.updated; an invoice event
+    that arrives late must not reopen an ended subscription."""
+    invoice = {"id": "in_1", "customer": "cus_1", "subscription": "sub_1"}
+    assert run(conn, "invoice.payment_failed", invoice, account=None)["tenant_id"] == "t1"
+    assert conn.state["subscription_writes"] == []
 
 
 def test_account_updated_syncs_the_connect_status(conn, sent):
@@ -249,12 +277,89 @@ def test_account_updated_must_come_from_that_account(conn, sent):
     assert "chargesEnabled" not in conn.state["connect"]
 
 
+@pytest.mark.parametrize(
+    ("what", "status"), [("updated", "active"), ("deleted", "canceled")]
+)
+def test_stripe_subscription_ends_the_free_plan_mark(conn, sent, what, status):
+    """Otherwise a former free studio that cancels is never locked."""
+    price = {"id": "price_1", "lookup_key": "plan_solo_monthly"}
+    item = {"id": "si_1", "price": price, "current_period_start": 1, "current_period_end": 2}
+    sub = {
+        "id": "sub_1", "customer": "cus_1", "status": status, "created": 1,
+        "items": {"data": [item]},
+    }
+    assert run(conn, f"customer.subscription.{what}", sub, account=None)["status"] == "processed"
+    assert "comped = FALSE" in conn.state["subscription_writes"][0]
+
+
+class LimitsConn:
+    """Records the statements of enforce_limits. `due` are the studios that
+    have been read-only for too long."""
+
+    def __init__(self, due=()) -> None:
+        self.due = [{"tenantId": t} for t in due]
+        self.statements: list[tuple[str, tuple]] = []
+
+    def execute(self, sql, params=()):
+        sql = " ".join(sql.split())
+        self.statements.append((sql, params))
+        return Result(self.due if "FOR UPDATE OF bs" in sql else [])
+
+    def find(self, start: str) -> list[tuple[str, tuple]]:
+        return [s for s in self.statements if s[0].startswith(start)]
+
+
+@pytest.fixture()
+def limits(monkeypatch):
+    fake = LimitsConn(due=["t1"])
+
+    @contextmanager
+    def get_conn():
+        yield fake
+
+    monkeypatch.setattr(billing, "get_conn", get_conn)
+    billing.enforce_limits()
+    return fake
+
+
+def test_limits_lock_every_status_without_a_paid_subscription(limits):
+    sql, params = limits.find("UPDATE billing_subscriptions")[1]
+    assert "comped = FALSE" in sql
+    assert '"currentPeriodEnd" < NOW()' in sql
+    assert sorted(params[0]) == ["canceled", "incomplete_expired", "paused", "unpaid"]
+
+
+def test_limits_wait_30_days_and_skip_pending_deletions(limits):
+    (sql, _), = [s for s in limits.statements if "FOR UPDATE OF bs" in s[0]]
+    assert """bs."readOnlySince" < NOW() - INTERVAL '30 days'""" in sql
+    assert "t.status <> 'pending_deletion'" in sql
+
+
+def test_limits_mark_what_billing_suspends_and_archives(limits):
+    """Only what carries the mark is undone when the studio pays again."""
+    (sql, params), = limits.find("UPDATE galleries")
+    assert '"billingArchivedAt" = NOW()' in sql
+    assert "status = 'live'" in sql
+    assert params == (["t1"],)
+    (sql, params), = limits.find("UPDATE tenants")
+    assert '"billingSuspendedAt" = NOW()' in sql
+    assert "status = 'active'" in sql
+    assert params == (["t1"],)
+
+
+@pytest.mark.parametrize(("left", "kept"), [(300, 30), (9, 9)])
+def test_unpaid_period_counts_for_30_days_at_most(left, kept):
+    at = datetime(2026, 1, 1)
+    end = billing._unpaid_period_end(at + timedelta(days=left), at)
+    assert end == at + timedelta(days=kept)
+
+
 def test_retry_does_not_replay_state_a_newer_event_has_replaced(conn, sent):
     conn.state["newer_event"] = True
-    sub = {"id": "sub_1", "customer": "cus_1"}
-    run(conn, "customer.subscription.deleted", sub, account=None, attempts=1)
+    account = {"id": ACCOUNT, "charges_enabled": True}
+    run(conn, "account.updated", account, attempts=1)
     assert conn.state["event"]["status"] == "processed"
-    assert conn.state["subscription_writes"] == []
+    assert "chargesEnabled" not in conn.state["connect"]
     # A payment is a fact, not a state: it is never skipped.
     run(conn, "payment_intent.succeeded", intent(), attempts=1)
     assert conn.state["order"]["status"] == "paid"

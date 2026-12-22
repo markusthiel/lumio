@@ -74,7 +74,7 @@ import { enqueueTenantStorageCleanup } from "../services/storage-cleanup.js";
 import { createExport, createRecoveryExport } from "../services/export-service.js";
 import { presignGet } from "../services/storage.js";
 import { cancelDeletion } from "../services/tenant-deletion.js";
-import { clearArchiveOnReactivation } from "../services/billing-archive.js";
+import { liftBillingRestrictions, restartReadOnlyPhase } from "../services/billing-archive.js";
 import { computeCurrentMrr, listRecentSnapshots } from "../services/mrr.js";
 import { FEATURE_FLAG_DEFS, setFeatureFlag } from "../services/feature-flags.js";
 import {
@@ -434,6 +434,8 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
           // Self-Service-Loeschung — fuer Karenz-Anzeige im Detail
           selfDeletionRequestedAt: true,
           selfDeletionScheduledFor: true,
+          stripeCancelFailedAt: true,
+          stripeCancelError: true,
           // Billing — fuer Subscription-Block
           subscription: {
             select: {
@@ -551,6 +553,8 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
           archiveScheduledAt: tenant.archiveScheduledAt,
           selfDeletionRequestedAt: tenant.selfDeletionRequestedAt,
           selfDeletionScheduledFor: tenant.selfDeletionScheduledFor,
+          stripeCancelFailedAt: tenant.stripeCancelFailedAt,
+          stripeCancelError: tenant.stripeCancelError,
           karenz,
           customDomain: tenant.customDomain,
           createdAt: tenant.createdAt,
@@ -669,7 +673,9 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       }
       const updated = await prisma.tenant.update({
         where: { id: t.id },
-        data: { status: "suspended" },
+        // By hand, also if billing had suspended it before: a payment no
+        // longer lifts it.
+        data: { status: "suspended", billingSuspendedAt: null },
       });
       await logEvent({
         tenantId: t.id,
@@ -700,9 +706,13 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
           .status(409)
           .send({ error: "tenant_archived", message: "Archived tenants cannot be reactivated via UI" });
       }
+      // Without a paid plan the studio stays read-only. With the old date it
+      // would be suspended again within minutes, before the owner could sign
+      // in and pick a plan.
+      await restartReadOnlyPhase(t.id);
       const updated = await prisma.tenant.update({
         where: { id: t.id },
-        data: { status: "active" },
+        data: { status: "active", billingSuspendedAt: null },
       });
       await logEvent({
         tenantId: t.id,
@@ -949,9 +959,8 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       if (!t) return reply.status(404).send({ error: "not_found" });
 
       // Stripe-Subscription sofort kündigen. Best-Effort: wenn Stripe
-      // failed, archivieren wir trotzdem (DB-State ist wichtiger,
-      // Subscription-Cancel kann der Super-Admin notfalls im Stripe-
-      // Dashboard nachholen). Bei normalem 'no_subscription' (Tenant
+      // failed, archivieren wir trotzdem (DB-State ist wichtiger). The
+      // error is stored and shown, and the sweeper tries again. Bei normalem 'no_subscription' (Tenant
       // hatte nie eine) ist das ein no-op.
       let stripeResult: { canceled: boolean; reason: string } = {
         canceled: false,
@@ -1029,14 +1038,13 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
   //     including old object versions, once the tenant row is gone.
   //   - The audit log stays (it does not belong to the tenant and keeps
   //     tenantId='<id>' after the delete).
+  //   - Subscriptions still running in Stripe are cancelled first; if that
+  //     fails, nothing is deleted.
   //   - The Stripe customer stays in Stripe (audit trail).
   //
   // What deliberately does NOT happen:
   //   - No automatic data export; the tenant can request one during the
   //     30-day grace period (separate feature).
-  //   - No Stripe cancel here; that happened on archive. If it failed
-  //     then and the super admin did not fix it in the dashboard, the
-  //     subscription keeps running — independent of the DB.
   //   - No mail to the tenant. If one is wanted ('your data was deleted
   //     for good'), the super admin sends it outside the system.
   /** Queue removal of t/<tenantId>/; on failure answer 503 and return false. */
@@ -1055,6 +1063,24 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
           "Storage cleanup could not be scheduled. Nothing was deleted; please try again.",
       });
       return false;
+    }
+  }
+
+  /** Cancel all Stripe subscriptions; on failure answer 502 and return null. */
+  async function cancelStripeOr502(
+    tenantId: string,
+    reply: import("fastify").FastifyReply
+  ): Promise<{ canceled: boolean; reason: string } | null> {
+    try {
+      return await cancelSubscriptionImmediately(tenantId);
+    } catch (err) {
+      app.log.error({ err, tenantId }, "stripe cancel failed, tenant not deleted");
+      await reply.status(502).send({
+        error: "stripe_cancel_failed",
+        message:
+          "The Stripe subscription could not be cancelled. Nothing was deleted; please try again.",
+      });
+      return null;
     }
   }
 
@@ -1119,6 +1145,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       // queued, nothing is deleted and the request fails (retry later) —
       // never report a deleted tenant whose files stay in the bucket.
       if (!(await queueTenantStorageCleanupOr503(t.id, reply))) return;
+      if (!(await cancelStripeOr502(t.id, reply))) return;
 
       // Audit BEFORE the delete: audit logs do not cascade, but the log
       // reads more easily when the delete event precedes the cascade.
@@ -1206,6 +1233,8 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       // Storage prefix first, before Stripe and the cascade: if it cannot
       // be queued, nothing is touched and the request fails.
       if (!(await queueTenantStorageCleanupOr503(t.id, reply))) return;
+      const subCancel = await cancelStripeOr502(t.id, reply);
+      if (!subCancel) return;
 
       // Audit BEFORE the cascade.
       await logEvent({
@@ -1219,14 +1248,8 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         ipAddress: req.ip,
       });
 
-      // Stripe cleanup (best effort): cancel the subscription, delete the customer.
-      let subCancel = { canceled: false, reason: "skipped" };
+      // Best effort: nothing can be charged any more at this point.
       let custDelete = { deleted: false, reason: "skipped" };
-      try {
-        subCancel = await cancelSubscriptionImmediately(t.id);
-      } catch (err) {
-        app.log.warn({ err, tenantId: t.id }, "purge: stripe cancel failed");
-      }
       try {
         custDelete = await deleteStripeCustomer(t.stripeCustomerId);
       } catch (err) {
@@ -2297,6 +2320,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       signupTenants,
       failedPaymentSubs,
       compedCount,
+      failedCancellations,
     ] = await Promise.all([
       prisma.tenant.groupBy({
         by: ["status"],
@@ -2393,6 +2417,19 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       // Anzahl kostenlos zugewiesener (comped) Abos — für die Statistik,
       // damit man Gratis-Studios (Partner/Goodwill) von zahlenden trennt.
       prisma.billingSubscription.count({ where: { comped: true } }),
+      // Studios whose Stripe subscription could not be cancelled for their
+      // deletion or archive: they may still be charged.
+      prisma.tenant.findMany({
+        where: { stripeCancelFailedAt: { not: null } },
+        select: {
+          id: true,
+          name: true,
+          displayName: true,
+          stripeCancelFailedAt: true,
+          stripeCancelError: true,
+        },
+        orderBy: { stripeCancelFailedAt: "asc" },
+      }),
     ]);
 
     // Plan-Distribution: ueber Status-Buckets aggregieren, Plan-Name
@@ -2501,6 +2538,12 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         readOnlySince: s.readOnlySince,
         currentPeriodEnd: s.currentPeriodEnd,
         stripeCustomerId: s.stripeCustomerId,
+      })),
+      failedCancellations: failedCancellations.map((t) => ({
+        tenantId: t.id,
+        tenantName: t.displayName ?? t.name,
+        since: t.stripeCancelFailedAt,
+        error: t.stripeCancelError,
       })),
     };
   });
@@ -3476,9 +3519,9 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         update: data,
       });
 
-      // Falls der Tenant zuvor kalt-archiviert war: Flags leeren und
-      // Renditions neu erzeugen. No-op, wenn nicht archiviert.
-      await clearArchiveOnReactivation(tenant.id);
+      // Undo what billing did while the studio had no plan: suspension,
+      // archived galleries, archive. A manual suspension stays.
+      await liftBillingRestrictions(tenant.id);
 
       await logEvent({
         tenantId: tenant.id,
