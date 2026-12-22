@@ -814,6 +814,7 @@ Built-in cleanup doesn't exist yet (roadmap). Manual detection:
 docker compose exec postgres psql -U lumio lumio -At -c \
   "SELECT \"storageKey\" FROM files
    UNION SELECT \"storageKey\" FROM renditions
+   UNION SELECT \"storageKey\" FROM zip_download_parts
    UNION SELECT \"storageKey\" FROM zip_downloads
    WHERE \"storageKey\" IS NOT NULL" > /tmp/db-keys.txt
 
@@ -830,17 +831,7 @@ wc -l /tmp/orphans.txt
 
 ### Clean up expired ZIP downloads
 
-```sql
-SELECT COUNT(*) FROM zip_downloads
-WHERE "expiresAt" < NOW();
-```
-
-```sql
-DELETE FROM zip_downloads
-WHERE "expiresAt" < NOW() - INTERVAL '7 day';
-```
-
-(S3 objects remain — unless removed via the cleanup job. Sprint-2 item.)
+Nothing to do: every 6 hours the API queues a job that removes expired ZIPs and those made outdated by a change in the gallery, including their S3 objects. They are kept for one more day (or for `ZIP_DOWNLOAD_TTL_SECONDS`, if that is longer), so links that were already handed out keep working. The previous version of a ZIP that was built again is kept 7 days longer for the same reason. Look for `cleanup_expired_zips.complete` in the worker log. Do not delete rows from `zip_downloads` by hand: the job finds the S3 objects of a gallery through them.
 
 ### Delete a file completely (studio + S3)
 

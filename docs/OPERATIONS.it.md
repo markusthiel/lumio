@@ -814,6 +814,7 @@ Una pulizia integrata non esiste ancora (roadmap). Rilevamento manuale:
 docker compose exec postgres psql -U lumio lumio -At -c \
   "SELECT \"storageKey\" FROM files
    UNION SELECT \"storageKey\" FROM renditions
+   UNION SELECT \"storageKey\" FROM zip_download_parts
    UNION SELECT \"storageKey\" FROM zip_downloads
    WHERE \"storageKey\" IS NOT NULL" > /tmp/db-keys.txt
 
@@ -830,17 +831,7 @@ wc -l /tmp/orphans.txt
 
 ### Ripulire i download ZIP scaduti
 
-```sql
-SELECT COUNT(*) FROM zip_downloads
-WHERE "expiresAt" < NOW();
-```
-
-```sql
-DELETE FROM zip_downloads
-WHERE "expiresAt" < NOW() - INTERVAL '7 day';
-```
-
-(Gli oggetti S3 restano — a meno che non vengano rimossi tramite il job di pulizia. Voce dello sprint-2.)
+Niente da fare: ogni 6 ore l'API avvia un job che rimuove gli ZIP scaduti e quelli resi obsoleti da una modifica alla galleria, compresi i loro oggetti S3. Restano ancora un giorno (o `ZIP_DOWNLOAD_TTL_SECONDS`, se più lungo), così i link già inviati continuano a funzionare. La versione precedente di uno ZIP creato di nuovo resta 7 giorni in più per lo stesso motivo. Nel log del worker compare `cleanup_expired_zips.complete`. Non eliminare a mano le righe di `zip_downloads`: il job trova tramite esse gli oggetti S3 di una galleria.
 
 ### Eliminare un file completamente (studio + S3)
 

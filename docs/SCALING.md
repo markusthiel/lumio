@@ -207,9 +207,10 @@ As soon as a job comes in, you'll see `Task … received` / `… succeeded`.
 
 ## Tuning
 
-**Parallel jobs per node** = `WORKER_CONCURRENCY` × `replicas`.
+**Parallel jobs per node** = (`WORKER_CONCURRENCY` + `WORKER_ZIP_CONCURRENCY`) × `replicas`.
 
 - `WORKER_CONCURRENCY` (in `.env.worker`): rule of thumb ≈ number of CPU cores. 12-vCPU server → 10–12.
+- `WORKER_ZIP_CONCURRENCY` (default 2): slots for ZIP downloads and exports. They run apart from the other jobs, so large ZIPs do not hold up image processing. The extra process needs about 110 MB of memory when idle.
 - `replicas` (in `docker-compose.worker.yml`): multiple worker processes per node. Usually 1 with high concurrency is enough.
 
 **CPU load by job type:**
@@ -220,7 +221,7 @@ More nodes: repeat step 5 on further servers (10.0.0.4, .5, …). Nothing to cha
 
 **Time limits:** `WORKER_TASK_TIME_LIMIT_S` (default 14400 = 4 h) caps a single task, `WORKER_FFMPEG_TIMEOUT_S` (default 10800 = 3 h) a single ffmpeg encode run. A video that hits either limit ends up as `failed` instead of blocking a slot. Raise both for very long videos on slow CPUs, keep the ffmpeg timeout below the task limit, and use the same values on every node: the task limit also decides how long Redis waits before it hands an unacknowledged task to another worker.
 
-**Queues:** Celery uses `default`, `heavy` (video/large jobs), `io` and `ml` (auto-tagging/CLIP). Which queues a worker serves is controlled by the env variable `WORKER_QUEUES` (default `default,heavy,io,ml`). If you want to reserve a node only for video, you can restrict it to `WORKER_QUEUES=heavy` — extend as needed.
+**Queues:** Celery uses `default`, `heavy` (video/large jobs), `io` (ZIP downloads and exports) and `ml` (auto-tagging/CLIP). Which queues a worker serves is controlled by the env variable `WORKER_QUEUES` (default `default,heavy,io,ml`). If you want to reserve a node only for video, you can restrict it to `WORKER_QUEUES=heavy` — extend as needed. If `io` is listed together with other queues, the worker starts a second process for it with `WORKER_ZIP_CONCURRENCY` slots. At least one worker must serve each queue; without `io`, no ZIP is ever finished.
 
 **Important — CLIP/auto-tagging:** the CLIP tagger only runs in workers with the ML image (`docker-compose.ml.yml`, usually the main server). Pure Celery nodes without CLIP must therefore **not** pull the `ml` queue — otherwise images processed there would only get the rule-based tags (format/brightness), but no content CLIP tags. `docker-compose.worker.yml` therefore sets `WORKER_QUEUES=default,heavy,io` (without `ml`); auto-tagging tasks thus land exclusively on the CLIP-capable main server. If your main server has no ML image, auto-tagging still runs (the default pulls `ml`), but then only delivers rule-based tags.
 

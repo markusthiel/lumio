@@ -29,6 +29,23 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### ⚠️ Upgrade notes
+- The worker container runs one more process, for ZIPs. Plan about 110 MB of additional memory when idle (with the default of 2 slots), also on worker nodes that serve `io` together with other queues.
+- Update the main server first, then the worker nodes: the new worker needs two columns that the API adds at start (additive migrations, nothing to do by hand). Old worker nodes keep working in the meantime, but can still hold up other jobs with ZIPs.
+
+### Security
+- ZIP downloads: hiding, deleting or rejecting a file now also discards the ZIPs of collections that link it. A ZIP that is being built at that moment is discarded as well; the visitor is asked to start it again.
+- ZIP downloads: a share link whose download right was revoked can no longer fetch ZIPs that already exist.
+- ZIP downloads: a visitor can no longer occupy the worker for everyone. A share link (or a client address without one) can have 8 selections prepared at the same time, a gallery 30 and a studio 100, plus 30 requests per minute. Downloading the whole gallery is not limited.
+- Expired and outdated ZIP downloads are now deleted from the storage once no link to them can still be valid, checked every 6 hours. They used to stay for good.
+- An expired ZIP is no longer handed out.
+
+### Fixed
+- ZIP downloads and exports no longer hold up image processing and webhooks: they run in worker slots of their own (`WORKER_ZIP_CONCURRENCY`, default 2, also on worker nodes with `WORKER_QUEUES`).
+- ZIP downloads: a short database outage no longer leaves a download stuck in "preparing".
+- Two ZIPs of a gallery built in the same second could overwrite each other.
+- The reason why a ZIP download failed is shown as text, not only as a tooltip.
+
 ## [0.121.0] - 2026-12-22
 
 Security release. A pull is enough: one database migration runs automatically at start, no `.env` change. Update the main server **and** the worker nodes together (older workers do not keep the hidden status and do not create watermarked versions). Please read the heads-up about 1.0.0.
