@@ -47,6 +47,8 @@ import { galleryAccessWhere, canDeleteGallery } from "../lib/gallery-access.js";
 import { isGalleryAssetRef, servableGalleryAsset } from "../lib/gallery-asset-key.js";
 import {
   createVisitorToken,
+  heroPreviewSignature,
+  isHeroPreviewSignature,
   passwordFingerprint,
   verifyVisitorToken,
   visitorCookieName,
@@ -389,6 +391,21 @@ export async function loadVisitor(
   if (!gallery.publicAccess) return null;
   return { galleryId: gallery.id, accessId: null };
 }
+
+/** What GET /g/:slug answers for a locked gallery instead of its settings:
+ *  the unlock screen does not use them. */
+const LOCKED_GALLERY_SETTINGS = {
+  downloadEnabled: false,
+  downloadOriginalsEnabled: false,
+  downloadWebEnabled: false,
+  watermarkEnabled: false,
+  commentsEnabled: false,
+  ratingsEnabled: false,
+  customerTagFilterEnabled: false,
+  customerLabelToggleEnabled: false,
+  selectionLimit: null,
+  selectionReopenAllowed: false,
+};
 
 /** Parst ein ISO-Datum oder gibt undefined zurück bei Invalid-Date.
  *  Wird für die optionalen ?since/?until-Filter-Parameter benutzt. */
@@ -1981,6 +1998,9 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
   // GET /g/:slug — Kunden-Sicht, Meta + Gate-Info
   // -------------------------------------------------------------------------
   // Liefert nur das Minimum: Titel, Branding, ob Passwort/Token nötig.
+  // While the gallery is locked, chapters, welcome text, slideshow music and
+  // settings are left out. Title, description and header image stay: the unlock
+  // screen and the link preview (g/[slug]/layout.tsx) use them.
   // Files kommen erst nach /unlock + gültigem Visitor-Cookie.
   app.get<{
     Params: { slug: string };
@@ -2167,6 +2187,10 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
       }
     }
 
+    // The same rule as loadVisitor(): a public gallery without a password is
+    // open without a cookie, although `unlocked` is still false then.
+    const contentOpen = unlocked || (gallery.publicAccess && !gallery.passwordHash);
+
     const branding = await resolveGalleryBranding({
       galleryBrandingId: gallery.brandingId,
       tenantId: gallery.tenantId,
@@ -2233,13 +2257,18 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
       gallery.id,
       gallery.slideshowAudioUrl
     );
+    // The asset route serves the header image to unlocked visitors only. The
+    // link preview is fetched without a cookie, so a locked gallery gets a
+    // signed URL.
     const heroUploadUrl = heroKey
-      ? `/api/v1/g/${gallery.slug}/assets/hero${cacheBust(heroKey)}`
+      ? `/api/v1/g/${gallery.slug}/assets/hero${cacheBust(heroKey)}${
+          contentOpen ? "" : `&preview=${heroPreviewSignature(gallery.id, heroKey)}`
+        }`
       : null;
     const eventLogoPublicUrl = eventLogoKey
       ? `/api/v1/g/${gallery.slug}/assets/logo${cacheBust(eventLogoKey)}`
       : null;
-    const slideshowAudioPublicUrl = slideshowAudioKey
+    const slideshowAudioPublicUrl = contentOpen && slideshowAudioKey
       ? `/api/v1/g/${gallery.slug}/assets/audio${cacheBust(slideshowAudioKey)}`
       : null;
 
@@ -2248,17 +2277,19 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
     // dann den klassischen Hauptraster-Modus. Cover-File-Thumb wird
     // mit signiertem URL durchgereicht, damit das Customer-View
     // Section-Header mit Bildern rendern kann.
-    const sectionRows = await prisma.gallerySection.findMany({
-      where: { galleryId: gallery.id },
-      orderBy: { sortIndex: "asc" },
-      select: {
-        id: true,
-        title: true,
-        description: true,
-        coverFileId: true,
-        sortIndex: true,
-      },
-    });
+    const sectionRows = contentOpen
+      ? await prisma.gallerySection.findMany({
+          where: { galleryId: gallery.id },
+          orderBy: { sortIndex: "asc" },
+          select: {
+            id: true,
+            title: true,
+            description: true,
+            coverFileId: true,
+            sortIndex: true,
+          },
+        })
+      : [];
     // Cover-Thumb-URLs für alle Cover-File-IDs vorab in einer
     // Query holen, dann pro Section zuordnen — vermeidet N+1.
     const coverFileIds = sectionRows
@@ -2350,7 +2381,7 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
           backgroundColor: gallery.heroBackgroundColor,
           eventLogoUrl: eventLogoPublicUrl,
           eventLogoSize: gallery.eventLogoSize,
-          welcomeMarkdown: gallery.welcomeMarkdown,
+          welcomeMarkdown: contentOpen ? gallery.welcomeMarkdown : null,
         },
         // Footer + Galerie-Farben überschreiben Branding-Werte nur
         // für diese Galerie. null bedeutet "kein Override → Branding
@@ -2368,6 +2399,7 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
         slideshowTransition: gallery.slideshowTransition,
         slideshowAudioUrl: slideshowAudioPublicUrl,
         sections,
+        ...(contentOpen ? {} : LOCKED_GALLERY_SETTINGS),
       },
     };
   });
@@ -3103,12 +3135,20 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
   // signieren nicht den storageKey direkt zum Public-Cache, damit
   // wir später Asset-Caching/CDN dazwischenschalten können ohne die
   // Customer-URLs zu ändern.
-  app.get<{ Params: { slug: string; kind: "logo" | "hero" | "audio" } }>(
+  //
+  // The logo is part of the unlock screen. Header image and music need an
+  // unlocked gallery; the header image also opens with the signature that
+  // GET /g/:slug puts into the preview URL.
+  app.get<{
+    Params: { slug: string; kind: "logo" | "hero" | "audio" };
+    Querystring: { preview?: string };
+  }>(
     "/g/:slug/assets/:kind",
     async (req, reply) => {
       const gallery = await resolveGalleryBySlug(req, req.params.slug, {
         select: {
           status: true,
+          expiresAt: true,
           eventLogoUrl: true,
           eventLogoSize: true,
           heroUrl: true,
@@ -3123,6 +3163,9 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
       }
       if (!isTenantPubliclyVisible(gallery.tenant.status)) {
         return reply.status(503).send({ error: "tenant_unavailable" });
+      }
+      if (gallery.expiresAt && gallery.expiresAt < new Date()) {
+        return reply.status(410).send({ error: "expired" });
       }
 
       const key =
@@ -3140,6 +3183,12 @@ export async function registerGalleryRoutes(app: FastifyInstance) {
       if (!isGalleryAssetRef(gallery.tenantId, gallery.id, key)) {
         return reply.status(404).send({ error: "not_found" });
       }
+      const open =
+        req.params.kind === "logo" ||
+        (req.params.kind === "hero" &&
+          isHeroPreviewSignature(req.query.preview, gallery.id, key)) ||
+        (await loadVisitor(req)) !== null;
+      if (!open) return reply.status(401).send({ error: "unlock_required" });
 
       const url = await presignGet({
         key,

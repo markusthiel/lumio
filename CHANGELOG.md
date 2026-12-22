@@ -31,6 +31,7 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ### Security
 - **Hidden files stayed reachable for visitors who knew their id.** Download, video, selection, comments, chapter covers, the header image and the covers in the customer portal and on landing pages now use one rule: a file must be processed, visible and approved. A hidden photo that is set as header image or chapter cover is no longer shown there.
+- **Locked galleries sent part of their content before unlocking.** Chapters with their covers, the welcome text and the slideshow music now come only after unlocking (password or share link). Title, description and header image are still part of the unlock screen and the link preview. Header image, logo and music of an expired gallery are no longer served.
 
 ### Fixed
 - Hiding a file that is still uploading no longer breaks its upload, and showing a file whose processing failed while it was hidden no longer marks it as ready.
