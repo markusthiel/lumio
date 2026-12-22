@@ -21,12 +21,23 @@ und verarbeitet je nach Event-Type:
   - checkout.session.completed
       -> Initial-Sign-up: Tenant <-> Customer mapping persisten
 
-Bei Fehlern: stripe_webhook_events.status = 'failed' + errorMessage.
-Kein automatisches Retry — Operator kann manuell wieder triggern.
+Print shop events come from the studios' connected accounts and carry the
+account id in event["account"]; subscription events come from the platform
+itself and carry none. The two groups are kept strictly apart:
+
+  - payment_intent.succeeded / payment_intent.payment_failed
+      -> print_orders + print_order_events
+  - account.updated
+      -> tenant_stripe_connect
+
+On an error the handler's changes are rolled back and the event is stored as
+'failed' with its errorMessage. retry_stripe_events sends failed and stuck
+events again, a limited number of times.
 """
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -37,6 +48,11 @@ from app import app
 from db import get_conn
 
 log = structlog.get_logger(__name__)
+
+# Retries of a failed or stuck event, 5, 20, 45, 80 and 125 minutes after the
+# one before. Stripe itself also gives up after three days.
+MAX_EVENT_RETRIES = 5
+MAX_EVENT_AGE_DAYS = 3
 
 
 # =============================================================================
@@ -314,140 +330,139 @@ def _handle_checkout_completed(
 # =============================================================================
 # Print-Shop-Handler
 # =============================================================================
-def _handle_print_payment_succeeded(
+def _load_print_order(
     conn: psycopg.Connection, event: dict[str, Any]
-) -> str | None:
-    """payment_intent.succeeded fuer eine Print-Shop-Bestellung.
-
-    PaymentIntent.metadata enthaelt lumio_order_id (gesetzt in
-    services/print/payment.ts beim Erstellen). Wir laden die Order,
-    markieren sie als 'paid' (wenn noch in 'pending_payment'), und
-    schreiben ein PrintOrderEvent. Mail-Versand: das machen wir hier
-    NICHT — der Order-Service hat dafuer transitionOrder(), aber Python
-    kann das nicht aufrufen. Stattdessen: wir setzen den Status, das
-    naechste API-Request triggert sendOrderMails ueber ein Lazy-Re-Check.
-
-    Alternative: API-Endpoint /internal/print-orders/:id/finalize-payment
-    der vom Worker via HTTP gerufen wird. Pragmatischer Weg: wir
-    enqueuen einen separaten Job 'send_print_order_mails' den der
-    API-Container bedient — oder schreiben einen DB-Marker den ein
-    Cron im API-Container abarbeitet.
-
-    Pragmatisch fuer V1: wir markieren in der DB, plus setzen ein Flag
-    in print_order_events. Mail kommt beim naechsten Status-Refresh
-    (z.B. Studio oeffnet die Order-Detail-Page) — nicht ideal, aber
-    funktioniert.
-
-    Bessere Variante: ein separater Mail-Worker. Lassen wir fuer
-    spaeter — TODO.
-    """
+) -> dict[str, Any] | None:
+    """The order a PaymentIntent event belongs to, locked, or None when the
+    event is not about a Lumio order. The metadata only says which order to
+    look at; the connected account and the stored PaymentIntent decide
+    whether the event may change it."""
     intent = event["data"]["object"]
-    meta = intent.get("metadata") or {}
-    order_id = meta.get("lumio_order_id")
-    tenant_id = meta.get("lumio_tenant_id")
-
+    order_id = (intent.get("metadata") or {}).get("lumio_order_id")
     if not order_id:
-        log.warning(
-            "stripe.print_payment.missing_metadata",
-            intent_id=intent.get("id"),
-        )
+        # The studio's own payments outside Lumio.
+        log.info("stripe.print_payment.not_a_lumio_order", intent_id=intent.get("id"))
         return None
-
-    # Status pruefen + updaten atomar
-    row = conn.execute(
-        'SELECT status FROM print_orders WHERE id = %s',
+    order = conn.execute(
+        'SELECT o.id, o.status, o."tenantId", o."stripePaymentIntentId", '
+        '       o."stripeChargeId", o."totalCents", o.currency, '
+        '       c."stripeConnectedAccountId" '
+        'FROM print_orders o '
+        'LEFT JOIN tenant_stripe_connect c ON c."tenantId" = o."tenantId" '
+        'WHERE o.id = %s FOR UPDATE OF o',
         (order_id,),
     ).fetchone()
-    if not row:
-        log.warning(
-            "stripe.print_payment.order_not_found",
-            order_id=order_id,
-        )
-        return tenant_id
+    if not order:
+        log.warning("stripe.print_payment.order_not_found", order_id=order_id)
+        return None
+    if event["account"] != order["stripeConnectedAccountId"]:
+        raise ValueError(f"account does not match order {order_id}")
+    if intent["id"] != order["stripePaymentIntentId"]:
+        raise ValueError(f"PaymentIntent does not match order {order_id}")
+    return order
 
-    current_status = row[0]
-    if current_status != "pending_payment":
-        log.info(
-            "stripe.print_payment.already_processed",
-            order_id=order_id,
-            status=current_status,
-        )
+
+def _add_print_order_event(
+    conn: psycopg.Connection, order_id: Any, event_type: str, data: dict[str, Any]
+) -> None:
+    conn.execute(
+        'INSERT INTO print_order_events ("printOrderId", "eventType", actor, data) '
+        "VALUES (%s, %s, 'system', %s::jsonb)",
+        (order_id, event_type, json.dumps(data)),
+    )
+
+
+def _handle_print_payment_succeeded(
+    conn: psycopg.Connection,
+    event: dict[str, Any],
+    after_commit: list[Callable[[], Any]],
+) -> str | None:
+    """payment_intent.succeeded for a print order.
+
+    A waiting order becomes 'paid'. An order that is no longer waiting keeps
+    its status, but the charge is stored and a 'late_payment' event makes the
+    money visible, so the studio can refund it. The API has the same rules in
+    services/print/payment-reconcile.ts for events that never arrive.
+
+    Mails: the worker has no mail templates. The API's print mail sweeper
+    looks for both kinds of orders every 30 seconds.
+    """
+    order = _load_print_order(conn, event)
+    if not order:
+        return None
+    intent = event["data"]["object"]
+    order_id = str(order["id"])
+    tenant_id = str(order["tenantId"])
+    if (
+        intent.get("amount_received") != order["totalCents"]
+        or str(intent.get("currency")).upper() != order["currency"].upper()
+    ):
+        raise ValueError(f"amount or currency does not match order {order_id}")
+    charge_id = intent["latest_charge"]
+    if order["stripeChargeId"] == charge_id:
+        log.info("stripe.print_payment.already_recorded", order_id=order_id)
         return tenant_id
 
     now = datetime.now(UTC)
-    conn.execute(
-        'UPDATE print_orders '
-        'SET status = %s, "paidAt" = %s, "stripeChargeId" = %s, "updatedAt" = %s '
-        'WHERE id = %s AND status = %s',
-        ("paid", now, intent.get("latest_charge"), now, order_id, "pending_payment"),
-    )
-    conn.execute(
-        'INSERT INTO print_order_events ("printOrderId", "eventType", actor, data) '
-        'VALUES (%s, %s, %s, %s::jsonb)',
-        (
-            order_id,
-            "mark_paid",
-            "system",
-            json.dumps({
-                "stripePaymentIntentId": intent.get("id"),
-                "chargeId": intent.get("latest_charge"),
-                "trigger": "webhook",
-            }),
-        ),
-    )
-
-    # Mail-Versand: pragmatisch nicht hier (Worker hat keine TS-Mail-
-    # Templates). Stattdessen: das mark_paid-Event mit trigger=webhook
-    # signalisiert dem Print-Order-Mail-Sweeper im API-Container, dass
-    # Mails noch geschickt werden muessen. Der Sweeper laeuft alle 30s
-    # und sucht paid-Orders ohne anschliessendes 'mails_sent_paid'-Event.
-
-    log.info("stripe.print_payment_succeeded", order_id=order_id, tenant_id=tenant_id)
+    data = {
+        "stripePaymentIntentId": intent["id"],
+        "chargeId": charge_id,
+        "trigger": "webhook",
+    }
+    if order["status"] == "pending_payment":
+        conn.execute(
+            "UPDATE print_orders SET status = 'paid', "
+            '"paidAt" = %s, "stripeChargeId" = %s, "updatedAt" = %s '
+            'WHERE id = %s',
+            (now, charge_id, now, order_id),
+        )
+        _add_print_order_event(conn, order_id, "mark_paid", data)
+        # Cropped print files, as transitionOrder() does for a manual mark_paid.
+        after_commit.append(
+            lambda: app.send_task(
+                "tasks.render_print_item.render_order", args=[order_id]
+            )
+        )
+        log.info("stripe.print_payment_succeeded", order_id=order_id, tenant_id=tenant_id)
+    else:
+        conn.execute(
+            'UPDATE print_orders SET "stripeChargeId" = %s, "refundMethod" = NULL, '
+            '"paidAt" = COALESCE("paidAt", %s), "updatedAt" = %s '
+            'WHERE id = %s',
+            (charge_id, now, now, order_id),
+        )
+        _add_print_order_event(
+            conn, order_id, "late_payment", {**data, "orderStatus": order["status"]}
+        )
+        log.warning(
+            "stripe.print_payment.late",
+            order_id=order_id,
+            tenant_id=tenant_id,
+            status=order["status"],
+        )
     return tenant_id
 
 
 def _handle_print_payment_failed(
     conn: psycopg.Connection, event: dict[str, Any]
 ) -> str | None:
-    """payment_intent.payment_failed. Wir setzen den Order-Status auf
-    'cancelled' wenn er noch 'pending_payment' ist. Endkunde kann dann
-    neu starten (anderer Checkout-Versuch = neue Order)."""
-    intent = event["data"]["object"]
-    meta = intent.get("metadata") or {}
-    order_id = meta.get("lumio_order_id")
-    tenant_id = meta.get("lumio_tenant_id")
-    if not order_id:
+    """payment_intent.payment_failed: one attempt was declined. The intent
+    stays payable and the customer can try again on the same form, so the
+    order keeps waiting; given-up orders expire in the API's sweeper."""
+    order = _load_print_order(conn, event)
+    if not order:
         return None
-
-    row = conn.execute(
-        'SELECT status FROM print_orders WHERE id = %s',
-        (order_id,),
-    ).fetchone()
-    if not row or row[0] != "pending_payment":
-        return tenant_id
-
-    now = datetime.now(UTC)
-    conn.execute(
-        'UPDATE print_orders '
-        'SET status = %s, "cancelledAt" = %s, "updatedAt" = %s '
-        'WHERE id = %s AND status = %s',
-        ("cancelled", now, now, order_id, "pending_payment"),
-    )
-    conn.execute(
-        'INSERT INTO print_order_events ("printOrderId", "eventType", actor, data) '
-        'VALUES (%s, %s, %s, %s::jsonb)',
-        (
-            order_id,
-            "cancel",
-            "system",
-            json.dumps({
-                "reason": "payment_failed",
-                "stripePaymentIntentId": intent.get("id"),
-            }),
-        ),
-    )
-    log.info("stripe.print_payment_failed", order_id=order_id)
-    return tenant_id
+    if order["status"] == "pending_payment":
+        intent = event["data"]["object"]
+        error = intent.get("last_payment_error") or {}
+        _add_print_order_event(
+            conn,
+            order["id"],
+            "payment_failed",
+            {"reason": error.get("decline_code") or error.get("code")},
+        )
+        log.info("stripe.print_payment_failed", order_id=str(order["id"]))
+    return str(order["tenantId"])
 
 
 def _handle_stripe_account_updated(
@@ -461,6 +476,8 @@ def _handle_stripe_account_updated(
     account_id = account.get("id")
     if not account_id:
         return None
+    if event["account"] != account_id:
+        raise ValueError("account does not match the account in the event")
 
     # Lookup Tenant
     row = conn.execute(
@@ -475,11 +492,11 @@ def _handle_stripe_account_updated(
         )
         return None
 
-    tenant_id, prev_details = row
+    tenant_id = str(row["tenantId"])
     details_submitted = bool(account.get("details_submitted"))
     charges_enabled = bool(account.get("charges_enabled"))
     payouts_enabled = bool(account.get("payouts_enabled"))
-    just_onboarded = (not prev_details) and details_submitted
+    just_onboarded = (not row["detailsSubmitted"]) and details_submitted
 
     now = datetime.now(UTC)
     conn.execute(
@@ -513,6 +530,83 @@ def _handle_stripe_account_updated(
 # =============================================================================
 # Main Task
 # =============================================================================
+def _dispatch_event(
+    conn: psycopg.Connection,
+    event_type: str,
+    event: dict[str, Any],
+    after_commit: list[Callable[[], Any]],
+) -> str | None:
+    """Runs the handler for an event and returns the tenant it belongs to.
+
+    event["account"] is set by Stripe on every event of a connected account.
+    Studios control the objects (and their metadata) on their own account, so
+    those events only reach the print shop handlers, and the subscription
+    handlers only see events of the platform itself."""
+    if event.get("account"):
+        if event_type == "payment_intent.succeeded":
+            return _handle_print_payment_succeeded(conn, event, after_commit)
+        if event_type == "payment_intent.payment_failed":
+            return _handle_print_payment_failed(conn, event)
+        if event_type == "account.updated":
+            return _handle_stripe_account_updated(conn, event)
+    else:
+        if event_type.startswith("customer.subscription."):
+            return _handle_subscription_event(conn, event)
+        if event_type == "invoice.paid":
+            return _handle_invoice_paid(conn, event)
+        if event_type == "invoice.payment_failed":
+            return _handle_invoice_payment_failed(conn, event)
+        if event_type == "checkout.session.completed":
+            return _handle_checkout_completed(conn, event)
+    # Ignorable: payment_method.attached etc. Trotzdem auf processed
+    # setzen damit der Row nicht hängt.
+    log.info(
+        "stripe.webhook.ignored_event_type",
+        event_id=event.get("id"),
+        type=event_type,
+        connected_account=bool(event.get("account")),
+    )
+    return None
+
+
+def _is_superseded(
+    conn: psycopg.Connection, event_type: str, event: dict[str, Any]
+) -> bool:
+    """Whether a newer event about the same state has been applied already.
+
+    Checked for retries only: they run minutes to hours late, and an old
+    subscription or account state must not overwrite a newer one. Payments
+    are facts, not states, and are never skipped."""
+    if event_type.startswith("customer.subscription."):
+        path, newer = "{data,object,customer}", ["customer.subscription.%"]
+    elif event_type in ("invoice.paid", "invoice.payment_failed"):
+        path = "{data,object,customer}"
+        newer = ["customer.subscription.%", "invoice.paid", "invoice.payment_failed"]
+    elif event_type == "account.updated":
+        path, newer = "{account}", ["account.updated"]
+    else:
+        return False
+    subject = (
+        event.get("account")
+        if event_type == "account.updated"
+        else event["data"]["object"].get("customer")
+    )
+    row = conn.execute(
+        """
+        SELECT EXISTS (
+          SELECT 1 FROM stripe_webhook_events
+          WHERE status = 'processed'
+            AND "createdAt" > NOW() - make_interval(days => %s)
+            AND type LIKE ANY(%s)
+            AND payload #>> %s::text[] = %s
+            AND (payload->>'created')::bigint > %s
+        ) AS superseded
+        """,
+        (MAX_EVENT_AGE_DAYS + 1, newer, path, subject, event["created"]),
+    ).fetchone()
+    return bool(row["superseded"])
+
+
 @app.task(name="tasks.billing.process_stripe_event")
 def process_stripe_event(event_id: str) -> dict:
     """Verarbeitet einen Stripe-Webhook-Event. event_id ist die Stripe-
@@ -520,12 +614,14 @@ def process_stripe_event(event_id: str) -> dict:
     schalten je nach event.type um, und setzen den Status am Ende auf
     'processed' oder 'failed'."""
     log.info("stripe.webhook.processing", event_id=event_id)
+    after_commit: list[Callable[[], Any]] = []
 
     with get_conn() as conn:
+        # Locked, so a retry never runs beside the original job.
         row = conn.execute(
-            'SELECT id, type, payload, status '
+            'SELECT id, type, payload, status, attempts '
             'FROM stripe_webhook_events '
-            'WHERE "stripeEventId" = %s',
+            'WHERE "stripeEventId" = %s FOR UPDATE',
             (event_id,),
         ).fetchone()
 
@@ -548,54 +644,22 @@ def process_stripe_event(event_id: str) -> dict:
         event_type = row["type"]
         tenant_id: str | None = None
         try:
-            if event_type.startswith("customer.subscription."):
-                tenant_id = _handle_subscription_event(conn, payload)
-            elif event_type == "invoice.paid":
-                tenant_id = _handle_invoice_paid(conn, payload)
-            elif event_type == "invoice.payment_failed":
-                tenant_id = _handle_invoice_payment_failed(conn, payload)
-            elif event_type == "checkout.session.completed":
-                tenant_id = _handle_checkout_completed(conn, payload)
-            elif event_type == "payment_intent.succeeded":
-                # Print-Shop Online-Bezahlung: PaymentIntent ist erfolgreich.
-                # Wir markieren die zugehoerige PrintOrder als 'paid' und
-                # triggern die Mails. Lookup via metadata.lumio_order_id.
-                tenant_id = _handle_print_payment_succeeded(conn, payload)
-            elif event_type == "payment_intent.payment_failed":
-                tenant_id = _handle_print_payment_failed(conn, payload)
-            elif event_type == "account.updated":
-                # Stripe-Connect-Account hat sich geaendert (Onboarding-
-                # Status, charges_enabled, payouts_enabled). Wir syncen
-                # TenantStripeConnect.
-                tenant_id = _handle_stripe_account_updated(conn, payload)
-            else:
-                # Ignorable: payment_method.attached etc. Trotzdem
-                # auf processed setzen damit der Row nicht hängt.
-                log.info(
-                    "stripe.webhook.ignored_event_type",
-                    event_id=event_id,
-                    type=event_type,
-                )
-
-            conn.execute(
-                'UPDATE stripe_webhook_events '
-                'SET status = %s, "tenantId" = %s, "processedAt" = NOW() '
-                'WHERE id = %s',
-                ("processed", tenant_id, row["id"]),
-            )
-            return {
-                "status": "processed",
-                "event_id": event_id,
-                "type": event_type,
-                "tenant_id": tenant_id,
-            }
-
+            # Savepoint: an error, also one from the database, undoes only
+            # the handler's work, and the outcome can still be stored.
+            with conn.transaction():
+                if row["attempts"] > 0 and _is_superseded(conn, event_type, payload):
+                    log.info(
+                        "stripe.webhook.superseded", event_id=event_id, type=event_type
+                    )
+                else:
+                    tenant_id = _dispatch_event(conn, event_type, payload, after_commit)
         except Exception as e:
             err_msg = f"{type(e).__name__}: {e}"
             log.error(
                 "stripe.webhook.processing_failed",
                 event_id=event_id,
                 type=event_type,
+                attempts=row["attempts"],
                 error=err_msg,
             )
             conn.execute(
@@ -610,6 +674,60 @@ def process_stripe_event(event_id: str) -> dict:
                 "type": event_type,
                 "error": err_msg,
             }
+
+        conn.execute(
+            'UPDATE stripe_webhook_events '
+            'SET status = %s, "tenantId" = %s, "errorMessage" = NULL, '
+            '"processedAt" = NOW() '
+            'WHERE id = %s',
+            ("processed", tenant_id, row["id"]),
+        )
+
+    for action in after_commit:
+        try:
+            action()
+        except Exception:
+            log.exception("stripe.webhook.after_commit_failed", event_id=event_id)
+    return {
+        "status": "processed",
+        "event_id": event_id,
+        "type": event_type,
+        "tenant_id": tenant_id,
+    }
+
+
+@app.task(name="tasks.billing.retry_stripe_events")
+def retry_stripe_events() -> dict[str, int]:
+    """Sends events again that failed, or that stayed 'received' because the
+    job got lost. Triggered by the consumer once a minute; bounded by
+    MAX_EVENT_RETRIES and MAX_EVENT_AGE_DAYS, with growing pauses."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            UPDATE stripe_webhook_events
+            SET status = 'received', attempts = attempts + 1, "lastAttemptAt" = NOW()
+            WHERE id IN (
+              SELECT id FROM stripe_webhook_events
+              WHERE status IN ('received', 'failed')
+                AND "createdAt" > NOW() - make_interval(days => %s)
+                AND attempts < %s
+                AND COALESCE("lastAttemptAt", "createdAt")
+                    < NOW() - (attempts + 1) * (attempts + 1) * INTERVAL '5 minutes'
+              ORDER BY "createdAt"
+              LIMIT 100
+              FOR UPDATE SKIP LOCKED
+            )
+            RETURNING "stripeEventId"
+            """,
+            (MAX_EVENT_AGE_DAYS, MAX_EVENT_RETRIES),
+        ).fetchall()
+    for row in rows:
+        app.send_task(
+            "tasks.billing.process_stripe_event", args=[row["stripeEventId"]]
+        )
+    if rows:
+        log.info("stripe.webhook.retry_queued", count=len(rows))
+    return {"queued": len(rows)}
 
 
 # =============================================================================

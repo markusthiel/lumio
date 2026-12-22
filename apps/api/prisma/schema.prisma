@@ -1415,6 +1415,11 @@ model StripeWebhookEvent {
   status      String   @default("received")
   errorMessage String?
 
+  // Retries sent by the worker's sweep (tasks.billing.retry_stripe_events)
+  // for events that failed or stayed "received", and when the last one was.
+  attempts      Int       @default(0)
+  lastAttemptAt DateTime?
+
   // Beziehungs-Felder: bei welchem Tenant ist das angekommen?
   // Können auch null sein, wenn der Event vor dem Customer-Mapping
   // ankommt (z.B. checkout.session.completed bevor wir die customer-
