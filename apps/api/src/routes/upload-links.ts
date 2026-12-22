@@ -56,6 +56,7 @@ import {
   chunkSizeBytes,
   MULTIPART_THRESHOLD,
 } from "../services/storage.js";
+import { createUploadLinkToken, isUploadLinkTokenValid } from "../services/visitor.js";
 import { notifyUploadReceived } from "../services/notifier.js";
 import { publish } from "../services/events.js";
 import { startLinkUploads } from "../services/upload-link-limits.js";
@@ -221,11 +222,10 @@ function isUnlocked(
 ): boolean {
   if (!link.passwordHash) return true;
   const cookie = req.cookies?.[uploadCookieName(link.id)];
-  // Wir signieren den Cookie nicht via JWT — bei dem hier sind die
-  // Folgen eines Bypasses überschaubar (uploaden, nicht lesen). Trotzdem
-  // verifizieren wir per HMAC im Cookie-Plugin. Wenn Fastify-Cookie
-  // unsigned Cookie zurückgibt, gilt nicht-unlocked.
-  return cookie === "ok";
+  return isUploadLinkTokenValid(cookie ?? "", {
+    id: link.id,
+    passwordHash: link.passwordHash,
+  });
 }
 
 function linkLimitMessage(
@@ -883,6 +883,8 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
   // -------------------------------------------------------------------------
   app.post<{ Params: { token: string }; Body: unknown }>(
     "/u/:token/unlock",
+    // Same limit as for galleries (/g/:slug/unlock).
+    { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } },
     async (req, reply) => {
       const link = await loadLink(req.params.token);
       if (!link) {
@@ -899,17 +901,20 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
         return reply.status(401).send({ error: "wrong_password" });
       }
 
-      // Session-Cookie setzen. 24h, an Pfad gebunden damit er nicht
-      // bei anderen Endpoints auftaucht. Kein signing/HMAC nötig —
-      // worst-case Bypass = jemand kann ohne Passwort uploaden;
-      // Storage-Limits und Quarantäne (publicVisibility='hidden')
-      // begrenzen den Schaden.
-      reply.setCookie(uploadCookieName(link.id), "ok", {
+      // Session-Cookie setzen, signiert und an Link, Ablauf und Passwort
+      // gebunden (services/visitor.ts). An den Pfad gebunden, damit er
+      // nicht bei anderen Endpoints auftaucht.
+      const { token, maxAgeSeconds } = createUploadLinkToken({
+        id: link.id,
+        passwordHash: link.passwordHash,
+        expiresAt: link.expiresAt,
+      });
+      reply.setCookie(uploadCookieName(link.id), token, {
         path: `/api/v1/u/${req.params.token}`,
         httpOnly: true,
         sameSite: "lax",
         secure: config.NODE_ENV === "production",
-        maxAge: 60 * 60 * 24,
+        maxAge: maxAgeSeconds,
       });
 
       return { ok: true };

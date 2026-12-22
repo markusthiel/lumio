@@ -31,10 +31,12 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ### ⚠️ Upgrade notes
 - **Uploads up to 100 MB now go to a new folder `incoming/` in the bucket** and are copied to their place when they are complete. Larger files are not affected. With the bundled MinIO or RustFS there is nothing to do. With external S3 and an access key limited to `t/*`, also allow `incoming/*`; otherwise uploads fail. On a versioned bucket the key also needs `s3:ListBucketVersions` and `s3:DeleteObjectVersion`. Details: `docs/STORAGE.md`, "The `incoming/` folder". Uploads that are running during the update still finish.
+- **Guests of upload links with a password enter it once more** after the update. An upload that is running on such a link at that moment has to be started again.
 
 ### Security
 - **An uploaded original could be replaced after it was checked.** The upload address of a file up to 100 MB stays valid for an hour, and it named the place the original is served from. A guest with an upload link could therefore swap a file after the studio had approved it. These uploads now go to a temporary place, and exactly the checked object is copied to the final one. Larger files are uploaded in parts, and their addresses stop working when the upload is completed. This applies to guest, studio and plug-in uploads. Objects written to an upload address after the upload was over are removed. The parts of a larger file can no longer be bigger than declared.
 - **The limits of an upload link (number of files, total size) only counted finished uploads.** Someone with the link could store more than allowed by starting uploads without finishing them. Started and refused uploads now count too, also when several start at the same moment. An aborted upload gives its place back after two hours without activity, as soon as somebody needs it.
+- **The password of an upload link could be skipped with a made-up cookie**, and changing the password did not lock out guests who had entered the old one. The cookie is now signed and only good for this link, its current password and 24 hours. Attempts to unlock are limited to 30 per minute.
 
 ### Fixed
 - Uploads that were refused when they finished, and guest uploads the studio has rejected, no longer count towards the storage quota for good. Entries from before the update are corrected in the background.
