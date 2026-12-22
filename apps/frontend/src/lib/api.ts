@@ -2550,7 +2550,7 @@ export const api = {
   postComment: (
     slug: string,
     fileId: string,
-    input: { body: string; authorLabel?: string; annotation?: unknown }
+    input: { body: string; annotation?: unknown }
   ) =>
     request<{ comment: Comment }>(
       `/g/${slug}/files/${fileId}/comments`,

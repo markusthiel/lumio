@@ -115,6 +115,8 @@ function commentMarkInfo(
 
 export async function notifyNewComment(opts: {
   galleryId: string;
+  /** The visitor's link; mails are bundled per link. */
+  accessId: string;
   authorLabel: string;
   body: string;
   /** Kommentierte Datei — für den Dateinamen in der Mail. */
