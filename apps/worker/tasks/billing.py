@@ -125,7 +125,8 @@ def _reactivate(conn: psycopg.Connection, tenant_id: str) -> None:
     conn.execute(
         'UPDATE billing_subscriptions '
         'SET "readOnlySince" = NULL, "archivedSince" = NULL, '
-        '    "purgeScheduledFor" = NULL, "archiveNoticeMailedAt" = NULL, '
+        '    "purgeScheduledFor" = NULL, "purgeDateAnnounced" = FALSE, '
+        '    "archiveNoticeMailedAt" = NULL, '
         '    "purgeReminderMailedAt" = NULL, "reclaimGraceAt" = NULL, '
         '    "updatedAt" = NOW() '
         'WHERE "tenantId" = %s '
@@ -134,7 +135,9 @@ def _reactivate(conn: psycopg.Connection, tenant_id: str) -> None:
     )
     unsuspended = conn.execute(
         "UPDATE tenants SET status = 'active', "
-        '"billingSuspendedAt" = NULL, "updatedAt" = NOW() '
+        '"billingSuspendedAt" = NULL, "billingPurgeAt" = NULL, '
+        '"billingPurgeNoticeMailedAt" = NULL, "billingPurgeFinalMailedAt" = NULL, '
+        '"billingPurgeMailedTo" = DEFAULT, "updatedAt" = NOW() '
         "WHERE id = %s AND status = 'suspended' "
         'AND "billingSuspendedAt" IS NOT NULL RETURNING id',
         (tenant_id,),
@@ -1195,6 +1198,7 @@ def enforce_limits() -> dict:
          -> tenant.status='suspended', billingSuspendedAt
          (Customer-Subdomain antwortet 404, no studio login
          except for the owner, who only reaches the billing page.)
+         90 days later the API deletes it (services/suspension-purge.ts).
 
       4. Studios that pay but still carry restrictions from before
          -> _reactivate
@@ -1322,7 +1326,10 @@ def enforce_limits() -> dict:
         result = conn.execute(
             '''
             UPDATE tenants
-            SET status = 'suspended', "billingSuspendedAt" = NOW(), "updatedAt" = NOW()
+            SET status = 'suspended', "billingSuspendedAt" = NOW(),
+                "billingPurgeAt" = NULL, "billingPurgeNoticeMailedAt" = NULL,
+                "billingPurgeFinalMailedAt" = NULL, "billingPurgeMailedTo" = DEFAULT,
+                "updatedAt" = NOW()
             WHERE id = ANY(%s) AND status = 'active'
             RETURNING id
             ''',

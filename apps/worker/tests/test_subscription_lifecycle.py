@@ -244,6 +244,7 @@ def test_reactivation_ends_the_archive_and_rebuilds_the_previews(studio, sent):
     hidden = studio.add_file(gallery, "image", "hidden")
     lapse(studio, 400)
     studio.set_sub(archivedSince=ago(days=300), purgeScheduledFor=ago(days=1),
+                   purgeDateAnnounced=True,
                    archiveNoticeMailedAt=ago(days=300), purgeReminderMailedAt=ago(days=30),
                    reclaimGraceAt=ago(days=3))
     studio.sub_event("updated", sub_id="sub_2", created=NOW)
@@ -251,6 +252,7 @@ def test_reactivation_ends_the_archive_and_rebuilds_the_previews(studio, sent):
     assert sub["reclaimGraceAt"] is None
     assert [sub[k] for k in ("archivedSince", "purgeScheduledFor",
                              "archiveNoticeMailedAt", "purgeReminderMailedAt")] == [None] * 4
+    assert sub["purgeDateAnnounced"] is False
     assert sorted(sent) == sorted([
         ("tasks.process_file.generate_renditions", [jobs["image"]]),
         ("tasks.process_file.generate_renditions", [hidden]),
@@ -684,6 +686,37 @@ def test_free_plan_is_never_locked_for_being_past_due(studio):
     studio.set_sub(status="past_due", comped=True, pastDueSince=ago(days=90), trialEndsAt=None)
     studio.billing.enforce_limits()
     assert studio.sub["readOnlySince"] is None
+
+
+def test_every_suspension_by_billing_starts_the_purge_from_zero(studio):
+    old = ago(days=200)
+    lapse(studio, 31)
+    studio.sql(
+        'UPDATE tenants SET "billingPurgeAt" = %s, "billingPurgeNoticeMailedAt" = %s, '
+        '"billingPurgeFinalMailedAt" = %s, "billingPurgeMailedTo" = %s WHERE id = %s',
+        old, old, old, ["x"], studio.id,
+    )
+    studio.billing.enforce_limits()
+    assert studio.tenant["billingSuspendedAt"] is not None
+    assert purge_fields(studio) == [None, None, None, []]
+
+
+def test_payment_resets_the_purge(studio):
+    lapse(studio, 31)
+    studio.billing.enforce_limits()
+    studio.sql(
+        'UPDATE tenants SET "billingPurgeAt" = NOW(), "billingPurgeNoticeMailedAt" = NOW(), '
+        '"billingPurgeFinalMailedAt" = NOW(), "billingPurgeMailedTo" = %s WHERE id = %s',
+        ["x"], studio.id,
+    )
+    studio.sub_event("updated", sub_id="sub_2", created=NOW)
+    assert studio.tenant["status"] == "active"
+    assert purge_fields(studio) == [None, None, None, []]
+
+
+def purge_fields(studio) -> list:
+    return [studio.tenant[k] for k in ("billingPurgeAt", "billingPurgeNoticeMailedAt",
+                                       "billingPurgeFinalMailedAt", "billingPurgeMailedTo")]
 
 
 def test_cancelled_studio_keeps_the_period_it_paid_for(studio):

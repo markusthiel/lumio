@@ -14,6 +14,10 @@
  *   4) sendPurgeReminders(): ~30 Tage vor purgeScheduledFor eine Erinnerung.
  *   5) purgeDueArchives(): purgeScheduledFor erreicht → endgültige Löschung.
  *
+ * Steps 4 and 5 only concern studios that are still active. Normally the
+ * billing run suspends a studio after 30 days in read-only; from then on
+ * suspension-purge.ts has its own dates and mails.
+ *
  * Reaktivierung (neues Abo) → liftBillingRestrictions(): Flags leeren und
  * Renditions neu erzeugen (Worker, über die normale Verarbeitungs-Pipeline).
  * clearStaleArchives() catches up on flags an older version left behind.
@@ -34,6 +38,7 @@ import {
 } from "./mail.js";
 import { logEvent } from "./audit.js";
 import { normalizeLocale } from "./mail-i18n.js";
+import { NO_BILLING_SUSPENSION, SUSPENDED_PURGE_AFTER_DAYS } from "./suspension-purge.js";
 
 const DAY_MS = 86_400_000;
 const REMINDER_LEAD_DAYS = 30;
@@ -56,6 +61,7 @@ const RECLAIM_GRACE_DAYS = 7;
 const NO_ARCHIVE = {
   archivedSince: null,
   purgeScheduledFor: null,
+  purgeDateAnnounced: false,
   archiveNoticeMailedAt: null,
   purgeReminderMailedAt: null,
   reclaimGraceAt: null,
@@ -128,10 +134,17 @@ export async function markDueArchives(): Promise<void> {
   for (const s of subs) {
     try {
       const now = new Date();
-      const purgeAt = addMonths(
-        s.readOnlySince!,
-        config.BILLING_PURGE_AFTER_MONTHS
+      // The studio is about to be suspended, and then deleted 90 days later
+      // (suspension-purge.ts): that is the date the owners are told. The
+      // stored one is only for a studio that is never suspended, and never
+      // earlier, so nobody gets two different dates.
+      const suspendAt = Math.max(
+        s.readOnlySince!.getTime() + SUSPEND_AFTER_DAYS * DAY_MS,
+        now.getTime()
       );
+      const deletionDate = new Date(suspendAt + SUSPENDED_PURGE_AFTER_DAYS * DAY_MS);
+      const afterMonths = addMonths(s.readOnlySince!, config.BILLING_PURGE_AFTER_MONTHS);
+      const purgeAt = afterMonths > deletionDate ? afterMonths : deletionDate;
       // Conditional: a studio that paid since the list was read stays online.
       const { count } = await prisma.billingSubscription.updateMany({
         where: {
@@ -143,6 +156,7 @@ export async function markDueArchives(): Promise<void> {
         data: {
           archivedSince: now,
           purgeScheduledFor: purgeAt,
+          purgeDateAnnounced: false,
           archiveNoticeMailedAt: now,
         },
       });
@@ -152,7 +166,7 @@ export async function markDueArchives(): Promise<void> {
           locale: normalizeLocale(o.locale),
           displayName: o.name,
           studioName: s.tenant.name,
-          purgeDate: purgeAt,
+          purgeDate: deletionDate,
           reactivateUrl: await reactivateUrl(s.tenant),
         });
         await sendMail({ to: o.email, ...tpl });
@@ -164,7 +178,10 @@ export async function markDueArchives(): Promise<void> {
         action: "tenant.billing_archived",
         targetType: "tenant",
         targetId: s.tenantId,
-        payload: { purgeScheduledFor: purgeAt.toISOString() },
+        payload: {
+          deletionDate: deletionDate.toISOString(),
+          purgeScheduledFor: purgeAt.toISOString(),
+        },
       });
       logger.info(
         { tenantId: s.tenantId, purgeAt },
@@ -373,6 +390,7 @@ export async function clearStaleArchives(): Promise<void> {
         data: {
           archivedSince: null,
           purgeScheduledFor: null,
+          purgeDateAnnounced: false,
           archiveNoticeMailedAt: null,
           purgeReminderMailedAt: null,
         },
@@ -418,7 +436,7 @@ export async function liftBillingRestrictions(tenantId: string): Promise<void> {
     }),
     prisma.tenant.updateMany({
       where: { id: tenantId, status: "suspended", billingSuspendedAt: { not: null } },
-      data: { status: "active", billingSuspendedAt: null },
+      data: { status: "active", ...NO_BILLING_SUSPENSION },
     }),
     prisma.tenant.updateMany({
       where: { id: tenantId, status: "active", stripeCancelFailedAt: { not: null } },

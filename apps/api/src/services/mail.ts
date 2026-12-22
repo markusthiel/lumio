@@ -1942,11 +1942,11 @@ const billingArchivedPhrases = {
     fi: "Studiosi ”{studio}” on arkistoitu",
   fr: "Votre studio « {studio} » a été archivé" },
   preheader: {
-    de: "Galerien offline — endgültige Löschung am {date}, bis dahin reaktivierbar",
-    en: "Galleries offline — permanent deletion on {date}, reactivatable until then",
-    it: "Gallerie offline — cancellazione definitiva il {date}, riattivabile fino ad allora",
-    fi: "Galleriat poissa käytöstä — lopullinen poisto {date}, siihen asti aktivoitavissa uudelleen",
-  fr: "Galeries hors ligne — suppression définitive le {date}, réactivable d'ici là" },
+    de: "Galerien offline — endgültige Löschung ab dem {date}, bis dahin reaktivierbar",
+    en: "Galleries offline — permanent deletion from {date}, reactivatable until then",
+    it: "Gallerie offline — cancellazione definitiva dal {date}, riattivabile fino ad allora",
+    fi: "Galleriat poissa käytöstä — lopullinen poisto aikaisintaan {date}, siihen asti aktivoitavissa uudelleen",
+  fr: "Galeries hors ligne — suppression définitive à partir du {date}, réactivable d'ici là" },
   greetingNamed: { de: "Hallo {name},", en: "Hello {name},", it: "Ciao {name},", fi: "Hei {name}," , fr: "Bonjour {name}," },
   greetingPlain: { de: "Hallo,", en: "Hello,", it: "Ciao,", fi: "Hei," , fr: "Bonjour," },
   heading: {
@@ -1987,17 +1987,17 @@ const billingArchivedPhrases = {
     fi: "Uudella tilauksella kaikki on taas paikallaan.",
   fr: "Avec un nouvel abonnement, tout est de retour." },
   deadlineText: {
-    de: "Wichtig: Wenn du bis zum {date} kein Abo abschließt, werden alle Daten an diesem Tag endgültig gelöscht.",
-    en: "Important: if you do not take out a subscription by {date}, all data will be permanently deleted on that day.",
-    it: "Importante: se non attivi un abbonamento entro il {date}, tutti i dati verranno cancellati definitivamente in quella data.",
-    fi: "Tärkeää: jos et tee tilausta {date} mennessä, kaikki tiedot poistetaan sinä päivänä lopullisesti.",
-  fr: "Important : si vous ne souscrivez pas d'abonnement d'ici le {date}, toutes les données seront définitivement supprimées ce jour-là." },
+    de: "Wichtig: Wenn du bis zum {date} kein Abo abschließt, werden danach alle Daten endgültig gelöscht. Wir erinnern dich vorher zweimal.",
+    en: "Important: if you do not take out a subscription by {date}, all data will be permanently deleted after that. We will remind you twice before.",
+    it: "Importante: se non attivi un abbonamento entro il {date}, in seguito tutti i dati verranno cancellati definitivamente. Te lo ricorderemo due volte prima.",
+    fi: "Tärkeää: jos et tee tilausta {date} mennessä, kaikki tiedot poistetaan sen jälkeen lopullisesti. Muistutamme sinua kahdesti ennen sitä.",
+  fr: "Important : si vous ne souscrivez pas d'abonnement d'ici le {date}, toutes les données seront ensuite définitivement supprimées. Nous vous le rappellerons deux fois avant." },
   deadlineBox: {
-    de: "Ohne neues Abo werden am {date} alle Daten endgültig gelöscht.",
-    en: "Without a new subscription all data will be permanently deleted on {date}.",
-    it: "Senza un nuovo abbonamento, tutti i dati verranno cancellati definitivamente il {date}.",
-    fi: "Ilman uutta tilausta kaikki tiedot poistetaan lopullisesti {date}.",
-  fr: "Sans nouvel abonnement, toutes les données seront définitivement supprimées le {date}." },
+    de: "Ohne neues Abo werden ab dem {date} alle Daten endgültig gelöscht.",
+    en: "Without a new subscription all data will be permanently deleted from {date}.",
+    it: "Senza un nuovo abbonamento, tutti i dati verranno cancellati definitivamente dal {date}.",
+    fi: "Ilman uutta tilausta kaikki tiedot poistetaan lopullisesti aikaisintaan {date}.",
+  fr: "Sans nouvel abonnement, toutes les données seront définitivement supprimées à partir du {date}." },
   reactivateLine: {
     de: "Studio reaktivieren:",
     en: "Reactivate studio:",
@@ -2142,6 +2142,98 @@ export function tmplBillingPurgeReminder(opts: {
         mailParagraph(phrase(P.keepData, l)) +
         mailButton(opts.reactivateUrl, phrase(P.button, l)) +
         mailNoticeBox(phrase(P.noRestoreBox, l)),
+    }),
+  };
+}
+
+/**
+ * Both mails before a studio suspended by billing is deleted for good
+ * (services/suspension-purge.ts): what is deleted, when, and that a plan
+ * keeps the studio.
+ */
+const suspensionPurgePhrases = {
+  subject: {
+    de: "Dein Studio „{studio}“ wird am {date} gelöscht",
+    en: "Your studio “{studio}” will be deleted on {date}",
+    it: "Il tuo studio «{studio}» verrà cancellato il {date}",
+    fi: "Studiosi ”{studio}” poistetaan {date}",
+    fr: "Votre studio « {studio} » sera supprimé le {date}" },
+  heading: {
+    de: "Dein Studio wird bald gelöscht",
+    en: "Your studio will soon be deleted",
+    it: "Il tuo studio verrà presto cancellato",
+    fi: "Studiosi poistetaan pian",
+    fr: "Votre studio sera bientôt supprimé" },
+  body: {
+    de: "Dein Lumio-Studio „{studio}“ ist gesperrt, weil es kein bezahltes Abo hat. Am {date} löschen wir es endgültig.",
+    en: "Your Lumio studio “{studio}” is suspended because it has no paid subscription. On {date} we will delete it permanently.",
+    it: "Il tuo studio Lumio «{studio}» è sospeso perché non ha un abbonamento pagato. Il {date} lo cancelleremo definitivamente.",
+    fi: "Lumio-studiosi ”{studio}” on suljettu, koska sillä ei ole maksettua tilausta. Poistamme sen lopullisesti {date}.",
+    fr: "Votre studio Lumio « {studio} » est suspendu, car il n'a pas d'abonnement payé. Le {date}, nous le supprimerons définitivement." },
+  deleted: {
+    de: "Gelöscht werden:",
+    en: "This will be deleted:",
+    it: "Verranno cancellati:",
+    fi: "Poistamme:",
+    fr: "Seront supprimés :" },
+  keep: {
+    de: "Wenn du vorher einen Plan wählst und bezahlst, bleibt dein Studio mit allen Galerien und Dateien erhalten:",
+    en: "If you choose and pay for a plan before then, your studio stays, with all galleries and files:",
+    it: "Se prima di allora scegli e paghi un piano, il tuo studio resta, con tutte le gallerie e i file:",
+    fi: "Jos valitset ja maksat paketin sitä ennen, studiosi säilyy kaikkine gallerioineen ja tiedostoineen:",
+    fr: "Si vous choisissez et payez un forfait avant cette date, votre studio est conservé avec toutes ses galeries et tous ses fichiers :" },
+  button: {
+    de: "Plan wählen",
+    en: "Choose a plan",
+    it: "Scegli un piano",
+    fi: "Valitse paketti",
+    fr: "Choisir un forfait" },
+} satisfies Record<string, Phrase>;
+
+export function tmplSuspensionPurge(opts: {
+  displayName: string | null;
+  studioName: string;
+  purgeDate: Date;
+  billingUrl: string;
+  /** The second mail, a week before the deletion. */
+  final: boolean;
+  locale?: MailLocale;
+}): { subject: string; text: string; html: string } {
+  const l = opts.locale ?? instanceMailLocale();
+  const P = suspensionPurgePhrases;
+  const R = billingPurgeReminderPhrases;
+  const D = deletionExecutedPhrases;
+  const greeting = opts.displayName
+    ? phrase(R.greetingNamed, l, { name: opts.displayName })
+    : phrase(R.greetingPlain, l);
+  const date = opts.purgeDate.toLocaleDateString(
+    localeTag(l),
+    { day: "2-digit", month: "long", year: "numeric" }
+  );
+  const vars = { studio: opts.studioName, date };
+  const deleted = [D.del1, D.del2, D.del3, D.del4].map((p) => phrase(p, l));
+  return {
+    subject: phrase(opts.final ? R.subject : P.subject, l, vars),
+    text:
+      `${greeting}\n\n` +
+      `${phrase(P.body, l, vars)}\n\n` +
+      `${phrase(P.deleted, l)}\n` +
+      deleted.map((x) => `  • ${x}`).join("\n") +
+      `\n\n${phrase(P.keep, l)}\n${opts.billingUrl}\n\n` +
+      `${phrase(R.noRestoreText, l)}\n\n` +
+      `${phrase(common.signature, l)}`,
+    html: renderMailLayout({
+      locale: l,
+      preheader: phrase(P.subject, l, vars),
+      bodyHtml:
+        mailHeading(phrase(opts.final ? R.heading : P.heading, l)) +
+        mailParagraph(greeting) +
+        mailParagraph(phrase(P.body, l, vars)) +
+        mailParagraph(phrase(P.deleted, l)) +
+        mailBullets(deleted) +
+        mailParagraph(phrase(P.keep, l)) +
+        mailButton(opts.billingUrl, phrase(P.button, l)) +
+        mailNoticeBox(phrase(R.noRestoreBox, l)),
     }),
   };
 }

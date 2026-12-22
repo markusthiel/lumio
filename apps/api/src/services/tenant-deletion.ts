@@ -63,7 +63,7 @@
  *
  * Failure: if the storage cleanup cannot be queued (or the enqueue times
  * out) or the Stripe subscription cannot be cancelled, executeHardDeletion
- * and purgeArchivedTenant throw before anything is deleted or mailed. The
+ * and the two purges for non-payment throw before anything is deleted or mailed. The
  * tenant stays due, so the next sweeper tick retries (the same way any other
  * failed run is retried). The worker task is idempotent, so queueing it on
  * every attempt is safe.
@@ -74,6 +74,7 @@ import { logger } from "../logger.js";
 import { logEvent } from "./audit.js";
 import { deadlinesAfterDeletionCancel } from "./billing-archive.js";
 import { cancelSubscriptionImmediately } from "./stripe-service.js";
+import { NO_BILLING_SUSPENSION, suspensionPurgeDue } from "./suspension-purge.js";
 import {
   enqueueTenantStorageCleanup,
   tenantStoragePrefix,
@@ -234,6 +235,8 @@ export async function cancelDeletion(opts: {
         // Nothing has to be cancelled for a studio that stays.
         stripeCancelFailedAt: null,
         stripeCancelError: null,
+        // Active again: a later suspension by billing starts from zero.
+        ...NO_BILLING_SUSPENSION,
       },
     });
     if (!pending || count === 0) return false;
@@ -418,7 +421,8 @@ export async function executeHardDeletion(tenantId: string): Promise<{
 }
 
 /**
- * Shared deletion core of executeHardDeletion and purgeArchivedTenant.
+ * Shared deletion core of executeHardDeletion, purgeArchivedTenant and
+ * purgeSuspendedTenant.
  *
  * Throws (before deleting or mailing anything) when the storage prefix
  * cleanup cannot be queued or the Stripe subscription cannot be cancelled;
@@ -664,18 +668,7 @@ export async function purgeArchivedTenant(tenantId: string): Promise<{
     logTag: "billing-purge",
     auditAction: "tenant.billing_purge_executed",
     stillDue,
-    deleteRow: async () => {
-      // The reactivation writes the subscription row, not the tenant row,
-      // so the row lock of the DELETE alone would not wait for it. Lock the
-      // subscription row first (same transaction): a reactivation still in
-      // progress is waited for, and the DELETE that follows (new snapshot
-      // under READ COMMITTED) sees it and matches nothing.
-      const [, { count }] = await prisma.$transaction([
-        prisma.$queryRaw`SELECT 1 FROM "billing_subscriptions" WHERE "tenantId" = ${tenantId}::uuid FOR UPDATE`,
-        prisma.tenant.deleteMany({ where: stillDue }),
-      ]);
-      return count > 0;
-    },
+    deleteRow: () => deleteUnpaidTenant(tenantId, stillDue),
   });
   if (outcome === "skipped") {
     return { status: "skipped", reason: "state_changed" };
@@ -683,4 +676,73 @@ export async function purgeArchivedTenant(tenantId: string): Promise<{
 
   logger.info({ tenantId }, "billing-purge: completed");
   return { status: "deleted" };
+}
+
+/**
+ * The conditional delete of both purges for non-payment.
+ *
+ * The reactivation writes the subscription row, not the tenant row, so the
+ * row lock of the DELETE alone would not wait for it. Lock the subscription
+ * row first (same transaction): a reactivation still in progress is waited
+ * for, and the DELETE that follows (new snapshot under READ COMMITTED) sees
+ * it and matches nothing. A suspension by hand or a deletion request writes
+ * the tenant row, where the DELETE itself waits and checks again.
+ */
+async function deleteUnpaidTenant(
+  tenantId: string,
+  stillDue: Prisma.TenantWhereInput
+): Promise<boolean> {
+  const [, { count }] = await prisma.$transaction([
+    prisma.$queryRaw`SELECT 1 FROM "billing_subscriptions" WHERE "tenantId" = ${tenantId}::uuid FOR UPDATE`,
+    prisma.tenant.deleteMany({ where: stillDue }),
+  ]);
+  return count > 0;
+}
+
+/**
+ * Final deletion of a studio that billing suspended, 90 days after the
+ * suspension and only after both reminders (see suspension-purge.ts). Same
+ * deletion core as purgeArchivedTenant. A studio that pays, is suspended by
+ * hand or asks for its own deletion in the meantime no longer matches.
+ */
+export async function purgeSuspendedTenant(tenantId: string): Promise<{
+  status: "deleted" | "skipped";
+  reason?: string;
+}> {
+  const due: Prisma.TenantWhereInput = {
+    AND: [{ id: tenantId }, suspensionPurgeDue(new Date())],
+  };
+  const tenant = await prisma.tenant.findFirst({
+    where: due,
+    select: {
+      id: true,
+      name: true,
+      stripeCustomerId: true,
+      billingSuspendedAt: true,
+      users: {
+        where: { role: "owner" },
+        select: { email: true, name: true, locale: true },
+      },
+    },
+  });
+  if (!tenant) return { status: "skipped", reason: "not_due" };
+
+  // Still the same read-only phase: it starts over just before a super admin
+  // lifts the suspension.
+  const stillDue: Prisma.TenantWhereInput = {
+    AND: [
+      due,
+      { subscription: { is: { readOnlySince: { lte: tenant.billingSuspendedAt! } } } },
+    ],
+  };
+  const outcome = await deleteTenantCompletely({
+    tenant,
+    logTag: "billing-purge",
+    auditAction: "tenant.billing_purge_executed",
+    stillDue,
+    deleteRow: () => deleteUnpaidTenant(tenantId, stillDue),
+  });
+  return outcome === "deleted"
+    ? { status: "deleted" }
+    : { status: "skipped", reason: "state_changed" };
 }

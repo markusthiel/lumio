@@ -71,6 +71,7 @@ import { cancelSubscriptionImmediately, extendTrial, deleteStripeCustomer } from
 import { enqueue, Queues } from "../services/queue.js";
 import { startProcessing } from "../services/upload-finalize.js";
 import { enqueueTenantStorageCleanup } from "../services/storage-cleanup.js";
+import { NO_BILLING_SUSPENSION, plannedPurgeDate } from "../services/suspension-purge.js";
 import { createExport, createRecoveryExport } from "../services/export-service.js";
 import { presignGet } from "../services/storage.js";
 import { cancelDeletion } from "../services/tenant-deletion.js";
@@ -436,6 +437,9 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
           selfDeletionScheduledFor: true,
           stripeCancelFailedAt: true,
           stripeCancelError: true,
+          billingSuspendedAt: true,
+          billingPurgeAt: true,
+          billingPurgeNoticeMailedAt: true,
           // Billing — fuer Subscription-Block
           subscription: {
             select: {
@@ -452,6 +456,8 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
               storageAddonGib: true,
               galleriesCount: true,
               readOnlySince: true,
+              purgeScheduledFor: true,
+              purgeDateAnnounced: true,
               marketingEmailsEnabled: true,
               createdAt: true,
               updatedAt: true,
@@ -556,6 +562,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
           stripeCancelFailedAt: tenant.stripeCancelFailedAt,
           stripeCancelError: tenant.stripeCancelError,
           karenz,
+          billingPurgeAt: plannedPurgeDate(tenant, sub),
           customDomain: tenant.customDomain,
           createdAt: tenant.createdAt,
           updatedAt: tenant.updatedAt,
@@ -675,7 +682,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         where: { id: t.id },
         // By hand, also if billing had suspended it before: a payment no
         // longer lifts it.
-        data: { status: "suspended", billingSuspendedAt: null },
+        data: { status: "suspended", ...NO_BILLING_SUSPENSION },
       });
       await logEvent({
         tenantId: t.id,
@@ -712,7 +719,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       await restartReadOnlyPhase(t.id);
       const updated = await prisma.tenant.update({
         where: { id: t.id },
-        data: { status: "active", billingSuspendedAt: null },
+        data: { status: "active", ...NO_BILLING_SUSPENSION },
       });
       await logEvent({
         tenantId: t.id,

@@ -3482,6 +3482,9 @@ export const it: LocaleDict = {
     tdDeleteFinalHint:
       "Ora puoi eliminare definitivamente questo tenant. Tutti i dati, le gallerie, i file e gli oggetti S3 verranno rimossi — questa operazione è irreversibile.",
     tdTriggerExport: "Avvia esportazione dati",
+    tdBillingPurge: "Sospeso per mancato pagamento — cancellazione definitiva il {date}",
+    tdBillingPurgeHint:
+      "Solo dopo che entrambi i promemoria hanno raggiunto tutti i titolari, altrimenti viene rinviata. Un pagamento conserva lo studio.",
     tdCancelFailed:
       "Non è stato possibile annullare l'abbonamento Stripe (dal {date}). Potrebbe essere ancora addebitato. Lumio riprova e fino ad allora non elimina nulla.",
     tdCancelGraceHint:

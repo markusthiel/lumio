@@ -5133,6 +5133,8 @@ export interface SuperTenantDetail {
     deletableAt: string;
     remainingDays: number;
   } | null;
+  /** Planned final deletion of a studio suspended by billing. */
+  billingPurgeAt: string | null;
   customDomain: string | null;
   createdAt: string;
   updatedAt: string;

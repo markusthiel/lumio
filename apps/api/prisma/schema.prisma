@@ -53,6 +53,17 @@ model Tenant {
   // new subscription lifts only that suspension, never one by a super admin.
   billingSuspendedAt DateTime?
 
+  // Final deletion of a studio suspended by billing, 90 days after
+  // billingSuspendedAt (services/suspension-purge.ts). billingPurgeAt is the
+  // date the owners were told, null until the first mail. The two times are
+  // set once every owner got the mail, and only count for the current
+  // suspension (not before billingSuspendedAt). billingPurgeMailedTo lists
+  // who got which mail, so a retry reaches only the others.
+  billingPurgeAt             DateTime?
+  billingPurgeNoticeMailedAt DateTime?
+  billingPurgeFinalMailedAt  DateTime?
+  billingPurgeMailedTo       String[]  @default([])
+
   // Timestamp wann der Tenant archiviert wurde. Wird beim Archive-
   // Endpoint gesetzt, beim Unsuspend NICHT zurückgesetzt (archive ist
   // einseitig — Unsuspend funktioniert nur aus 'suspended', nicht aus
@@ -1352,8 +1363,13 @@ model BillingSubscription {
   // (neues Abo) werden Flags geleert und die Renditions neu erzeugt.
   // purgeScheduledFor = readOnlySince + BILLING_PURGE_AFTER_MONTHS; ist
   // es erreicht, löscht der Sweeper das Studio endgültig (Hard-Delete).
+  // Only while the studio is active: once billing suspends it,
+  // Tenant.billingPurgeAt counts. purgeDateAnnounced: the owners were told
+  // purgeScheduledFor by an older version, so the studio is not deleted
+  // before it, also while suspended.
   archivedSince         DateTime?
   purgeScheduledFor     DateTime?
+  purgeDateAnnounced    Boolean   @default(false)
   archiveNoticeMailedAt DateTime?
   purgeReminderMailedAt DateTime?
   // Set when the owner cancelled a deletion shortly before the suspension or
