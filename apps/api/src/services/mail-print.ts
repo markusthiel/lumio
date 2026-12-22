@@ -282,6 +282,18 @@ const printStudioPhrases = {
     it: "Nuovo ordine nel print shop:",
     fi: "Uusi tilaus print shopissa:",
   fr: "Nouvelle commande dans la boutique de tirages :" },
+  lateSubject: {
+    de: "Online-Zahlung für nicht mehr offene Bestellung {order}",
+    en: "Online payment for order {order}, which was no longer open",
+    it: "Pagamento online per l'ordine {order}, non più aperto",
+    fi: "Verkkomaksu tilaukselle {order}, joka ei ollut enää avoinna",
+  fr: "Paiement en ligne pour la commande {order}, qui n'était plus ouverte" },
+  lateIntro: {
+    de: "Ein Kunde hat online bezahlt, obwohl die Bestellung nicht mehr auf eine Zahlung wartete (zum Beispiel storniert oder schon als bezahlt markiert). Das Geld liegt in deinem Stripe-Konto. Bitte prüfe die Bestellung und erstatte die Zahlung bei Bedarf.",
+    en: "A customer paid online although the order was no longer waiting for a payment (for example cancelled, or already marked as paid). The money is in your Stripe account. Please check the order and refund the payment if needed.",
+    it: "Un cliente ha pagato online anche se l'ordine non era più in attesa di pagamento (per esempio annullato o già segnato come pagato). Il denaro è nel tuo conto Stripe. Controlla l'ordine e, se necessario, rimborsa il pagamento.",
+    fi: "Asiakas maksoi verkossa, vaikka tilaus ei enää odottanut maksua (esimerkiksi peruttu tai jo merkitty maksetuksi). Rahat ovat Stripe-tililläsi. Tarkista tilaus ja hyvitä maksu tarvittaessa.",
+  fr: "Un client a payé en ligne alors que la commande n'attendait plus de paiement (par exemple annulée ou déjà marquée comme payée). L'argent se trouve sur votre compte Stripe. Vérifiez la commande et remboursez le paiement si nécessaire." },
   orderNumber: {
     de: "Bestellnummer",
     en: "Order number",
@@ -443,17 +455,23 @@ export function tmplPrintOrderNotifyStudio(opts: {
   /** True when the mail goes out because the order has been paid (online
    *  orders); false when it goes out at creation, before any payment. */
   paid?: boolean;
+  /** True when an online payment arrived for an order that was no longer
+   *  waiting for one. */
+  latePayment?: boolean;
 }): { subject: string; text: string; html: string } {
   const { order, baseUrl, branding } = opts;
   const l = opts.locale ?? instanceMailLocale();
   const S = printStudioPhrases;
   const orderUrl = `${baseUrl.replace(/\/+$/, "")}/studio/print-shop/orders/${order.id}`;
-  const subject = phrase(S.subject, l, { order: order.orderNumber });
+  const subject = phrase(opts.latePayment ? S.lateSubject : S.subject, l, {
+    order: order.orderNumber,
+  });
+  const intro = phrase(opts.latePayment ? S.lateIntro : S.intro, l);
   const payLabel = `${
-    order.paymentMode === "stripe_connect"
+    order.paymentMode === "stripe_connect" || opts.latePayment
       ? phrase(S.payOnline, l)
       : phrase(S.payOffline, l)
-  } — ${phrase(opts.paid ? S.paymentPaid : S.paymentPending, l)}`;
+  } — ${phrase(opts.paid || opts.latePayment ? S.paymentPaid : S.paymentPending, l)}`;
   // Just the pointer that an invoice is due (with the first identifier that
   // is there, for a quick glance) — the full invoice details live in the
   // order in the studio. Which identifiers exist depends on what the studio
@@ -465,7 +483,7 @@ export function tmplPrintOrderNotifyStudio(opts: {
     : "";
 
   const text =
-    `${phrase(S.intro, l)}
+    `${intro}
 
 ${phrase(S.orderNumber, l)}: ${order.orderNumber}
 ${phrase(S.customer, l)}: ${order.guestName} <${order.guestEmail}>
@@ -486,7 +504,7 @@ ${orderUrl}`;
     locale: l,
     branding,
     bodyHtml: `
-  <p>${escapeHtml(phrase(S.intro, l))}</p>
+  <p>${escapeHtml(intro)}</p>
   <table style="border-collapse:collapse;">
     <tr><td style="padding:4px 12px 4px 0;color:#888;">${escapeHtml(phrase(S.orderNumber, l))}:</td><td style="padding:4px 0;"><strong style="font-family:monospace;">${order.orderNumber}</strong></td></tr>
     <tr><td style="padding:4px 12px 4px 0;color:#888;">${escapeHtml(phrase(S.customer, l))}:</td><td style="padding:4px 0;">${escapeHtml(order.guestName)} &lt;${escapeHtml(order.guestEmail)}&gt;</td></tr>${

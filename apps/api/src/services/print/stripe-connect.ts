@@ -202,8 +202,28 @@ export async function disconnectAccount(tenantId: string): Promise<{ ok: boolean
   const activeOrders = await prisma.printOrder.count({
     where: {
       tenantId,
-      paymentMode: "stripe_connect",
-      status: { in: ["pending_payment", "confirmed", "paid", "in_production", "shipped"] },
+      OR: [
+        {
+          paymentMode: "stripe_connect",
+          status: {
+            in: [
+              "pending_payment",
+              "confirmed",
+              "paid",
+              "in_production",
+              "shipped",
+              "ready_for_pickup",
+            ],
+          },
+        },
+        // Closed, but the customer's money is still there: it can only be
+        // refunded while the account is connected.
+        {
+          status: { in: ["cancelled", "refunded"] },
+          stripeChargeId: { not: null },
+          refundMethod: null,
+        },
+      ],
     },
   });
   if (activeOrders > 0) {

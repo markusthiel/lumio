@@ -22,6 +22,7 @@ import {
 } from "./customer-data.js";
 import { getInvoiceSettings } from "./shop.js";
 import { newConfirmationToken } from "./confirmation-token.js";
+import { PrintOrderError } from "./order-error.js";
 import {
   tmplPrintOrderConfirmGuest,
   tmplPrintOrderPaidGuest,
@@ -561,7 +562,15 @@ type Transition =
     }
   | { type: "mark_delivered"; actor: "studio" | "system"; actorUserId?: string }
   | { type: "cancel"; actor: "studio" | "system" | "guest"; actorUserId?: string; reason?: string }
-  | { type: "refund"; actor: "studio" | "system"; actorUserId?: string; reason?: string };
+  | {
+      type: "refund";
+      actor: "studio" | "system";
+      actorUserId?: string;
+      reason?: string;
+      /** The money was given back outside Lumio (e.g. in the Stripe
+       *  dashboard or by bank transfer): record it, do not call Stripe. */
+      external?: boolean;
+    };
 
 /**
  * Druckfertige Crop-Dateien fuer eine Bestellung rendern lassen (#55).
@@ -578,7 +587,7 @@ type Transition =
  * die Bestellung trotzdem durch — das Studio hat dann das Original plus
  * die Crop-Werte aus der Bestellansicht, wie vor Stufe 2.
  */
-function enqueuePrintRenders(orderId: string): void {
+export function enqueuePrintRenders(orderId: string): void {
   void enqueue(Queues.FILE_PROCESSING, {
     type: "render_print_item",
     orderId,
@@ -614,11 +623,15 @@ export const COLLECT_PAYMENT_METHODS = ["cash", "card_pos", "bank_transfer"] as 
  *  'paid' (it gates production the same way). Payment on delivery is
  *  recorded with 'collect_payment', which leaves the status alone and is
  *  offered until the money is in; an order that was never paid cannot be
- *  refunded. */
+ *  refunded.
+ *
+ *  unrefundedCharge: an online payment is on record and was not given back.
+ *  Such an order is refunded, not just cancelled, and stays refundable even
+ *  when it is already closed (the payment arrived too late). */
 export function allowedTransitionsFor(
   status: string,
   isPickupDelivery: boolean,
-  payment?: { paymentMode: string; paid: boolean }
+  payment?: { paymentMode: string; paid: boolean; unrefundedCharge?: boolean }
 ): Transition["type"][] {
   const base = ((): Transition["type"][] => {
     switch (status) {
@@ -643,6 +656,9 @@ export function allowedTransitionsFor(
         return [];
     }
   })();
+  if (payment?.unrefundedCharge) {
+    return [...base.filter((t) => t !== "cancel" && t !== "refund"), "refund"];
+  }
   if (payment?.paymentMode !== "cash_on_delivery" || payment.paid) return base;
   // Unpaid cash_on_delivery: nothing to refund yet, but the payment can
   // be collected at any point from confirmation on.
@@ -671,6 +687,7 @@ export async function transitionOrder(
   const allowedHere = allowedTransitionsFor(order.status, order.isPickupDelivery, {
     paymentMode: order.paymentMode,
     paid: order.paidAt !== null,
+    unrefundedCharge: order.stripeChargeId !== null && order.refundMethod === null,
   });
   if (!allowedHere.includes(t.type)) {
     throw new Error(
@@ -696,11 +713,16 @@ export async function transitionOrder(
     throw new Error("Zahlungsart ungueltig");
   }
 
-  // The customer can no longer pay online once the studio lets them pay
-  // on delivery. Cancel the Stripe PaymentIntent first and stop if that is
-  // not possible (e.g. the payment just went through), so no payment can
-  // arrive for an order that is no longer waiting for one.
-  if (t.type === "approve_cod" && order.stripePaymentIntentId) {
+  // These three close the order for online payment. Cancel the Stripe
+  // PaymentIntent first and stop if that is not possible (e.g. the payment
+  // just went through), so no payment can arrive for an order that is no
+  // longer waiting for one.
+  if (
+    (t.type === "approve_cod" || t.type === "cancel" || t.type === "mark_paid") &&
+    order.paymentMode === "stripe_connect" &&
+    order.stripePaymentIntentId
+  ) {
+    // Lazy import: no Stripe client on installations without Stripe.
     const { cancelPaymentIntentForOrder } = await import("./payment.js");
     await cancelPaymentIntentForOrder(orderId);
   }
@@ -755,46 +777,65 @@ export async function transitionOrder(
       break;
   }
 
-  // Wenn Refund: zuerst Stripe-Refund versuchen. Lazy-Import vermeidet
-  // den Stripe-Init bei Modul-Load wenn STRIPE_SECRET_KEY nicht gesetzt
-  // ist (z.B. Self-Hoster ohne Stripe).
-  let stripeRefund: { refunded: boolean; refundId?: string; reason?: string } | null = null;
-  if (t.type === "refund" && order.paymentMode === "stripe_connect" && order.stripeChargeId) {
-    try {
+  // Online money goes back through Stripe first; the status follows only
+  // when Stripe has confirmed it. An order paid any other way, or one the
+  // studio says it refunded elsewhere, is only recorded.
+  let refund: { refundId: string; chargeId: string } | null = null;
+  if (t.type === "refund") {
+    const paidOnline =
+      order.paymentMode === "stripe_connect" || order.stripeChargeId !== null;
+    if (paidOnline && !t.external) {
       const { refundStripeChargeForOrder } = await import("./payment.js");
-      stripeRefund = await refundStripeChargeForOrder(orderId);
-    } catch (err) {
-      // Stripe-Refund-Fehler ist NICHT fatal — wir setzen den Status
-      // trotzdem auf 'refunded' und packen den Fehler ins Event-Data.
-      // Der Fotograf sieht das in der Order-Timeline und kann den
-      // Refund manuell im Stripe-Dashboard nachholen.
-      logger.warn(
-        { err, orderId },
-        "print.order.stripe_refund_failed_continuing_with_status_change"
-      );
-      stripeRefund = {
-        refunded: false,
-        reason: err instanceof Error ? err.message : "stripe_error",
-      };
+      try {
+        refund = await refundStripeChargeForOrder(orderId);
+      } catch (err) {
+        if (err instanceof PrintOrderError && err.code === "refund_failed") {
+          await prisma.printOrderEvent.create({
+            data: {
+              printOrderId: orderId,
+              eventType: "refund_failed",
+              actor: t.actor,
+              actorUserId: t.actorUserId ?? null,
+              data: { stripeCode: err.stripeCode ?? null } as never,
+            },
+          });
+        }
+        throw err;
+      }
+      updates.stripeChargeId = refund.chargeId;
     }
+    updates.refundMethod = refund ? "stripe" : "external";
   }
 
-  await prisma.printOrder.update({
-    where: { id: orderId },
-    data: {
-      ...updates,
-      events: {
-        create: {
-          eventType: t.type,
-          actor: t.actor,
-          actorUserId: t.actorUserId ?? null,
-          data: {
-            ...(extractEventData(t, order.paymentMode) ?? {}),
-            ...(stripeRefund ? { stripeRefund } : {}),
-          } as never,
-        },
+  // Only from the status that was read above: a payment (or a colleague)
+  // may have moved the order on since.
+  await prisma.$transaction(async (tx) => {
+    const { count } = await tx.printOrder.updateMany({
+      where: {
+        id: orderId,
+        status: order.status,
+        ...(t.type === "collect_payment" ? { paidAt: null } : {}),
       },
-    },
+      data: updates,
+    });
+    if (count === 0) {
+      throw new PrintOrderError(
+        "order_changed",
+        "Die Bestellung wurde inzwischen geaendert"
+      );
+    }
+    await tx.printOrderEvent.create({
+      data: {
+        printOrderId: orderId,
+        eventType: t.type,
+        actor: t.actor,
+        actorUserId: t.actorUserId ?? null,
+        data: {
+          ...(extractEventData(t, order.paymentMode) ?? {}),
+          ...(refund ?? {}),
+        } as never,
+      },
+    });
   });
 
   // Mail-Trigger
@@ -869,8 +910,9 @@ function extractEventData(
       trackingUrl: t.trackingUrl ?? null,
     };
   }
-  if (t.type === "cancel" || t.type === "refund") {
-    return { reason: t.reason ?? null };
+  if (t.type === "cancel") return { reason: t.reason ?? null };
+  if (t.type === "refund") {
+    return { reason: t.reason ?? null, ...(t.external ? { external: true } : {}) };
   }
   return null;
 }
@@ -884,6 +926,10 @@ function extractEventData(
  *                       offline_invoice (siehe studioNewOrderMailTrigger)
  *   - paid:             Endkunde (Zahlung erhalten); Studio nur bei
  *                       stripe_connect (neue, bezahlte Bestellung)
+ *   - paid_studio:      only the studio half of 'paid', for a payment that
+ *                       was found long after it was made
+ *   - late_payment:     studio only — paid online although the order was no
+ *                       longer waiting for it
  *   - shipped / ready_for_pickup: nur Endkunde
  * Wird intern von createOrder() und transitionOrder() aufgerufen.
  * Plus extern vom print-mail-sweeper fuer Webhook-getriggerte paid-
@@ -891,7 +937,13 @@ function extractEventData(
  */
 export async function sendOrderMails(
   orderId: string,
-  trigger: "created" | "paid" | "shipped" | "ready_for_pickup"
+  trigger:
+    | "created"
+    | "paid"
+    | "paid_studio"
+    | "late_payment"
+    | "shipped"
+    | "ready_for_pickup"
 ): Promise<void> {
   const order = await prisma.printOrder.findUnique({
     where: { id: orderId },
@@ -972,18 +1024,20 @@ export async function sendOrderMails(
         }),
       });
     }
-  } else if (trigger === "paid") {
+  } else if (trigger === "paid" || trigger === "paid_studio") {
     // Endkunde: Zahlung erhalten.
-    await sendMail({
-      to: order.guestEmail,
-      ...tmplPrintOrderPaidGuest({
-        branding: mailBranding,
-        studioName,
-        supportEmail,
-        order: orderForMail,
-        locale: guestLocale,
-      }),
-    });
+    if (trigger === "paid") {
+      await sendMail({
+        to: order.guestEmail,
+        ...tmplPrintOrderPaidGuest({
+          branding: mailBranding,
+          studioName,
+          supportEmail,
+          order: orderForMail,
+          locale: guestLocale,
+        }),
+      });
+    }
     // Studio: bezahlte Stripe-Bestellung. Offline-Rechnungen kennt das
     // Studio schon aus der 'created'-Mail (und bestaetigt die Zahlung selbst).
     if (
@@ -1000,6 +1054,20 @@ export async function sendOrderMails(
           order: orderForMail,
           baseUrl: config.PUBLIC_URL,
           paid: true,
+        }),
+      });
+    }
+  } else if (trigger === "late_payment") {
+    if (ownerEmail && (await studioNotifyEnabled(order.tenantId, "print_order"))) {
+      await sendMail({
+        to: ownerEmail,
+        ...tmplPrintOrderNotifyStudio({
+          locale: ownerLocale,
+          branding: mailBranding,
+          studioName,
+          order: orderForMail,
+          baseUrl: config.PUBLIC_URL,
+          latePayment: true,
         }),
       });
     }
