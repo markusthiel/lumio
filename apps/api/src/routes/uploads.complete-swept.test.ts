@@ -7,8 +7,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * complete routes: a complete that read "uploading" before the sweep took
  * the row must fail when it writes the row, never answer 2xx and never
  * queue processing for an object that is being removed. These tests pin
- * that property, so a later change to how complete writes the row (a
- * try/catch, an updateMany) cannot silently break the sweep.
+ * that property, so a later change to how complete writes the row cannot
+ * silently break the sweep.
  */
 
 const h = vi.hoisted(() => ({
@@ -24,7 +24,12 @@ const h = vi.hoisted(() => ({
 
 vi.mock("../db.js", () => ({
   prisma: {
-    file: { findFirst: h.fileFindFirst, update: h.fileUpdate, updateMany: h.fileUpdateMany },
+    file: {
+      findFirst: h.fileFindFirst,
+      findUnique: async () => null,
+      update: h.fileUpdate,
+      updateMany: h.fileUpdateMany,
+    },
     uploadLink: {
       findUnique: h.linkFindUnique,
       update: h.linkUpdate,
@@ -41,9 +46,10 @@ vi.mock("../services/upload-verify.js", () => ({
   checkUploadedSize: vi.fn(async () => ({ ok: true })),
   rejectUpload: vi.fn(),
 }));
-vi.mock("../services/queue.js", () => ({
-  enqueue: h.enqueue,
-  Queues: { FILE_PROCESSING: "files", VIDEO_PROCESSING: "videos" },
+vi.mock("../services/upload-finalize.js", () => ({
+  assembleUpload: vi.fn(async () => true),
+  takeOverDirectUpload: vi.fn(async (f: { storageKey: string }) => f.storageKey),
+  startProcessing: h.enqueue,
 }));
 vi.mock("../services/events.js", () => ({ publish: h.publish }));
 vi.mock("../services/audit.js", () => ({ logEvent: vi.fn() }));

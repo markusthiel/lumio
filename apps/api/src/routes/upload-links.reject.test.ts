@@ -87,8 +87,8 @@ const fakePrisma = vi.hoisted(() => {
 
 vi.mock("../db.js", () => ({ prisma: fakePrisma }));
 vi.mock("../services/feature-flags.js", () => ({ isFeatureEnabled: async () => true }));
-vi.mock("../services/storage.js", () => ({
-  MULTIPART_THRESHOLD: 100 * 1024 * 1024,
+vi.mock("../services/storage.js", async (orig) => ({
+  ...(await orig<typeof import("../services/storage.js")>()),
   deleteObject: async (key: string) => {
     h.calls.push(`storage ${key}`);
     if (h.storageDown) throw new Error("storage down");

@@ -42,9 +42,13 @@ import { publish } from "./events.js";
 import {
   abortMultipartUploadsForKey,
   deleteObject,
+  finalKeyOf,
   headObject,
+  isUnsupported,
+  listIncomingObjects,
   listMultipartUploadIds,
   MULTIPART_THRESHOLD,
+  PRESIGN_PUT_TTL,
 } from "./storage.js";
 
 /** Uploads still "uploading" without activity for this long are given up.
@@ -61,6 +65,10 @@ import {
  *  the per-file size limit caps each row, but how many rows a link holder
  *  can open in that time is bounded only by this cutoff. */
 export const STALE_UPLOAD_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** An upload address is dead after this long: its lifetime, and as much
+ *  again for a slow transfer that began just before it expired. */
+export const UPLOAD_ADDRESS_DEAD_MS = 2 * PRESIGN_PUT_TTL * 1000;
 
 /** Rows per query, and queries per run: at most 1000 files per sweeper
  *  run, so a large backlog is worked off over several runs instead of
@@ -98,17 +106,6 @@ type RunState = {
 };
 
 type Outcome = "removed" | "orphaned" | "failed" | "skipped" | "storage_error";
-
-/** Errors that say the store will never list multipart uploads for us
- *  (not supported, or not allowed for this key), as opposed to a store
- *  that is down right now. */
-function isUnsupported(err: unknown): boolean {
-  const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
-  return (
-    ["NotImplemented", "AccessDenied", "MethodNotAllowed"].includes(e.name ?? "") ||
-    [403, 405, 501].includes(e.$metadata?.httpStatusCode ?? 0)
-  );
-}
 
 export async function cleanupStaleUploads(
   now: Date = new Date(),
@@ -262,4 +259,60 @@ async function cleanupOne(file: StaleFile, cutoff: Date, state: RunState): Promi
     return "orphaned";
   }
   return "removed";
+}
+
+/**
+ * Removes objects under the incoming prefix that belong to no upload. An
+ * address keeps working until it expires, so after an upload was completed,
+ * rejected or deleted its client can store the object once more. Nothing
+ * serves such an object, it only takes up space. Of an object still in use,
+ * older versions go.
+ *
+ * The incoming object of a moved file that is still "processing" stays, too:
+ * resumePendingUploads() (upload-finalize.ts) finds a file whose job was
+ * never queued by it, and removes it then.
+ */
+export async function cleanupIncomingLeftovers(now: Date = new Date()): Promise<void> {
+  const cutoff = new Date(now.getTime() - UPLOAD_ADDRESS_DEAD_MS);
+  let removed = 0;
+  let failed = 0;
+  try {
+    for await (const page of listIncomingObjects()) {
+      const old = page.filter((o) => o.lastModified && o.lastModified < cutoff);
+      if (old.length === 0) continue;
+      const used = await prisma.file.findMany({
+        where: {
+          storageKey: { in: [...new Set(old.map((o) => o.key))] },
+          publicVisibility: { not: "rejected" },
+        },
+        select: { storageKey: true },
+      });
+      const usedKeys = new Set(used.map((f) => f.storageKey));
+      const processing = await prisma.file.findMany({
+        where: {
+          storageKey: { in: [...new Set(old.map((o) => finalKeyOf(o.key)))] },
+          publicVisibility: { not: "rejected" },
+          status: "processing",
+        },
+        select: { storageKey: true },
+      });
+      const processingKeys = new Set(processing.map((f) => f.storageKey));
+      for (const o of old) {
+        if (usedKeys.has(o.key) && !o.superseded) continue;
+        if (processingKeys.has(finalKeyOf(o.key))) continue;
+        try {
+          await deleteObject(o.key, o.versionId);
+          removed++;
+        } catch (err) {
+          failed++;
+          logger.warn({ err, storageKey: o.key }, "sweeper.incoming_leftovers.delete_failed");
+        }
+      }
+    }
+  } catch (err) {
+    logger.warn({ err }, "sweeper.incoming_leftovers.failed");
+  }
+  if (removed + failed > 0) {
+    logger.info({ removed, failed }, "sweeper.incoming_leftovers.done");
+  }
 }

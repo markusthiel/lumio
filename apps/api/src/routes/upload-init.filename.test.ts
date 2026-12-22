@@ -109,7 +109,7 @@ describe("upload init file names", () => {
     expect(data.originalFilename).toBe(CLEAN);
     expect(data.kind).toBe("image");
     const key: string = fileUpdate.mock.calls[0][0].data.storageKey;
-    expect(key).toBe("t/t1/g/g1/orig/f1/evil.jpg");
+    expect(key).toBe("incoming/t/t1/g/g1/orig/f1/evil.jpg");
     await app.close();
   });
 

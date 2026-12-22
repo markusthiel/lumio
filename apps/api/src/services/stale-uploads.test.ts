@@ -25,8 +25,10 @@ const {
 vi.mock("../db.js", () => ({
   prisma: { file: { findMany, deleteMany } },
 }));
-vi.mock("./storage.js", () => ({
+vi.mock("./storage.js", async (importActual) => ({
   MULTIPART_THRESHOLD: 100 * 1024 * 1024,
+  PRESIGN_PUT_TTL: 3600,
+  isUnsupported: (await importActual<typeof import("./storage.js")>()).isUnsupported,
   headObject,
   deleteObject,
   abortMultipartUploadsForKey: abortUploads,

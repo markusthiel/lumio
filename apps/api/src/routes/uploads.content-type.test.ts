@@ -158,6 +158,22 @@ describe.each(ROUTES)("$name upload init", ({ url, extra }) => {
     await app.close();
   });
 
+  it("gives a single PUT an incoming key and a multipart upload the final one", async () => {
+    const app = await buildApp();
+    const init = async (sizeBytes: number) => {
+      const files = [{ filename: "a.mov", sizeBytes, mimeType: "video/quicktime" }];
+      const res = await app.inject({ method: "POST", url, payload: { ...extra, files } });
+      return res.json().uploads[0].method;
+    };
+    expect(await init(100 * 1024 * 1024)).toBe("single");
+    expect(presignPut.mock.calls[0][0].key).toMatch(/^incoming\/t\/t1\//);
+    expect(await init(100 * 1024 * 1024 + 1)).toBe("multipart");
+    expect(createMultipartUpload.mock.calls[0][0].key).toMatch(/^t\/t1\//);
+    // Never a single PUT for the key of the original.
+    expect(presignPut).toHaveBeenCalledTimes(1);
+    await app.close();
+  });
+
   it("keeps harmless types as declared (RAW, PSD, video)", async () => {
     const app = await buildApp();
     const res = await app.inject({
@@ -202,6 +218,29 @@ describe.each([
     fileUpdate.mockReset().mockResolvedValue({});
     linkFindUnique.mockReset().mockResolvedValue(LINK);
     presignPut.mockReset().mockResolvedValue("https://s3.example.com/put");
+  });
+
+  it("signs only parts for a multipart upload, whatever the client asks for", async () => {
+    fileFindFirst.mockResolvedValue({
+      id: FILE_ID,
+      galleryId: GALLERY,
+      status: "uploading",
+      storageKey: "t/t1/g/g/orig/f/x.mov",
+      originalFilename: "x.mov",
+      mimeType: "video/quicktime",
+      sizeBytes: BigInt(BIG),
+      uploadLinkId: LINK.id,
+      gallery: { tenantId: "t1", ownerId: "u1", collaborators: [] },
+    });
+    const app = await buildApp();
+    const post = async (payload: object) => app.inject({ method: "POST", url, payload });
+    for (const uploadId of [undefined, "", " ", ["u"], { a: 1 }]) {
+      expect((await post({ uploadId, method: "single" })).statusCode).toBe(400);
+    }
+    const res = await post({ uploadId: "up1", partNumbers: [1, "abc", null, {}, 1.5, 0, 9999] });
+    expect(res.json().parts.map((p: { partNumber: number }) => p.partNumber)).toEqual([1]);
+    expect(presignPut).not.toHaveBeenCalled();
+    await app.close();
   });
 
   it("cleans the recorded type of an older row", async () => {

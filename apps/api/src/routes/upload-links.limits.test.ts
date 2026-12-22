@@ -174,10 +174,10 @@ vi.mock("../services/storage.js", () => {
   h.deleteObject = vi.fn(async () => {});
   return {
     originalKey: ({ fileId }: { fileId: string }) => `orig/${fileId}`,
+    incomingKey: (key: string) => `incoming/${key}`,
     presignPut: async () => "https://s3.example/put",
     createMultipartUpload: async () => ({ uploadId: "mp1" }),
     presignUploadPart: async () => "https://s3.example/part",
-    completeMultipartUpload: async () => {},
     numberOfParts: () => 1,
     chunkSizeBytes: () => 8 * 1024 * 1024,
     MULTIPART_THRESHOLD: 100 * 1024 * 1024,
@@ -191,13 +191,15 @@ vi.mock("../services/upload-verify.js", () => ({
   rejectUpload: async (file: { id: string }, rejection: Record<string, unknown>) => {
     h.rejectCalls.push({ file, rejection, fileStatusAtCall: h.state.fileStatus });
     h.state.fileStatus = "failed";
+    return true;
   },
 }));
-vi.mock("../services/queue.js", () => {
+vi.mock("../services/upload-finalize.js", () => {
   h.enqueue = vi.fn(async () => {});
   return {
-    enqueue: h.enqueue,
-    Queues: { FILE_PROCESSING: "fp", VIDEO_PROCESSING: "vp" },
+    assembleUpload: async () => true,
+    takeOverDirectUpload: async (file: { storageKey: string }) => file.storageKey,
+    startProcessing: h.enqueue,
   };
 });
 vi.mock("../services/notifier.js", () => ({ notifyUploadReceived: async () => {} }));

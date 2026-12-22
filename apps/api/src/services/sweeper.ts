@@ -18,8 +18,8 @@
  *
  *   - stale uploads: every 6h. Removes uploads that were started but never
  *     completed and have had no activity for 7 days (row, open multipart
- *     upload and storage object),
- *     see services/stale-uploads.ts.
+ *     upload and storage object), and objects left under the incoming
+ *     prefix, see services/stale-uploads.ts.
  *
  * Warum hier und nicht im Worker selbst: der Worker hat keinen
  * eingebauten Scheduler (kein Celery-Beat-Container). Die API läuft
@@ -37,7 +37,7 @@ import { logEvent } from "./audit.js";
 import { writeMrrSnapshot } from "./mrr.js";
 import { processBroadcast } from "./broadcast.js";
 import { computeStorageBytes } from "./usage.js";
-import { cleanupStaleUploads } from "./stale-uploads.js";
+import { cleanupIncomingLeftovers, cleanupStaleUploads } from "./stale-uploads.js";
 import { getPlan, effectiveStorageBytes } from "./plans.js";
 import { tmplStorageWarning, tmplGalleryExpiring, tmplTrialReminder, tmplTrialCancelled, tmplWinback } from "./mail.js";
 import { studioNotifyEnabled } from "./notifications.js";
@@ -85,6 +85,8 @@ async function runOnce() {
     recalculateStorageUsage(),
     // Uploads never completed: free their storage and quota.
     cleanupStaleUploads(),
+    // Objects written to an upload address after the upload was over.
+    cleanupIncomingLeftovers(),
     // Galerien, die bald ablaufen → Studio-Mail (einmalig, mit Reset).
     checkExpiringGalleries(),
     // Mail-Log auf 30 Tage begrenzen.

@@ -48,20 +48,24 @@ import {
 import { invalidateZipCacheForGallery } from "../services/zip-cache.js";
 import {
   originalKey,
+  uploadKey,
   presignPut,
   createMultipartUpload,
   presignUploadPart,
-  completeMultipartUpload,
   numberOfParts,
   chunkSizeBytes,
   MULTIPART_THRESHOLD,
 } from "../services/storage.js";
-import { enqueue, Queues } from "../services/queue.js";
 import { notifyUploadReceived } from "../services/notifier.js";
 import { publish } from "../services/events.js";
 import { checkStorageLimit } from "../services/usage.js";
 import { logEvent } from "../services/audit.js";
 import { checkUploadedSize, rejectUpload } from "../services/upload-verify.js";
+import {
+  assembleUpload,
+  startProcessing,
+  takeOverDirectUpload,
+} from "../services/upload-finalize.js";
 import { galleryAccessWhere } from "../lib/gallery-access.js";
 import { nextFileSortIndex } from "../services/file-order.js";
 import { isFeatureEnabled } from "../services/feature-flags.js";
@@ -1021,12 +1025,17 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
           },
         });
 
-        const key = originalKey({
-          tenantId: link.gallery.tenantId,
-          galleryId: link.galleryId,
-          fileId: fileRow.id,
-          filename: f.filename,
-        });
+        // The address of a single PUT stays valid after completion, so it
+        // never names the key of the original; see services/upload-finalize.ts.
+        const key = uploadKey(
+          originalKey({
+            tenantId: link.gallery.tenantId,
+            galleryId: link.galleryId,
+            fileId: fileRow.id,
+            filename: f.filename,
+          }),
+          f.sizeBytes
+        );
 
         await prisma.file.update({
           where: { id: fileRow.id },
@@ -1058,6 +1067,7 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
               key,
               uploadId,
               partNumber: i,
+              sizeBytes: f.sizeBytes,
             });
             partUrls.push({ partNumber: i, uploadUrl: url });
           }
@@ -1114,31 +1124,26 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
         return { fileId: file.id, status: file.status };
       }
 
+      const upload = {
+        ...file,
+        galleryId: link.galleryId,
+        tenantId: link.gallery.tenantId,
+      };
+      // The file is no longer "uploading": completed (or failed) by a
+      // parallel request, or removed; answer with what it is now.
+      const answerCurrent = async () => {
+        const current = await prisma.file.findUnique({
+          where: { id: file.id },
+          select: { status: true },
+        });
+        if (!current) return reply.status(404).send({ error: "not_found" });
+        return { fileId: file.id, status: current.status };
+      };
+
       // Multipart abschließen, falls nötig
       if (body.parts && body.parts.length > 0) {
-        try {
-          await completeMultipartUpload({
-            key: file.storageKey,
-            uploadId: req.headers["x-upload-id"] as string,
-            parts: body.parts.map((p) => ({
-              PartNumber: p.partNumber,
-              ETag: p.eTag,
-            })),
-          });
-        } catch (err) {
-          app.log.warn({ err, fileId: file.id }, "multipart complete failed");
-          await prisma.file.update({
-            where: { id: file.id },
-            data: {
-              status: "failed",
-              errorMessage: "multipart_complete_failed",
-            },
-          });
-          publish(link.galleryId, {
-            type: "file.status",
-            fileId: file.id,
-            status: "failed",
-          });
+        const uploadId = req.headers["x-upload-id"] as string;
+        if (!(await assembleUpload(upload, uploadId, body.parts))) {
           return reply
             .status(500)
             .send({ error: "multipart_failed", fileId: file.id });
@@ -1149,19 +1154,12 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
       // that is what was stored (see services/upload-verify.ts).
       const sizeCheck = await checkUploadedSize(file.storageKey, file.sizeBytes);
       if (!sizeCheck.ok) {
-        await rejectUpload(
-          {
-            id: file.id,
-            galleryId: link.galleryId,
-            storageKey: file.storageKey,
-            sizeBytes: file.sizeBytes,
-          },
-          sizeCheck
-        );
+        if (!(await rejectUpload(upload, sizeCheck))) return answerCurrent();
         return reply
           .status(400)
           .send({ error: sizeCheck.error, fileId: file.id });
       }
+      upload.storageKey = await takeOverDirectUpload(upload, sizeCheck);
 
       // Claim the file (uploading -> processing) and count it against the
       // link's limits in one transaction. Init only checks the completed
@@ -1204,14 +1202,7 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
       }
 
       if (outcome === "already_claimed") {
-        // Completed (or failed) by a parallel request; answer like for any
-        // file that is no longer uploading.
-        const current = await prisma.file.findUnique({
-          where: { id: file.id },
-          select: { status: true },
-        });
-        if (!current) return reply.status(404).send({ error: "not_found" });
-        return { fileId: file.id, status: current.status };
+        return answerCurrent();
       }
 
       if (outcome === "no_room") {
@@ -1228,21 +1219,15 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
           link.maxFiles !== null && fresh.uploadCount + 1 > link.maxFiles
             ? ("link_file_limit_reached" as const)
             : ("link_size_limit_reached" as const);
-        await rejectUpload(
-          {
-            id: file.id,
-            galleryId: link.galleryId,
-            storageKey: file.storageKey,
-            sizeBytes: file.sizeBytes,
-          },
-          {
-            ok: false,
-            error,
-            // checkUploadedSize confirmed the stored size.
-            actualBytes: file.sizeBytes,
-            versionId: sizeCheck.versionId,
-          }
-        );
+        await rejectUpload(upload, {
+          ok: false,
+          error,
+          // checkUploadedSize confirmed the stored size.
+          actualBytes: file.sizeBytes,
+          // The version of the object checked above, unless it was moved.
+          versionId:
+            upload.storageKey === file.storageKey ? sizeCheck.versionId : undefined,
+        });
         // Same texts as in init: the upload page shows `message` to the guest.
         const message =
           error === "link_file_limit_reached"
@@ -1268,25 +1253,8 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
         filename: file.originalFilename,
       });
 
-      // Worker-Job enqueuen — gleiches Pattern wie Studio-Upload
-      const isRaw = file.kind === "raw";
-      const isVideo = file.kind === "video";
-      const isPdf = file.kind === "pdf";
-      await enqueue(
-        isVideo ? Queues.VIDEO_PROCESSING : Queues.FILE_PROCESSING,
-        {
-          type: isVideo
-            ? "process_video"
-            : isRaw
-            ? "process_raw"
-            : isPdf
-            ? "process_pdf"
-            : "process_file",
-          fileId: file.id,
-          tenantId: link.gallery.tenantId,
-          galleryId: link.galleryId,
-        }
-      );
+      // Zum endgültigen Key kopieren und Worker-Job enqueuen
+      await startProcessing(upload);
 
       return { fileId: file.id, status: "processing" };
     }
@@ -1371,7 +1339,7 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
         };
       }
 
-      if (!body.uploadId) {
+      if (typeof body.uploadId !== "string" || !body.uploadId.trim()) {
         return reply.status(400).send({
           error: "missing_upload_id",
           message: "uploadId required for multipart resign",
@@ -1387,11 +1355,13 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
 
       const parts: { partNumber: number; uploadUrl: string }[] = [];
       for (const partNumber of wanted) {
-        if (partNumber < 1 || partNumber > totalParts) continue;
+        // From the client, like uploadId: only ever sign a real part number.
+        if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > totalParts) continue;
         const url = await presignUploadPart({
           key: file.storageKey,
           uploadId: body.uploadId,
           partNumber,
+          sizeBytes: Number(file.sizeBytes),
         });
         parts.push({ partNumber, uploadUrl: url });
       }

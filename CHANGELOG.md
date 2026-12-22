@@ -29,6 +29,12 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### ⚠️ Upgrade notes
+- **Uploads up to 100 MB now go to a new folder `incoming/` in the bucket** and are copied to their place when they are complete. Larger files are not affected. With the bundled MinIO or RustFS there is nothing to do. With external S3 and an access key limited to `t/*`, also allow `incoming/*`; otherwise uploads fail. On a versioned bucket the key also needs `s3:ListBucketVersions` and `s3:DeleteObjectVersion`. Details: `docs/STORAGE.md`, "The `incoming/` folder". Uploads that are running during the update still finish.
+
+### Security
+- **An uploaded original could be replaced after it was checked.** The upload address of a file up to 100 MB stays valid for an hour, and it named the place the original is served from. A guest with an upload link could therefore swap a file after the studio had approved it. These uploads now go to a temporary place, and exactly the checked object is copied to the final one. Larger files are uploaded in parts, and their addresses stop working when the upload is completed. This applies to guest, studio and plug-in uploads. Objects written to an upload address after the upload was over are removed. The parts of a larger file can no longer be bigger than declared.
+
 ## [0.121.0] - 2026-12-22
 
 Security release. A pull is enough: one database migration runs automatically at start, no `.env` change. Update the main server **and** the worker nodes together (older workers do not keep the hidden status and do not create watermarked versions). Please read the heads-up about 1.0.0.

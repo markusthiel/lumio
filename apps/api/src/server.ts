@@ -71,6 +71,7 @@ import { registerWsRoutes } from "./routes/ws.js";
 import { registerCspRoutes } from "./routes/csp.js";
 import superAdminPlugin from "./plugins/super-admin.js";
 import { startPeriodicSweeper, stopPeriodicSweeper } from "./services/sweeper.js";
+import { startUploadFinalizer, stopUploadFinalizer } from "./services/upload-finalize.js";
 import { registerRequestContext } from "./lib/request-context.js";
 import { gracefulShutdown } from "./lib/graceful-shutdown.js";
 import {
@@ -349,6 +350,7 @@ async function start() {
     // gleichzeitig sind harmlos.
     startPeriodicSweeper();
     startPrintOrderMailSweeper();
+    startUploadFinalizer();
   } catch (err) {
     app.log.error(err);
     process.exit(1);
@@ -365,6 +367,7 @@ for (const sig of ["SIGTERM", "SIGINT"] as const) {
       stopTimers: () => {
         stopPeriodicSweeper();
         stopPrintOrderMailSweeper();
+        stopUploadFinalizer();
       },
       closeConnections: [closeQueue, () => prisma.$disconnect()],
       timeoutMs: SHUTDOWN_TIMEOUT_MS,

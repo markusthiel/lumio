@@ -583,7 +583,9 @@ API
    │ 3b) HEAD aufs Objekt: gespeicherte Größe muss der angemeldeten
    │     entsprechen, sonst status = "failed" und Objekt löschen
    │ 3c) files.status = "processing"
-   │ 3d) Job in Redis-Stream "lumio:jobs:file_processing" pushen
+   │ 3d) Single-PUT: geprüftes Objekt von incoming/… auf den endgültigen
+   │     Key kopieren
+   │ 3e) Job in Redis-Stream "lumio:jobs:file_processing" pushen
    ▼
 Worker (Stream-Consumer)
    │ 4) xreadgroup → empfängt Job

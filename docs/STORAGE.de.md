@@ -127,6 +127,18 @@ Systembedingte Grenze, die man kennen sollte: Eine presigned URL funktioniert f�
 
 Schnelltest, dass dein Bucket privat ist: Ein unsignierter Abruf einer beliebigen Objekt-URL (auch eines nicht existierenden Keys) sollte HTTP `403 AccessDenied` liefern. Kommt `200` oder eine XML-Dateiliste, ist der Bucket öffentlich — vor dem Livegang korrigieren.
 
+## Der Ordner `incoming/` (Uploads vor der Prüfung)
+
+Browser und Lightroom-Plugin laden Dateien bis 100 MB nach `incoming/…` hoch, nicht an den Ort, an dem ein Original liegt. Beim Abschluss eines solchen Uploads prüft die API das Objekt, kopiert es innerhalb des Buckets auf seinen endgültigen Key unter `t/…` und löscht das Objekt in `incoming/`. Eine Upload-Adresse funktioniert, bis sie abläuft (~1 Stunde); so ist sichergestellt, dass eine Datei nach Prüfung oder Freigabe nicht mehr ausgetauscht werden kann. Größere Dateien werden in Teilen hochgeladen und gehen direkt auf ihren endgültigen Key: Mit dem Abschluss eines Multipart-Uploads enden seine Upload-Adressen.
+
+Was das für den Bucket bedeutet:
+
+- **Rechte:** Ein auf ein Präfix beschränkter Access Key braucht neben `t/*` auch `incoming/*` (lesen, schreiben, löschen, auflisten). Bei einem versionierten Bucket braucht er außerdem `s3:ListBucketVersions` und `s3:DeleteObjectVersion`, sonst bleiben ältere Versionen in `incoming/` liegen.
+- **Platz:** Während des Kopierens liegt eine Datei für einen Moment doppelt vor. Schlägt das Kopieren fehl (Speicher nicht erreichbar, fehlende Rechte), schreibt die API `moving an upload to its final key failed` ins Log und versucht es alle paar Minuten erneut. Dasselbe gilt, wenn die Datei kopiert ist, ihre Verarbeitung aber nicht eingereiht werden konnte (`its processing could not be queued`).
+- **Aufräumen:** Reste in `incoming/` entfernt die API alle 6 Stunden. Keine Lifecycle-Regel anlegen, die dort Objekte früher als nach 8 Tagen löscht.
+- **Kosten:** Die Kopie bleibt im Bucket und verursacht keinen ausgehenden Traffic. Anbieter mit Mindestspeicherdauer (z.B. Wasabi, 90 Tage) berechnen das gelöschte Objekt in `incoming/` für diese Zeit.
+- **Backups** können `incoming/` auslassen.
+
 ## Hetzner Object Storage
 
 S3-kompatibler Storage in Falkenstein, Nürnberg oder Helsinki. DSGVO, deutscher Anbieter.
