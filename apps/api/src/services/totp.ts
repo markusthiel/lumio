@@ -162,29 +162,16 @@ export async function consumeBackupCode(
   });
   if (!user || !user.totpEnabled || !user.totpBackupCodes) return false;
 
-  // Code-Format normalisieren: "ab12-3c4d5e" → "ab123c4d5e"
-  const normalized = code.replace(/[-\s]/g, "").toLowerCase();
-  if (!/^[0-9a-f]{10}$/.test(normalized)) return false;
+  const remaining = takeBackupCode(user.totpBackupCodes, code);
+  if (remaining === null) return false;
 
-  const targetHash = hashCode(normalized);
-  const codes = user.totpBackupCodes.split(",").filter(Boolean);
-
-  let matchIdx = -1;
-  for (let i = 0; i < codes.length; i++) {
-    if (timingSafeEqualStr(codes[i], targetHash)) {
-      matchIdx = i;
-      break;
-    }
-  }
-  if (matchIdx === -1) return false;
-
-  // Code entfernen — atomar via update
-  codes.splice(matchIdx, 1);
-  await prisma.user.update({
-    where: { id: userId },
-    data: { totpBackupCodes: codes.join(",") },
+  // Only redeem if the list is unchanged since it was read. Otherwise two
+  // parallel requests could use the same code, or bring a used one back.
+  const res = await prisma.user.updateMany({
+    where: { id: userId, totpBackupCodes: user.totpBackupCodes },
+    data: { totpBackupCodes: remaining },
   });
-  return true;
+  return res.count === 1;
 }
 
 /** Anzahl verbleibender Backup-Codes (für UI) */

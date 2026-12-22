@@ -15,6 +15,7 @@
  * Galerie-Zugang (Kunden-Seite) läuft separat über Tokens, siehe galleries.ts.
  */
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import { prisma } from "../db.js";
@@ -27,9 +28,10 @@ import {
 } from "../services/auth.js";
 import { SESSION_COOKIE } from "../plugins/auth.js";
 import {
-  consumeSetupToken,
+  claimSetupToken,
   lookupSetupToken,
   createSetupToken,
+  lockUser,
   revokeOpenTokens,
   buildResetUrl,
   claimCheckoutLogin,
@@ -831,7 +833,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   // Frontend aufgerufen — also auf der Tenant-Subdomain. Damit wird der
   // Session-Cookie korrekt fuer die Tenant-Domain gesetzt.
   //
-  // Token ist one-shot (consumeSetupToken) und 60s gueltig (siehe
+  // Token ist one-shot (claimSetupToken) und 60s gueltig (siehe
   // setupToken.ts TTL_MS.impersonate). Reuse-Attempts schlagen fehl.
   const impersonateRedeemSchema = z.object({
     token: z.string().min(1),
@@ -839,8 +841,10 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   app.post("/auth/impersonate-redeem", async (req, reply) => {
     const body = impersonateRedeemSchema.parse(req.body);
 
+    // Claimed right away: the token is spent whatever the checks below say,
+    // and only one request can ever turn it into a session.
     const found = await lookupSetupToken(body.token, "impersonate");
-    if (!found) {
+    if (!found || !(await claimSetupToken(prisma, found.tokenId))) {
       return reply
         .status(400)
         .send({ error: "invalid_or_expired", message: "Token ungültig oder abgelaufen." });
@@ -866,11 +870,9 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       },
     });
     if (!user || user.status !== "active") {
-      await consumeSetupToken(found.tokenId);
       return reply.status(400).send({ error: "user_inactive" });
     }
     if (user.tenant.status !== "active") {
-      await consumeSetupToken(found.tokenId);
       return reply.status(400).send({ error: "tenant_inactive" });
     }
 
@@ -881,13 +883,8 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       reason?: string | null;
     };
     if (!payload.superAdminId) {
-      await consumeSetupToken(found.tokenId);
       return reply.status(400).send({ error: "invalid_payload" });
     }
-
-    // Token verbrauchen BEVOR wir Session anlegen — Replay-Schutz, auch
-    // wenn die Session-Erstellung danach scheitert.
-    await consumeSetupToken(found.tokenId);
 
     const { token: sessionToken } = await createSession({
       userId: user.id,
@@ -1014,20 +1011,14 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       // in einer Transaktion, damit nicht eine Hälfte greift wenn was
       // schiefgeht.
       const newHash = await hashPassword(body.password);
-      const activated = await prisma.$transaction(async (tx) => {
+      const activated = await redeemLink(found, async (tx) => {
         // The status is part of the write: the user may have been disabled
         // since the check above.
         const { count } = await tx.user.updateMany({
           where: { id: user.id, status: "invited" },
           data: { passwordHash: newHash, status: "active" },
         });
-        if (count !== 1) return false;
-        await tx.passwordResetToken.update({
-          where: { id: found.tokenId },
-          data: { usedAt: new Date() },
-        });
-        await revokeOpenTokens(tx, user.id);
-        return true;
+        return count === 1 ? true : null;
       });
       if (!activated) {
         return reply.status(404).send({ error: "invalid_or_expired" });
@@ -1313,15 +1304,13 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       }
 
       const newHash = await hashPassword(body.password);
-      const revokedTokens = await prisma.$transaction(async (tx) => {
-        await tx.user.update({
-          where: { id: user.id },
+      const revokedTokens = await redeemLink(found, async (tx) => {
+        // Not for a user disabled since the check above.
+        const updated = await tx.user.updateMany({
+          where: { id: user.id, status: "active" },
           data: { passwordHash: newHash },
         });
-        await tx.passwordResetToken.update({
-          where: { id: found.tokenId },
-          data: { usedAt: new Date() },
-        });
+        if (updated.count !== 1) return null;
         // Alle Sessions des Users invalidieren — Reset ist auch ein
         // 'evict everywhere'-Trigger.
         await tx.session.deleteMany({ where: { userId: user.id } });
@@ -1331,9 +1320,11 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         const { count } = await tx.apiToken.deleteMany({
           where: { userId: user.id },
         });
-        await revokeOpenTokens(tx, user.id);
         return count;
       });
+      if (revokedTokens === null) {
+        return reply.status(404).send({ error: "invalid_or_expired" });
+      }
 
       await logEvent({
         tenantId: user.tenantId,
@@ -1455,18 +1446,12 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       // If it has another one by now, the request is void. Checked in the
       // write itself, so nothing can slip in between.
       if (!oldEmail) return linkInvalid();
-      const changed = await prisma.$transaction(async (tx) => {
+      const changed = await redeemLink(found, async (tx) => {
         const { count } = await tx.user.updateMany({
           where: { id: user.id, status: "active", email: oldEmail },
           data: { email: newEmail },
         });
-        if (count !== 1) return false;
-        await tx.passwordResetToken.update({
-          where: { id: found.tokenId },
-          data: { usedAt: new Date() },
-        });
-        await revokeOpenTokens(tx, user.id);
-        return true;
+        return count === 1 ? true : null;
       });
       if (!changed) return linkInvalid();
 
@@ -1679,6 +1664,32 @@ export async function registerAuthRoutes(app: FastifyInstance) {
         return { ok: true };
       }
     );
+  }
+}
+
+/** Redeems a mailed link in one transaction: locks the user row (see
+ *  lockUser() for the order), claims the token, closes the user's other open
+ *  links, then runs `write`. Returns null, with nothing
+ *  changed, if the token was used or revoked since the lookup or if `write`
+ *  returns null because its condition did not hold. */
+async function redeemLink<T>(
+  link: { tokenId: string; userId: string },
+  write: (tx: Prisma.TransactionClient) => Promise<T | null>
+): Promise<T | null> {
+  class LinkGone extends Error {}
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await lockUser(tx, link.userId);
+      if (!(await claimSetupToken(tx, link.tokenId))) throw new LinkGone();
+      await revokeOpenTokens(tx, link.userId);
+      const result = await write(tx);
+      // Throwing rolls the claim back.
+      if (result === null) throw new LinkGone();
+      return result;
+    });
+  } catch (err) {
+    if (err instanceof LinkGone) return null;
+    throw err;
   }
 }
 

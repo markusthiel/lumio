@@ -10,10 +10,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 const tx = vi.hoisted(() => ({ user: { updateMany: vi.fn(), update: vi.fn() },
-  passwordResetToken: { update: vi.fn() },
 }));
 const userFindUnique = vi.hoisted(() => vi.fn());
 const createSession = vi.hoisted(() => vi.fn());
+const claimSetupToken = vi.hoisted(() => vi.fn());
 
 vi.mock("../db.js", () => ({
   prisma: {
@@ -35,6 +35,8 @@ vi.mock("../services/setupToken.js", () => ({
     payload: null,
   })),
 
+  claimSetupToken,
+  lockUser: vi.fn(),
   revokeOpenTokens: vi.fn(),
   createSetupToken: vi.fn(),
   buildResetUrl: vi.fn(),
@@ -80,6 +82,7 @@ async function call(method: "GET" | "POST") {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  claimSetupToken.mockResolvedValue(true);
 
   createSession.mockResolvedValue({ token: "s" });
   tx.user.updateMany.mockResolvedValue({ count: 1 });
@@ -124,6 +127,14 @@ describe("setup link of an invited user", () => {
     tx.user.updateMany.mockResolvedValue({ count: 0 });
     const res = await call("POST");
     expect(res.statusCode).toBe(404);
+    expect(createSession).not.toHaveBeenCalled();
+  });
+
+  it("writes nothing when the link was revoked or used after the lookup", async () => {
+    claimSetupToken.mockResolvedValue(false);
+    const res = await call("POST");
+    expect(res.statusCode).toBe(404);
+    expect(tx.user.updateMany).not.toHaveBeenCalled();
     expect(createSession).not.toHaveBeenCalled();
   });
 });

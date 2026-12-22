@@ -78,7 +78,7 @@ vi.mock("../services/setupToken.js", () => ({
   createSetupToken,
   buildSetupUrl: vi.fn().mockReturnValue("https://x/setup"),
   lookupSetupToken: vi.fn(),
-  consumeSetupToken: vi.fn(),
+  claimSetupToken: vi.fn(),
   buildResetUrl: vi.fn(),
 }));
 vi.mock("../services/outbound-mail-gate.js", () => ({

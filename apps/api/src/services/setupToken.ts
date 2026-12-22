@@ -229,13 +229,19 @@ export async function lookupSetupToken(
   };
 }
 
-/** Markiert einen Setup-Token als verbraucht. Idempotent: ein zweiter
- *  Aufruf passiert nichts. */
-export async function consumeSetupToken(tokenId: string): Promise<void> {
-  await prisma.passwordResetToken.update({
-    where: { id: tokenId },
+/** Claims a token for one redemption: marks it used only if it is still
+ *  unused and not expired. Returns false if another request was faster; the
+ *  caller must then refuse. lookupSetupToken() alone does not guarantee
+ *  this, two requests can pass it at the same moment. */
+export async function claimSetupToken(
+  tx: Prisma.TransactionClient,
+  tokenId: string
+): Promise<boolean> {
+  const { count } = await tx.passwordResetToken.updateMany({
+    where: { id: tokenId, usedAt: null, expiresAt: { gt: new Date() } },
     data: { usedAt: new Date() },
   });
+  return count === 1;
 }
 
 /** Records that a Stripe Checkout Session was used for the auto-login after

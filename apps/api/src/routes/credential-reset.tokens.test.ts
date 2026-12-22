@@ -19,25 +19,29 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const tx = vi.hoisted(() => ({
   user: { update: vi.fn(), updateMany: vi.fn() },
-  passwordResetToken: { update: vi.fn() },
   session: { deleteMany: vi.fn() },
   apiToken: { deleteMany: vi.fn() },
 }));
 const userFindUnique = vi.hoisted(() => vi.fn());
 const logEvent = vi.hoisted(() => vi.fn());
 const revokeOpenTokens = vi.hoisted(() => vi.fn());
+const claimSetupToken = vi.hoisted(() => vi.fn());
 const lockUser = vi.hoisted(() => vi.fn());
+const createSession = vi.hoisted(() => vi.fn());
+const $transaction = vi.hoisted(() =>
+  vi.fn(async (cb: (t: typeof tx) => unknown) => cb(tx))
+);
 const lookupSetupToken = vi.hoisted(() => vi.fn());
 const verifyPassword = vi.hoisted(() => vi.fn());
 
 vi.mock("../db.js", () => ({
   prisma: {
     user: { findUnique: userFindUnique },
-    $transaction: vi.fn(async (cb: (t: typeof tx) => unknown) => cb(tx)),
+    $transaction,
   },
 }));
 vi.mock("../services/auth.js", () => ({
-  createSession: vi.fn(),
+  createSession,
   deleteSession: vi.fn(),
   hashPassword: vi.fn().mockResolvedValue("new-hash"),
   verifyPassword,
@@ -45,7 +49,7 @@ vi.mock("../services/auth.js", () => ({
 vi.mock("../services/setupToken.js", () => ({
   lookupSetupToken,
   revokeOpenTokens,
-  consumeSetupToken: vi.fn(),
+  claimSetupToken,
   lockUser,
   createSetupToken: vi.fn(),
   buildResetUrl: vi.fn(),
@@ -90,7 +94,7 @@ beforeEach(() => {
     tx.user.update,
     tx.user.updateMany,
     revokeOpenTokens,
-    tx.passwordResetToken.update,
+    claimSetupToken,
     lockUser,
     tx.session.deleteMany,
     tx.apiToken.deleteMany,
@@ -104,7 +108,10 @@ beforeEach(() => {
   tx.session.deleteMany.mockResolvedValue({ count: 1 });
   tx.apiToken.deleteMany.mockResolvedValue({ count: 2 });
   logEvent.mockResolvedValue(undefined);
+  claimSetupToken.mockResolvedValue(true);
   lockUser.mockResolvedValue({ status: "active", passwordHash: "old-hash" });
+  tx.user.updateMany.mockResolvedValue({ count: 1 });
+  $transaction.mockClear();
 });
 
 describe("POST /auth/reset-password", () => {
@@ -139,6 +146,68 @@ describe("POST /auth/reset-password", () => {
       payload: { token: "reset-token", password: "a-new-long-password" },
     });
     expect(revokeOpenTokens).toHaveBeenCalledWith(tx, "u1");
+    await app.close();
+  });
+
+  it("locks the user row before it touches any token", async () => {
+    const app = await buildApp();
+    await app.inject({
+      method: "POST",
+      url: "/auth/reset-password",
+      payload: { token: "reset-token", password: "a-new-long-password" },
+    });
+    expect(lockUser).toHaveBeenCalledWith(tx, "u1");
+    expect(lockUser.mock.invocationCallOrder[0]).toBeLessThan(
+      claimSetupToken.mock.invocationCallOrder[0]
+    );
+    await app.close();
+  });
+
+  it("claims the link before it writes the password", async () => {
+    const app = await buildApp();
+    await app.inject({
+      method: "POST",
+      url: "/auth/reset-password",
+      payload: { token: "reset-token", password: "a-new-long-password" },
+    });
+    expect(claimSetupToken).toHaveBeenCalledWith(tx, "rt1");
+    expect(claimSetupToken.mock.invocationCallOrder[0]).toBeLessThan(
+      tx.user.updateMany.mock.invocationCallOrder[0]
+    );
+    await app.close();
+  });
+
+  it("sets no password for a user disabled between lookup and write", async () => {
+    tx.user.updateMany.mockResolvedValue({ count: 0 });
+    const app = await buildApp();
+    const res = await app.inject({
+      method: "POST",
+      url: "/auth/reset-password",
+      payload: { token: "reset-token", password: "a-new-long-password" },
+    });
+    expect(res.statusCode).toBe(404);
+    expect(tx.user.updateMany).toHaveBeenCalledWith({
+      where: { id: "u1", status: "active" },
+      data: { passwordHash: "new-hash" },
+    });
+    // Rejecting the transaction is what rolls the claim back.
+    await expect($transaction.mock.results[0].value).rejects.toThrow();
+    expect(logEvent).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  it("answers 404 and writes nothing when the link was revoked or used after the lookup", async () => {
+    claimSetupToken.mockResolvedValue(false);
+    const app = await buildApp();
+    const res = await app.inject({
+      method: "POST",
+      url: "/auth/reset-password",
+      payload: { token: "reset-token", password: "a-new-long-password" },
+    });
+    expect(res.statusCode).toBe(404);
+    expect(tx.user.updateMany).not.toHaveBeenCalled();
+    expect(tx.session.deleteMany).not.toHaveBeenCalled();
+    expect(logEvent).not.toHaveBeenCalled();
     await app.close();
   });
 
@@ -347,6 +416,13 @@ describe("GET /auth/confirm-email", () => {
     );
   });
 
+  it("writes nothing when the link was revoked or used after the lookup", async () => {
+    claimSetupToken.mockResolvedValue(false);
+    const res = await confirm();
+    expect(res.statusCode).toBe(404);
+    expect(tx.user.updateMany).not.toHaveBeenCalled();
+  });
+
   it("refuses a token that does not record the old address", async () => {
     lookupSetupToken.mockResolvedValue({
       tokenId: "ec1",
@@ -356,5 +432,31 @@ describe("GET /auth/confirm-email", () => {
     const res = await confirm();
     expect(res.statusCode).toBe(404);
     expect(tx.user.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /auth/impersonate-redeem", () => {
+  it("starts no session when another request redeemed the token first", async () => {
+    lookupSetupToken.mockResolvedValue({
+      tokenId: "im1",
+      userId: "u1",
+      payload: { superAdminId: "sa1" },
+    });
+    userFindUnique.mockResolvedValue({
+      id: "u1",
+      status: "active",
+      tenant: { id: "t1", status: "active" },
+    });
+    claimSetupToken.mockResolvedValue(false);
+    const app = await buildApp();
+    const res = await app.inject({
+      method: "POST",
+      url: "/auth/impersonate-redeem",
+      payload: { token: "x" },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe("invalid_or_expired");
+    expect(createSession).not.toHaveBeenCalled();
+    await app.close();
   });
 });
