@@ -60,6 +60,14 @@ export const en = {
 
 
   apiError: {
+    billingSuspended:
+      "This studio is suspended because of a missing payment. Choose a plan to reactivate it.",
+    paymentProcessing:
+      "You have already booked a plan and the payment is still being processed. You don't need to book again; your studio opens once the payment is confirmed.",
+    portalUnavailable:
+      "The Stripe portal can't be opened right now. Please try again later or contact support.",
+    openInvoice:
+      "There is an open invoice for your subscription. Pay it in the Stripe portal (“Manage card & invoices”) to reactivate your studio.",
     stripeCancelFailed:
       "The Stripe subscription could not be cancelled. Nothing was deleted. Please try again.",
     disposableEmail:
@@ -1636,6 +1644,14 @@ export const en = {
   },
 
   billing: {
+    suspendedTitle: "Your studio is suspended",
+    suspendedInfo:
+      "A payment is missing, so your studio and its galleries are offline. Choose a plan to reactivate it. Your original files are still there.",
+    reactivationSlow:
+      "Your payment is still being processed. Depending on the payment method this can take a few days. You don't need to book again; your studio opens once the payment is confirmed. If it takes longer, please contact support.",
+    reactivationTitle: "Thank you, your studio is being reactivated",
+    reactivationInfo:
+      "We are waiting for the confirmation from Stripe. This usually takes a few seconds, then your studio opens by itself.",
     selfHostedTitle: "Self-hosted — no plan limits",
     selfHostedInfo:
       "This installation is self-hosted without billing. No storage or feature limits apply — the only boundary is your own server.",

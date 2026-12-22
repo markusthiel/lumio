@@ -57,6 +57,14 @@ export const it: LocaleDict = {
 
 
   apiError: {
+    billingSuspended:
+      "Questo studio è sospeso per un pagamento mancante. Scegli un piano per riattivarlo.",
+    paymentProcessing:
+      "Hai già scelto un piano e il pagamento è ancora in elaborazione. Non serve prenotare di nuovo: il tuo studio si apre appena il pagamento è confermato.",
+    portalUnavailable:
+      "Al momento non è possibile aprire il portale Stripe. Riprova più tardi o contatta l'assistenza.",
+    openInvoice:
+      "C'è una fattura aperta per il tuo abbonamento. Pagala nel portale Stripe per riattivare il tuo studio.",
     stripeCancelFailed:
       "Non è stato possibile annullare l'abbonamento Stripe. Non è stato eliminato nulla. Riprova.",
     disposableEmail:
@@ -1645,6 +1653,14 @@ export const it: LocaleDict = {
   },
 
   billing: {
+    suspendedTitle: "Il tuo studio è sospeso",
+    suspendedInfo:
+      "Manca un pagamento, quindi il tuo studio e le sue gallerie sono offline. Scegli un piano per riattivarlo. I tuoi file originali ci sono ancora.",
+    reactivationSlow:
+      "Il tuo pagamento è ancora in elaborazione. A seconda del metodo di pagamento possono volerci alcuni giorni. Non serve prenotare di nuovo: il tuo studio si apre appena il pagamento è confermato. Se ci vuole di più, contatta l'assistenza.",
+    reactivationTitle: "Grazie, il tuo studio viene riattivato",
+    reactivationInfo:
+      "Attendiamo la conferma di Stripe. Di solito bastano pochi secondi, poi il tuo studio si apre da solo.",
     selfHostedTitle: "Self-hosted — nessun limite di piano",
     selfHostedInfo:
       "Questa installazione è self-hosted senza fatturazione. Non si applica alcun limite di archiviazione o funzionalità — l'unico limite è il tuo server.",

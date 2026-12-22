@@ -60,6 +60,14 @@ export const fr = {
 
 
   apiError: {
+    billingSuspended:
+      "Ce studio est suspendu en raison d'un paiement manquant. Choisissez un forfait pour le réactiver.",
+    paymentProcessing:
+      "Vous avez déjà réservé un forfait et le paiement est encore en cours de traitement. Inutile de réserver à nouveau : votre studio s'ouvre dès que le paiement est confirmé.",
+    portalUnavailable:
+      "Le portail Stripe ne peut pas être ouvert pour le moment. Veuillez réessayer plus tard ou contacter le support.",
+    openInvoice:
+      "Il y a une facture impayée pour votre abonnement. Réglez-la dans le portail Stripe pour réactiver votre studio.",
     stripeCancelFailed:
       "L'abonnement Stripe n'a pas pu être résilié. Rien n'a été supprimé. Veuillez réessayer.",
     disposableEmail:
@@ -1636,6 +1644,14 @@ export const fr = {
   },
 
   billing: {
+    suspendedTitle: "Votre studio est suspendu",
+    suspendedInfo:
+      "Un paiement est manquant, votre studio et ses galeries sont donc hors ligne. Choisissez un forfait pour le réactiver. Vos fichiers originaux sont toujours là.",
+    reactivationSlow:
+      "Votre paiement est encore en cours de traitement. Selon le moyen de paiement, cela peut prendre quelques jours. Inutile de réserver à nouveau : votre studio s'ouvre dès que le paiement est confirmé. Si cela dure plus longtemps, contactez le support.",
+    reactivationTitle: "Merci, votre studio est en cours de réactivation",
+    reactivationInfo:
+      "Nous attendons la confirmation de Stripe. Cela prend généralement quelques secondes, puis votre studio s'ouvre tout seul.",
     selfHostedTitle: "Auto-hébergé – aucune limite de forfait",
     selfHostedInfo:
       "Cette installation est auto-hébergée sans facturation. Aucune limite de stockage ou de fonctionnalités ne s'applique : la seule limite est votre propre serveur.",

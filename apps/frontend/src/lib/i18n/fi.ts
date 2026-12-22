@@ -60,6 +60,14 @@ export const fi = {
 
 
   apiError: {
+    billingSuspended:
+      "Tämä studio on suljettu puuttuvan maksun vuoksi. Aktivoi se uudelleen valitsemalla paketti.",
+    paymentProcessing:
+      "Olet jo tilannut paketin, ja maksua käsitellään vielä. Sinun ei tarvitse tilata uudelleen; studiosi avautuu, kun maksu on vahvistettu.",
+    portalUnavailable:
+      "Stripe-portaalia ei voi avata juuri nyt. Yritä myöhemmin uudelleen tai ota yhteyttä tukeen.",
+    openInvoice:
+      "Tilauksellasi on avoin lasku. Aktivoi studiosi uudelleen maksamalla se Stripe-portaalissa.",
     stripeCancelFailed:
       "Stripe-tilausta ei voitu peruuttaa. Mitään ei poistettu. Yritä uudelleen.",
     disposableEmail:
@@ -1637,6 +1645,14 @@ export const fi = {
   },
 
   billing: {
+    suspendedTitle: "Studiosi on suljettu",
+    suspendedInfo:
+      "Maksu puuttuu, joten studiosi ja sen galleriat eivät ole verkossa. Aktivoi studio uudelleen valitsemalla paketti. Alkuperäiset tiedostosi ovat tallessa.",
+    reactivationSlow:
+      "Maksuasi käsitellään vielä. Maksutavasta riippuen tämä voi kestää muutaman päivän. Sinun ei tarvitse tilata uudelleen; studiosi avautuu, kun maksu on vahvistettu. Jos tämä kestää pidempään, ota yhteyttä tukeen.",
+    reactivationTitle: "Kiitos, studiotasi aktivoidaan uudelleen",
+    reactivationInfo:
+      "Odotamme vahvistusta Stripeltä. Tämä kestää yleensä muutaman sekunnin, minkä jälkeen studiosi avautuu itsestään.",
     selfHostedTitle: "Itse ylläpidetty — ei pakettirajoja",
     selfHostedInfo:
       "Tämä asennus on itse ylläpidetty ilman laskutusta. Tallennustilaa tai ominaisuuksia ei ole rajoitettu — ainoa raja on oma palvelimesi.",

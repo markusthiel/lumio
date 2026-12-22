@@ -43,6 +43,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { api } from "@/lib/api";
+import { studioEntry } from "@/lib/billing-only";
 import { useT } from "@/lib/i18n";
 import { Button, Input, Logo } from "@/components/ui";
 import { useErrorText } from "@/lib/error-i18n";
@@ -134,7 +135,7 @@ export default function LoginPage() {
         const me = await api.me();
         if (cancelled) return;
         if (me?.user) {
-          router.replace("/studio");
+          router.replace(studioEntry(me));
           return;
         }
       } catch {
@@ -229,7 +230,7 @@ export default function LoginPage() {
           hasWebauthn: res.requiresWebauthn,
         });
       } else {
-        router.push("/studio");
+        router.push(studioEntry(res));
       }
     } catch (err) {
       setError(errText(err, t("login.loginFailed")));
@@ -256,7 +257,7 @@ export default function LoginPage() {
           hasWebauthn: res.requiresWebauthn,
         });
       } else {
-        router.push("/studio");
+        router.push(studioEntry(res));
       }
     } catch (err) {
       setError(errText(err, t("login.loginFailed")));
@@ -271,8 +272,8 @@ export default function LoginPage() {
     setError(null);
     setPending(true);
     try {
-      await api.loginTotp(stage.challenge, code);
-      router.push("/studio");
+      const res = await api.loginTotp(stage.challenge, code);
+      router.push(studioEntry(res));
     } catch (err) {
       setError(errText(err, t("login.verifyFailed")));
     } finally {
@@ -290,8 +291,8 @@ export default function LoginPage() {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         optionsJSON: start.options as any,
       });
-      await api.webauthnLoginFinish(stage.challenge, start.challengeId, response);
-      router.push("/studio");
+      const res = await api.webauthnLoginFinish(stage.challenge, start.challengeId, response);
+      router.push(studioEntry(res));
     } catch (err) {
       if (err instanceof Error && err.name === "NotAllowedError") {
         // User-Cancel ist kein Fehler

@@ -8,6 +8,7 @@
  * adressiert.
  */
 
+import { BILLING_SUSPENDED, billingOnlyRedirect } from "./billing-only";
 import type { BlockedFile } from "./blocked-files";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
@@ -406,6 +407,11 @@ async function request<T>(
     }
   }
   if (!res.ok) {
+    // The studio was suspended by billing while its owner had it open.
+    if (data?.error === BILLING_SUSPENDED && typeof window !== "undefined") {
+      const target = billingOnlyRedirect(window.location.pathname);
+      if (target) window.location.replace(target);
+    }
     throw new ApiError(
       data?.message ?? data?.error ?? `HTTP ${res.status}`,
       res.status,
@@ -956,7 +962,7 @@ export const api = {
   health: () => fetch(`${API_URL}/health`).then((r) => r.json()),
   login: (email: string, password: string, tenant?: string) =>
     request<
-      | { user: ApiUser }
+      | { user: ApiUser; billingOnly?: true }
       | {
           requiresTotp: boolean;
           requiresWebauthn: boolean;
@@ -971,7 +977,7 @@ export const api = {
       body: JSON.stringify({ email, password, ...(tenant ? { tenant } : {}) }),
     }),
   loginTotp: (challenge: string, token: string) =>
-    request<{ user: ApiUser }>("/auth/login/totp", {
+    request<{ user: ApiUser; billingOnly?: true }>("/auth/login/totp", {
       method: "POST",
       body: JSON.stringify({ challenge, token }),
     }),
@@ -986,6 +992,8 @@ export const api = {
         status: "active" | "suspended" | "archived" | "pending_deletion";
         archiveScheduledAt: string | null;
       } | null;
+      /** Suspended by billing: the owner reaches only the billing page. */
+      billingOnly: boolean;
       /** Wenn nicht null: aktuelle Session ist Impersonate-Modus durch
        *  einen Super-Admin. Frontend zeigt einen Banner. */
       impersonation: {
@@ -1210,7 +1218,7 @@ export const api = {
       }
     ),
   webauthnLoginFinish: (challenge: string, challengeId: string, response: unknown) =>
-    request<{ user: ApiUser }>("/auth/webauthn/login/finish", {
+    request<{ user: ApiUser; billingOnly?: true }>("/auth/webauthn/login/finish", {
       method: "POST",
       body: JSON.stringify({ challenge, challengeId, response }),
     }),

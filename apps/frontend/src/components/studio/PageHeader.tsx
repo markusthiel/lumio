@@ -17,6 +17,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { StudioSubTabs } from "@/components/studio/StudioSubTabs";
+import { useBillingOnly } from "@/components/studio/BillingOnlyContext";
 import { useT } from "@/lib/i18n";
 
 export interface BreadcrumbItem {
@@ -38,10 +39,12 @@ export function PageHeader({
   actions,
 }: PageHeaderProps) {
   const t = useT();
+  // Suspended by billing: the other pages would only lead back here.
+  const billingOnly = useBillingOnly();
   return (
     <>
       <header className="px-6 sm:px-8 lg:px-12 pt-6 pb-5 border-b border-line-subtle">
-        {breadcrumb && breadcrumb.length > 0 && (
+        {!billingOnly && breadcrumb && breadcrumb.length > 0 && (
           <nav
             aria-label={t("common.breadcrumb")}
             className="text-ui-xs text-ink-tertiary mb-3 flex items-center gap-1.5"
@@ -83,7 +86,7 @@ export function PageHeader({
       </header>
       {/* Sub-Navigation der zusammengefassten Bereiche — erscheint nur auf
           Gruppen-Seiten, direkt unter dem Titel (analog Print-Shop). */}
-      <StudioSubTabs />
+      {!billingOnly && <StudioSubTabs />}
     </>
   );
 }
