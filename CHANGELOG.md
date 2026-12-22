@@ -30,7 +30,8 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 ## [Unreleased]
 
 ### ⚠️ Upgrade notes
-One small database migration runs automatically at start.
+Two small database migrations run automatically at start.
+- **Early studio deletions are now refunded automatically.** If an owner requests the deletion within 14 days after the checkout, Lumio refunds the last payment of the subscription right away, and anything Stripe charged after the request. For deletions that are already pending, this happens within six hours after the update. Watch for failed refunds in Stripe (event `refund.failed`): Lumio does not follow a refund once Stripe has accepted it. If your `STRIPE_SECRET_KEY` has restricted permissions, allow reading invoices, payment intents and charges and writing refunds; otherwise such studios are not deleted and the error is shown on the super admin dashboard. The database migration runs automatically; update the worker nodes too. Details: `docs/SAAS_MODE.md`.
 - **Print shop: check the countries of your shipping methods.** They now decide where a method delivers; an empty field means all countries. The form used to fill in `DE, AT, CH`. The update empties exactly this list, so studios that never changed it keep delivering everywhere. If you do want to deliver to these three countries only, enter them again. Every other list stays and applies from now on. The form now accepts valid two-letter codes only; replace entries such as `EU` or `UK`, which match no address, with the single countries or `GB`.
 - SaaS mode: a studio in the trial without a verified card no longer sends print shop mails to buyers. They see the confirmation page only; orders and the mails to the studio work as before.
 - SaaS mode: the limits for active galleries, team members and watermarks now apply on every path. Whatever a studio already has above its limit stays, but it cannot add more. A gallery template with a watermark needs a plan that includes watermarks.
@@ -45,12 +46,14 @@ One small database migration runs automatically at start.
 - Print shop: shipping methods only deliver to the countries entered in them. The checkout, the price preview and the order check it, and the form reports unknown country codes instead of dropping them. The field is empty for new methods, which means all countries. (#197)
 - Print shop: the confirmation page no longer calls an online order paid before the payment has arrived, and says when it failed. The buyer also gets the mail about the payment when the studio has already moved the order on. (#197)
 - SaaS mode: plan limits also apply to galleries created or reactivated with the Lightroom plug-in, galleries brought back from the archive, team members and watermarks, and requests at the same time can no longer exceed them. (#197)
-- **Early studio deletions are now refunded automatically.** If an owner requests the deletion within 14 days after the checkout, Lumio refunds the last payment of the subscription right away, and anything Stripe charged after the request. For deletions that are already pending, this happens within six hours after the update. Watch for failed refunds in Stripe (event `refund.failed`): Lumio does not follow a refund once Stripe has accepted it. If your `STRIPE_SECRET_KEY` has restricted permissions, allow reading invoices, payment intents and charges and writing refunds; otherwise such studios are not deleted and the error is shown on the super admin dashboard. The database migration runs automatically; update the worker nodes too. Details: `docs/SAAS_MODE.md`.
 
 ### Added
 - Billing: the last payment is refunded at once when an owner requests the deletion of the studio within 14 days after the checkout (for a trial: after the sign-up), once per studio. The paid period ends with it: a studio that is taken back is read-only until a new plan is bought. The owners get a mail with the amount. Disputed payments are not refunded. (#207)
+
 ### Changed
 - Billing: while a subscription is `past_due`, the plan cannot be changed until the open invoice is paid. Choosing a plan leads to that invoice. The Stripe portal opened from Lumio offers no plan change while a subscription of the studio is `past_due` or `unpaid`. Before, this only applied once the studio was read-only, so the credit of a plan change could settle the invoice without a payment. Paying and cancelling at the end of the period stay possible. (#211)
+
+Thanks to NilsR0711 for all of these.
 
 ## [1.1.0] - 2026-12-22
 
