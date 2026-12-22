@@ -38,6 +38,7 @@ from __future__ import annotations
 import os
 import re
 import tempfile
+import uuid
 import zipfile
 from datetime import UTC, datetime
 
@@ -145,7 +146,7 @@ def _build(*, zip_download_id: str, tenant_id: str, gallery_id: str,
     if not files:
         raise ValueError("no files to zip")
 
-    ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    key_base = _object_key_base(tenant_id, gallery_id, label, zip_download_id)
     # Cap kommt normalerweise aus dem Tenant-Setting (von der API im Job
     # mitgegeben). Fehlt er (Alt-Job / Mixed-Deploy), ENV-Fallback.
     cap = part_max_bytes if (part_max_bytes and part_max_bytes > 0) else _part_max_bytes()
@@ -155,7 +156,7 @@ def _build(*, zip_download_id: str, tenant_id: str, gallery_id: str,
     if len(plan) <= 1:
         # Einzel-ZIP — exakt das bisherige Verhalten (rückwärtskompatibel):
         # ein Objekt, in zip_downloads.storageKey, partCount bleibt 0.
-        out_key = f"t/{tenant_id}/downloads/{gallery_id}/{label}_{ts}.zip"
+        out_key = f"{key_base}.zip"
         _pack_and_upload(s3, bucket, files, out_key)
         _set_ready(zip_download_id, out_key)
         log.info("build_zip.single_ready", zip_id=zip_download_id, key=out_key)
@@ -167,10 +168,8 @@ def _build(*, zip_download_id: str, tenant_id: str, gallery_id: str,
     parts_meta: list[dict] = []
     for i, part in enumerate(plan, start=1):
         slug = _slugify(part["label"]) if part.get("label") else f"teil-{i}"
-        out_key = (
-            f"t/{tenant_id}/downloads/{gallery_id}/"
-            f"{label}_{ts}_p{i}_{slug}.zip"
-        )
+        slug = slug.encode()[:96].decode(errors="ignore")
+        out_key = f"{key_base}_p{i}_{slug}.zip"
         zip_size, packed = _pack_and_upload(s3, bucket, part["files"], out_key)
         parts_meta.append({
             "index": i,
@@ -183,6 +182,25 @@ def _build(*, zip_download_id: str, tenant_id: str, gallery_id: str,
     log.info("build_zip.multipart_ready",
              zip_id=zip_download_id, parts=len(parts_meta))
     return {"parts": len(parts_meta)}
+
+
+def _object_key_base(tenant_id: str, gallery_id: str, label: str,
+                     zip_download_id: str) -> str:
+    """Object name of one build, without part suffix and extension.
+
+    Labels are shared by many ZIPs of a gallery ("picked", "studio_all" for
+    both variants), so the row id makes the name unique per ZIP. The random
+    part makes it unique per run: a run that lost its row deletes its own
+    objects and must never hit those of the run that replaced it.
+
+    Label (and part slug) are cut so that the last path segment stays below
+    255 bytes; MinIO stores it as a file name.
+    """
+    ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    return (
+        f"t/{tenant_id}/downloads/{gallery_id}/"
+        f"{label[:64]}_{ts}_{zip_download_id}_{uuid.uuid4().hex[:8]}"
+    )
 
 
 def _plan_parts(files: list[dict], section_map: dict, cap: int) -> list[dict]:
@@ -454,7 +472,6 @@ def _dedupe_name(name: str, seen: set[str]) -> str:
             seen.add(candidate)
             return candidate
     # Pathologischer Fall — UUID dranhängen
-    import uuid
     candidate = f"{stem}_{uuid.uuid4().hex[:8]}{ext}"
     seen.add(candidate)
     return candidate
