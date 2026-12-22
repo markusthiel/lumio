@@ -6,6 +6,9 @@
  *   - cleanup_expired_exports: alle 6h. Worker-Job, räumt
  *     TenantExports mit expiresAt < now + zugehörige S3-ZIPs.
  *
+ *   - cleanup_expired_zips: every 6h. Worker job, removes ZIP downloads
+ *     that have expired or were invalidated (objects, parts and rows).
+ *
  *   - pre-archive reminders: alle 6h. Schickt 7-Tage-Reminder-Mails
  *     an Tenants, deren archiveScheduledAt nahe ist, und benachrichtigt
  *     Super-Admins wenn das Datum erreicht ist (manueller Archive-
@@ -38,6 +41,7 @@ import { writeMrrSnapshot } from "./mrr.js";
 import { processBroadcast } from "./broadcast.js";
 import { computeStorageBytes } from "./usage.js";
 import { cleanupStaleUploads } from "./stale-uploads.js";
+import { enqueueExpiredZipCleanup } from "./storage-cleanup.js";
 import { getPlan, effectiveStorageBytes } from "./plans.js";
 import { tmplStorageWarning, tmplGalleryExpiring, tmplTrialReminder, tmplTrialCancelled, tmplWinback } from "./mail.js";
 import { studioNotifyEnabled } from "./notifications.js";
@@ -64,6 +68,7 @@ let _interval: NodeJS.Timeout | null = null;
 async function runOnce() {
   await Promise.allSettled([
     triggerExpiredExportsCleanup(),
+    triggerExpiredZipCleanup(),
     sendPreArchiveReminders(),
     notifyArchiveScheduleReached(),
     // Self-Service-Tenant-Loeschung
@@ -149,6 +154,15 @@ async function triggerExpiredExportsCleanup() {
     logger.info("sweeper.enqueued cleanup_expired_exports");
   } catch (err) {
     logger.warn({ err }, "sweeper.cleanup_enqueue_failed");
+  }
+}
+
+async function triggerExpiredZipCleanup() {
+  try {
+    await enqueueExpiredZipCleanup();
+    logger.info("sweeper.enqueued cleanup_expired_zips");
+  } catch (err) {
+    logger.warn({ err }, "sweeper.zip_cleanup_enqueue_failed");
   }
 }
 

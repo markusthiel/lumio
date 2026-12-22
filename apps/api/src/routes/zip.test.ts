@@ -102,3 +102,37 @@ describe("GET /g/:slug/download/zip/:zipId checks the link's download right", ()
     expect((await get(`${url}?download=1`)).statusCode).toBe(302);
   });
 });
+
+/**
+ * After expiresAt no new link is handed out: the cleanup job deletes the
+ * objects once the links from before have run out.
+ */
+describe("a finished ZIP past its expiry", () => {
+  const past = { ...ZIP, expiresAt: new Date(Date.now() - 1000) };
+  const parts = [1, 2].map((partIndex) => ({
+    partIndex, label: null, storageKey: `p${partIndex}`, sizeBytes: 1n, fileCount: 1,
+  }));
+
+  it.each([
+    ["customer", `/g/slug/download/zip/${ZIP.id}`],
+    ["studio", `/galleries/g1/download/zip/${ZIP.id}`],
+  ])("is not delivered by the %s route", async (_name, url) => {
+    for (const zip of [past, { ...past, storageKey: null, partCount: 2, parts }]) {
+      m.zipFindFirst.mockResolvedValue(zip);
+      for (const u of [url, `${url}?download=1&part=1`]) {
+        const res = await get(u);
+        expect(res.statusCode).toBe(200);
+        expect(res.json()).toMatchObject({ status: "failed", errorMessage: "zip_outdated" });
+      }
+    }
+  });
+
+  it("gets no share link", async () => {
+    const url = `/galleries/g1/download/zip/${ZIP.id}/share-url`;
+    expect((await get(url)).statusCode).toBe(200);
+    m.zipFindFirst.mockResolvedValue(past);
+    const res = await get(url);
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: "not_ready", status: "expired" });
+  });
+});

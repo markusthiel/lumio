@@ -27,16 +27,7 @@ import { notifyZipReadyOnce } from "../services/notifier.js";
 import { loadVisitor } from "./galleries.js";
 import { galleryAccessWhere } from "../lib/gallery-access.js";
 import { downloadVariantRefusal, parseDownloadVariant } from "../services/download-policy.js";
-
-// ZIP-Downloads sind potenziell riesig und laufen bei Kunden auch über
-// langsame Leitungen. Die presigned Download-URL muss lange genug gültig
-// sein, damit ein unterbrochener Download vom Browser (Range-Request)
-// wieder aufgenommen werden kann — der globale 1h-Default reicht dafür
-// nicht. Optional per Env überschreibbar; Default 24h.
-const ZIP_DOWNLOAD_TTL_SECONDS = (() => {
-  const raw = Number(process.env.ZIP_DOWNLOAD_TTL_SECONDS);
-  return Number.isFinite(raw) && raw > 0 ? raw : 24 * 60 * 60;
-})();
+import { SHARE_TTL_SECONDS, ZIP_DOWNLOAD_TTL_SECONDS } from "../services/zip-link-ttl.js";
 
 /** Per client and route, for the routes on which a customer starts a ZIP of
  *  selected files. Guests of one event may share an address, so it is not
@@ -65,13 +56,20 @@ function zipPartFilename(
   return `lumio-${zipId.slice(0, 8)}-${base}.zip`;
 }
 
+/** "ready" ends with expiresAt: no link is handed out any more, because the
+ *  cleanup job deletes the objects once the links from before have run out
+ *  (cleanup_expired_zips in the worker). */
+function currentStatus(zip: { status: string; expiresAt: Date }): string {
+  return zip.status === "ready" && zip.expiresAt.getTime() <= Date.now() ? "expired" : zip.status;
+}
+
 /** Status for the polling clients. An invalidated ZIP ("expired") will not
  *  be finished any more; clients stop polling on "failed" and offer to
  *  start again, with the reason as a code (apiError.zipOutdated). */
-function publicZipStatus(zip: { status: string; errorMessage: string | null }) {
-  return zip.status === "expired"
+function publicZipStatus(status: string, errorMessage: string | null) {
+  return status === "expired"
     ? { status: "failed", errorMessage: "zip_outdated" }
-    : { status: zip.status, errorMessage: zip.errorMessage };
+    : { status, errorMessage };
 }
 
 export async function registerZipRoutes(app: FastifyInstance) {
@@ -492,6 +490,7 @@ export async function registerZipRoutes(app: FastifyInstance) {
         },
       });
       if (!zip) return reply.status(404).send({ error: "not_found" });
+      const status = currentStatus(zip);
 
       // Studio-Artefakte (Tag-Export, Print-Order-Bundle) sind über die
       // Kunden-Route nie lesbar, unabhängig von accessId/variant — sonst
@@ -537,7 +536,7 @@ export async function registerZipRoutes(app: FastifyInstance) {
       const wantsDownload = query?.download === "1";
       const isMulti = zip.partCount >= 2;
 
-      if (zip.status === "ready" && wantsDownload) {
+      if (status === "ready" && wantsDownload) {
         if (isMulti) {
           // Mehrteilig: konkreter Teil über ?part=N nötig.
           const partNum = Number(query?.part);
@@ -603,13 +602,13 @@ export async function registerZipRoutes(app: FastifyInstance) {
 
       // Lazy notify: erster Poll, der "ready" sieht und noch nicht
       // notifiziert wurde, löst die Mail aus. Idempotent über DB-Flag.
-      if (zip.status === "ready") {
+      if (status === "ready") {
         void notifyZipReadyOnce({ zipDownloadId: zip.id });
       }
 
       return {
         id: zip.id,
-        ...publicZipStatus(zip),
+        ...publicZipStatus(status, zip.errorMessage),
         fileCount: zip.fileCount,
         sizeBytes: zip.sizeBytes ? Number(zip.sizeBytes) : null,
         expiresAt: zip.expiresAt,
@@ -744,6 +743,7 @@ export async function registerZipRoutes(app: FastifyInstance) {
         },
       });
       if (!zip) return reply.status(404).send({ error: "not_found" });
+      const status = currentStatus(zip);
 
       const query = req.query as
         | { download?: string; part?: string }
@@ -751,7 +751,7 @@ export async function registerZipRoutes(app: FastifyInstance) {
       const wantsDownload = query?.download === "1";
       const isMulti = zip.partCount >= 2;
 
-      if (zip.status === "ready" && wantsDownload) {
+      if (status === "ready" && wantsDownload) {
         if (isMulti) {
           const partNum = Number(query?.part);
           const part = zip.parts.find((p) => p.partIndex === partNum);
@@ -791,7 +791,7 @@ export async function registerZipRoutes(app: FastifyInstance) {
       }
       return {
         id: zip.id,
-        ...publicZipStatus(zip),
+        ...publicZipStatus(status, zip.errorMessage),
         fileCount: zip.fileCount,
         sizeBytes: zip.sizeBytes ? Number(zip.sizeBytes) : null,
         expiresAt: zip.expiresAt,
@@ -848,14 +848,14 @@ export async function registerZipRoutes(app: FastifyInstance) {
         },
       });
       if (!zip) return reply.status(404).send({ error: "not_found" });
+      const status = currentStatus(zip);
       const isMulti = zip.partCount >= 2;
-      if (zip.status !== "ready" || (!zip.storageKey && !isMulti)) {
+      if (status !== "ready" || (!zip.storageKey && !isMulti)) {
         return reply
           .status(409)
-          .send({ error: "not_ready", status: zip.status });
+          .send({ error: "not_ready", status });
       }
 
-      const SHARE_TTL_SECONDS = 24 * 60 * 60;
       const expiresAt = new Date(
         Date.now() + SHARE_TTL_SECONDS * 1000
       ).toISOString();

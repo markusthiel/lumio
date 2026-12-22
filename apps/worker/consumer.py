@@ -183,6 +183,12 @@ def _dispatch(stream: str, payload: dict) -> None:
         app.send_task(
             "tasks.cleanup_storage.cleanup_expired_exports",
         )
+    elif job_type == "cleanup_expired_zips":
+        # Every 6 h from the API: expired and invalidated ZIP downloads.
+        app.send_task(
+            "tasks.cleanup_storage.cleanup_expired_zips",
+            args=[payload.get("keepSeconds")],
+        )
     elif job_type == "export_zip":
         # Tenant-Export pro Galerie (Datenexport). Pro Export-Item ein
         # Job, baut ZIP mit Originalen + metadata.json.

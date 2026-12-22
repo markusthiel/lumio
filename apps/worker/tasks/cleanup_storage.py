@@ -8,6 +8,7 @@ otherwise stay behind as garbage.
 Triggered by the API via the stream lumio:jobs:cleanup:
   - gallery delete → cleanup_gallery (tenantId, galleryId)
   - tenant delete  → cleanup_tenant  (tenantId)
+  - every 6 h      → cleanup_expired_exports, cleanup_expired_zips
 
 The API queues the job before it deletes the row (so files are removed
 even if the API dies right after the delete) and once more after it.
@@ -48,10 +49,11 @@ Failure modes:
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime, timedelta
 
 import structlog
 
-from app import app
+from app import TASK_TIME_LIMIT_S, app
 from db import get_conn
 from storage import bucket_versioning_state, delete_prefix, purge_prefix_versions
 
@@ -358,3 +360,118 @@ def cleanup_expired_exports(self) -> dict:
         "deleted_keys": deleted_keys,
         "errors": errors,
     }
+
+
+_ZIP_KEEP_DEFAULT_S = 24 * 3600
+# How long a ZIP can be fetched after it was requested (EXPIRES_IN_DAYS in
+# apps/api/src/services/zip.ts).
+_ZIP_VALID = timedelta(days=7)
+
+# Rows nobody needs any more. Links that were handed out stay valid for a
+# while (%(cutoff)s = now minus that time), so a ZIP goes only after them.
+_DEAD_ZIP = (
+    '("expiresAt" < %(cutoff)s OR (status = \'expired\' AND "updatedAt" < %(cutoff)s))'
+)
+
+
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+def delete_unreferenced(prefix: str, gallery_id: str, cutoff: datetime,
+                        object_cutoff: datetime) -> dict:
+    """Deletes the ZIP objects of one gallery that no live row refers to.
+
+    - Objects of dead rows: once older than `object_cutoff`.
+    - Objects no row refers to: a ZIP that was built again under a new name
+      (the row is reused), or a worker that died before it could clean up.
+      Nothing tells when the last link to such an object was handed out, only
+      that it cannot have been later than _ZIP_VALID after the upload. So it
+      is kept that much longer.
+
+    Younger ones are only counted (`young`).
+    """
+    from storage import get_bucket, get_s3_client  # lazy, as above
+    s3, bucket = get_s3_client(), get_bucket()
+
+    # List first, read the rows afterwards: an object that is old enough and
+    # was finished by a build is then always found in its row.
+    found = [
+        obj for page in s3.get_paginator("list_objects_v2").paginate(
+            Bucket=bucket, Prefix=prefix)
+        for obj in page.get("Contents", []) or []
+    ]
+    with get_conn() as conn:
+        rows = conn.execute(
+            f'SELECT z."storageKey" AS key, {_DEAD_ZIP} AS dead '
+            'FROM zip_downloads z WHERE z."galleryId" = %(gallery)s '
+            f'UNION ALL SELECT p."storageKey", {_DEAD_ZIP} '
+            'FROM zip_download_parts p '
+            'JOIN zip_downloads z ON z.id = p."zipDownloadId" '
+            'WHERE z."galleryId" = %(gallery)s',
+            {"gallery": gallery_id, "cutoff": cutoff.replace(tzinfo=None)},
+        ).fetchall()
+    live = {r["key"] for r in rows if not r["dead"]}
+    dead = {r["key"] for r in rows if r["dead"]}
+
+    unused = [o for o in found if o["Key"] not in live]
+    old = [
+        {"Key": o["Key"]} for o in unused
+        if o["LastModified"] < (object_cutoff if o["Key"] in dead
+                                else object_cutoff - _ZIP_VALID)
+    ]
+    errors = 0
+    for i in range(0, len(old), 1000):
+        batch = old[i:i + 1000]
+        resp = s3.delete_objects(Bucket=bucket, Delete={"Objects": batch, "Quiet": True})
+        errors += len(resp.get("Errors", []) or [])
+    return {"deleted": len(old) - errors, "errors": errors, "young": len(unused) - len(old)}
+
+
+@app.task(name="tasks.cleanup_storage.cleanup_expired_zips")
+def cleanup_expired_zips(keep_seconds: int | None = None) -> dict:
+    """Removes ZIP downloads that have expired or were invalidated: objects,
+    parts and rows. Queued by the API every 6 h.
+
+    `keep_seconds`: how long links to a ZIP stay valid.
+
+    A row goes only after its objects. It stays when deleting failed or when
+    an unused object is still too young: the next run finds the gallery
+    through its rows. Safe to run twice at the same time.
+    """
+    now = _utcnow()
+    cutoff = now - timedelta(seconds=_ZIP_KEEP_DEFAULT_S if keep_seconds is None
+                             else keep_seconds)
+    # No build runs longer than the task limit.
+    object_cutoff = min(cutoff, now - timedelta(seconds=TASK_TIME_LIMIT_S))
+
+    with get_conn() as conn:
+        galleries = conn.execute(
+            'SELECT DISTINCT g.id, g."tenantId" AS tenant FROM zip_downloads z '
+            'JOIN galleries g ON g.id = z."galleryId"').fetchall()
+
+    total = {"galleries": len(galleries), "deleted": 0, "rows": 0, "errors": 0}
+    for g in galleries:
+        gallery_id = _require_uuid(str(g["id"]), "gallery")
+        tenant_id = _require_uuid(str(g["tenant"]), "tenant")
+        try:
+            result = delete_unreferenced(
+                f"t/{tenant_id}/downloads/{gallery_id}/", gallery_id, cutoff, object_cutoff)
+            total["deleted"] += result["deleted"]
+            total["errors"] += result["errors"]
+            if result["errors"] or result["young"]:
+                continue
+            with get_conn() as conn:
+                # Same condition again: a row that was requested anew in the
+                # meantime is no longer dead. Parts go by cascade.
+                total["rows"] += conn.execute(
+                    'DELETE FROM zip_downloads WHERE "galleryId" = %(gallery)s '
+                    f'AND {_DEAD_ZIP}',
+                    {"gallery": gallery_id, "cutoff": cutoff.replace(tzinfo=None)},
+                ).rowcount
+        except Exception as err:
+            total["errors"] += 1
+            log.exception("cleanup_expired_zips.gallery_failed",
+                          gallery_id=gallery_id, err=str(err))
+    (log.error if total["errors"] else log.info)("cleanup_expired_zips.complete", **total)
+    return total

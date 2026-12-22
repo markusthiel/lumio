@@ -8,13 +8,13 @@
  *
  * Lösung: bei jeder File-Mutation hier durchrufen. Wir setzen die
  * zip_downloads-Einträge auf status='expired'. Der requestZipDownload-
- * Service betrachtet nur status='ready'-Einträge als Cache-Hit — expired
- * läuft automatisch in den Build-Pfad und der Worker baut neu.
+ * Service betrachtet nur status='ready'-Einträge als Cache-Hit; the next
+ * request builds the ZIP again. A build that is running loses its row and
+ * discards its result (apps/worker/tasks/build_zip.py); its visitor is told
+ * to start again.
  *
- * Die alten S3-Objekte verwaisen. Cleanup-Job dafür ist Roadmap-Item
- * (Storage-GC); heute akzeptieren wir den verwaisten Storage als
- * temporären Trade-off. Bei aktiv genutzten Galerien sind das im
- * Worst-Case ein paar 100 MB pro Galerie pro Monat.
+ * Old objects and rows are removed by the job cleanup_expired_zips
+ * (services/sweeper.ts).
  *
  * Idempotenz: doppelte Aufrufe sind harmlos, das updateMany greift
  * einfach nur ein zweites Mal auf 0 Rows.

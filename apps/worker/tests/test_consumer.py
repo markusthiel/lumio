@@ -88,3 +88,13 @@ def test_trigger_queues_a_watermark_sweep(monkeypatch):
     monkeypatch.setattr(consumer, "queue_sweep", lambda: queued.append(1))
     consumer._trigger_watermark_sweep()
     assert queued == [1]
+
+
+def test_expired_zip_cleanup_is_dispatched(monkeypatch):
+    import consumer
+    sent: list[tuple] = []
+    monkeypatch.setattr(consumer.app, "send_task",
+                        lambda name, args=None: sent.append((name, args)))
+    consumer._dispatch("lumio:jobs:cleanup",
+                       {"type": "cleanup_expired_zips", "keepSeconds": 86400})
+    assert sent == [("tasks.cleanup_storage.cleanup_expired_zips", [86400])]
