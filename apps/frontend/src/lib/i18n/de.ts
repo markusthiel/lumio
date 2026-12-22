@@ -166,6 +166,10 @@ export const de: LocaleDict = {
     internalError: "Es ist ein unerwarteter Fehler aufgetreten. Bitte versuche es noch einmal.",
     tooManyOrders:
       "Es sind gerade zu viele Bestellungen eingegangen. Bitte versuche es später noch einmal.",
+    shippingCountryUnsupported:
+      "Diese Versandart liefert nicht in das angegebene Land. Bitte wähle eine andere Versandart oder Lieferadresse.",
+    unknownCountry:
+      "Eines der Länder ist kein gültiger Code. Nutze zwei Buchstaben, zum Beispiel DE oder AT, GB für Großbritannien, und gib EU-Länder einzeln an.",
     orderChanged: "Die Bestellung wurde inzwischen geändert. Lade die Seite neu und versuche es noch einmal.",
     onlinePaymentReceived: "Der Kunde hat bereits online bezahlt. Die Bestellung erscheint in Kürze als bezahlt; erstatte sie, wenn du sie nicht ausführen willst.",
     onlinePaymentProcessing: "Die Online-Zahlung des Kunden wird gerade verarbeitet. Versuche es erneut, sobald sie durchgegangen oder fehlgeschlagen ist.",

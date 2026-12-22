@@ -174,6 +174,23 @@ describe("error messages", () => {
   });
 });
 
+describe("delivery country", () => {
+  it("reaches the price preview and has its own error code in both answers", async () => {
+    const app = await buildApp();
+    await price(app, { shippingCountry: "us" });
+    expect(priceCart).toHaveBeenCalledWith(
+      expect.objectContaining({ shippingCountry: "US" })
+    );
+    const err = new CartError("x", "shipping_country_unsupported");
+    priceCart.mockRejectedValue(err);
+    createOrder.mockRejectedValue(err);
+    for (const res of [await price(app), await checkout(app)]) {
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error).toBe("shipping_country_unsupported");
+    }
+  });
+});
+
 describe("checkout limits", () => {
   it("limits the checkouts per client address", async () => {
     const app = await buildApp();

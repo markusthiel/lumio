@@ -166,6 +166,10 @@ export const fi = {
     onlinePaymentUnavailable: "Verkkomaksu ei ole tällä hetkellä käytettävissä.",
     internalError: "Tapahtui odottamaton virhe. Yritä uudelleen.",
     tooManyOrders: "Tilauksia on juuri saapunut liikaa. Yritä myöhemmin uudelleen.",
+    shippingCountryUnsupported:
+      "Tämä toimitustapa ei toimita kyseiseen maahan. Valitse toinen toimitustapa tai toimitusosoite.",
+    unknownCountry:
+      "Yksi maista ei ole kelvollinen koodi. Käytä kahta kirjainta, esimerkiksi DE tai AT, Isolle-Britannialle GB, ja luettele EU-maat yksitellen.",
     orderChanged: "Tilaus on muuttunut sillä välin. Lataa sivu uudelleen ja yritä uudelleen.",
     onlinePaymentReceived: "Asiakas on jo maksanut verkossa. Tilaus näkyy pian maksettuna; hyvitä se, jos et aio toimittaa sitä.",
     onlinePaymentProcessing: "Asiakkaan verkkomaksua käsitellään parhaillaan. Yritä uudelleen, kun maksu on onnistunut tai epäonnistunut.",

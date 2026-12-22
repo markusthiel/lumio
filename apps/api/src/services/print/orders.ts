@@ -147,6 +147,15 @@ export function resolveShippingCents(
   return priceCents;
 }
 
+/** Whether a shipping method delivers to a country. An empty list means all
+ *  countries. Mirrored in the frontend's lib/print-delivery.ts. */
+function servesCountry(countries: string[], country: string): boolean {
+  return (
+    countries.length === 0 ||
+    countries.some((c) => c.toUpperCase() === country.toUpperCase())
+  );
+}
+
 export interface VariantFinishOptionInfo {
   id: string;
   name: string;
@@ -258,6 +267,9 @@ export async function priceCart(opts: {
   galleryId: string;
   items: CartItemInput[];
   shippingMethodId: string | null;
+  /** Country the prints are sent to. Null = not known yet (preview while the
+   *  address is being typed); createOrder() always passes it. */
+  shippingCountry?: string | null;
 }): Promise<PricingResult> {
   if (opts.items.length === 0) {
     throw new CartError("Cart leer");
@@ -342,6 +354,16 @@ export async function priceCart(opts: {
       },
     });
     if (!sm) throw new CartError("Versandmethode unbekannt");
+    if (
+      !sm.isPickup &&
+      opts.shippingCountry &&
+      !servesCountry(sm.countries, opts.shippingCountry)
+    ) {
+      throw new CartError(
+        "Diese Versandart liefert nicht in das gewählte Land.",
+        "shipping_country_unsupported"
+      );
+    }
     shippingCents = resolveShippingCents(
       sm.priceCents,
       sm.freeShippingThresholdCents,
@@ -444,6 +466,7 @@ export async function createOrder(input: CheckoutInput): Promise<{
     galleryId: input.galleryId,
     items: input.items,
     shippingMethodId: input.shippingMethodId,
+    shippingCountry: input.shippingAddress?.countryCode ?? null,
   });
   if (!totals.isPickupDelivery && !input.shippingAddress) {
     throw new CartError("Lieferadresse erforderlich fuer diese Versandmethode");

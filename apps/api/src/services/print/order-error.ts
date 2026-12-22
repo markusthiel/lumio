@@ -31,7 +31,11 @@ export class PrintOrderError extends Error {
  * and must not reach them.
  */
 export class CartError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /** Stable code, translated by the frontend (apiError.<camelCase>). */
+    readonly code?: "shipping_country_unsupported"
+  ) {
     super(message);
     this.name = "CartError";
   }

@@ -4303,6 +4303,8 @@ export const api = {
         finishOptionId?: string | null;
       }>;
       shippingMethodId: string | null;
+      /** Null while the delivery address is incomplete. */
+      shippingCountry: string | null;
     }
   ) =>
     request<{

@@ -47,6 +47,7 @@ import {
   isValidEmail,
   isValidPhone,
 } from "@/lib/print-checkout";
+import { deliveryCountry, servesCountry } from "@/lib/print-delivery";
 import {
   AddressFields,
   FieldRow,
@@ -757,11 +758,6 @@ function CartStep({
   // Precomputed once per cart change instead of re-reducing the whole
   // cart inside cart.map() below (was O(n²) for the per-line preview).
   const quantityByVariant = useMemo(() => buildQuantityByVariantMap(cart), [cart]);
-  const [shippingMethodId, setShippingMethodId] = useState<string>(
-    catalog.shipping[0]?.id ?? ""
-  );
-  const selectedShipping = catalog.shipping.find((m) => m.id === shippingMethodId);
-  const isPickup = selectedShipping?.isPickup ?? false;
   // Default country of the address fields: the one in the studio's legal
   // details, else the first one a shipping method is limited to, else Germany
   // (the project's default market).
@@ -772,6 +768,17 @@ function CartStep({
         "DE"
     )
   );
+  const shippingCountry = deliveryCountry(form);
+  const [shippingMethodId, setShippingMethodId] = useState<string>(
+    (
+      catalog.shipping.find((m) => servesCountry(m, shippingCountry)) ??
+      catalog.shipping[0]
+    )?.id ?? ""
+  );
+  const selectedShipping = catalog.shipping.find((m) => m.id === shippingMethodId);
+  const isPickup = selectedShipping?.isPickup ?? false;
+  const countryServed =
+    !selectedShipping || servesCountry(selectedShipping, shippingCountry);
   // Whether the checkout asks for a tax ID, and if it must be given: the
   // studio's setting, and a typed one (a codice fiscale) is only required of
   // customers living in its country.
@@ -828,6 +835,7 @@ function CartStep({
             finishOptionId: c.finishOptionId,
           })),
           shippingMethodId: shippingMethodId || null,
+          shippingCountry,
         });
         if (ctrl.signal.aborted) return;
         setTotals(r);
@@ -835,13 +843,14 @@ function CartStep({
       } catch (err) {
         // Other preview errors are ignored; checkout reports them.
         if (ctrl.signal.aborted) return;
-        setPhotoUnavailable(
-          err instanceof ApiError && err.code === "photo_unavailable"
-        );
+        const code = err instanceof ApiError ? err.code : null;
+        setPhotoUnavailable(code === "photo_unavailable");
+        // The total of the previous choice must not stay on screen.
+        if (code === "shipping_country_unsupported") setTotals(null);
       }
     })();
     return () => ctrl.abort();
-  }, [cart, shippingMethodId, slug]);
+  }, [cart, shippingMethodId, shippingCountry, slug]);
 
   // Always sets or clears the banner — a change that doesn't itself
   // cause a downgrade must still clear a stale one from an earlier
@@ -1133,7 +1142,11 @@ function CartStep({
           {catalog.shipping.map((m) => {
             const price = shippingPriceForSubtotal(m, totals?.subtotalCents ?? null);
             return (
-              <option key={m.id} value={m.id}>
+              <option
+                key={m.id}
+                value={m.id}
+                disabled={!servesCountry(m, shippingCountry)}
+              >
                 {m.name} —{" "}
                 {price === 0
                   ? t("printShop.shippingFree")
@@ -1144,6 +1157,11 @@ function CartStep({
             );
           })}
         </select>
+        {!countryServed && (
+          <p role="alert" className="text-xs text-semantic-danger mt-2">
+            {t("apiError.shippingCountryUnsupported")}
+          </p>
+        )}
         {selectedShipping?.freeShippingThresholdCents != null && totals && (
           <p className="text-xs text-ink-tertiary mt-2">
             {totals.subtotalCents >= selectedShipping.freeShippingThresholdCents
@@ -1364,6 +1382,7 @@ function CartStep({
         disabled={
           busy ||
           !acceptedTerms ||
+          !countryServed ||
           !isCheckoutFormComplete(catalog.invoicing, form, isPickup)
         }
         className="w-full px-4 py-3 rounded bg-accent text-white font-medium disabled:opacity-50"

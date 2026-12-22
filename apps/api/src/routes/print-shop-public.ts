@@ -269,6 +269,7 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
       )
       .min(1),
     shippingMethodId: z.string().uuid().nullable(),
+    shippingCountry: z.string().length(2).toUpperCase().nullish(),
   });
   app.post<{ Params: { slug: string } }>(
     "/g/:slug/print-shop/price",
@@ -292,6 +293,7 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
             finishOptionId: i.finishOptionId ?? null,
           })),
           shippingMethodId: body.shippingMethodId,
+          shippingCountry: body.shippingCountry ?? null,
         });
         return result;
       } catch (err) {
@@ -302,7 +304,7 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
         // it and answers without details.
         if (!(err instanceof CartError)) throw err;
         return reply.status(400).send({
-          error: "price_failed",
+          error: err.code ?? "price_failed",
           message: err.message,
         });
       }
@@ -482,7 +484,7 @@ export async function registerPrintShopPublicRoutes(app: FastifyInstance) {
         }
         if (!(err instanceof CartError)) throw err;
         return reply.status(400).send({
-          error: "checkout_failed",
+          error: err.code ?? "checkout_failed",
           message: err.message,
         });
       }

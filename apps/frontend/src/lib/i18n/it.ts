@@ -165,6 +165,10 @@ export const it: LocaleDict = {
     onlinePaymentUnavailable: "Il pagamento online non è attualmente disponibile.",
     internalError: "Si è verificato un errore imprevisto. Riprova.",
     tooManyOrders: "Sono arrivati troppi ordini in poco tempo. Riprova più tardi.",
+    shippingCountryUnsupported:
+      "Questo metodo di spedizione non consegna nel paese indicato. Scegli un altro metodo o un altro indirizzo di consegna.",
+    unknownCountry:
+      "Uno dei paesi non è un codice valido. Usa due lettere, ad esempio DE o AT, GB per il Regno Unito, e indica i paesi UE uno per uno.",
     orderChanged: "Nel frattempo l'ordine è cambiato. Ricarica la pagina e riprova.",
     onlinePaymentReceived: "Il cliente ha già pagato online. L'ordine risulterà pagato a breve; rimborsalo se non vuoi evaderlo.",
     onlinePaymentProcessing: "Il pagamento online del cliente è in elaborazione. Riprova quando sarà riuscito o fallito.",

@@ -246,10 +246,12 @@ function ShippingDialog({
           throw new Error(t("shipping.thresholdInvalid"));
         }
       }
+      // The API refuses what is no country. Leaving it out here could end in
+      // an empty list, which means all countries.
       const countryList = countries
         .split(",")
         .map((c) => c.trim().toUpperCase())
-        .filter((c) => /^[A-Z]{2}$/.test(c));
+        .filter(Boolean);
       const payload: ShippingMethodCreateInput = {
         providerKey,
         name: name.trim(),

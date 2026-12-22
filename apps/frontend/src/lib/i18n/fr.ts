@@ -166,6 +166,10 @@ export const fr = {
     onlinePaymentUnavailable: "Le paiement en ligne est actuellement indisponible.",
     internalError: "Une erreur inattendue s'est produite. Veuillez réessayer.",
     tooManyOrders: "Trop de commandes viennent d'arriver. Veuillez réessayer plus tard.",
+    shippingCountryUnsupported:
+      "Ce mode de livraison ne dessert pas le pays indiqué. Veuillez choisir un autre mode ou une autre adresse de livraison.",
+    unknownCountry:
+      "L’un des pays n’est pas un code valide. Utilisez deux lettres, par exemple DE ou AT, GB pour le Royaume-Uni, et indiquez les pays de l’UE un par un.",
     orderChanged: "La commande a changé entre-temps. Rechargez la page et réessayez.",
     onlinePaymentReceived: "Le client a déjà payé en ligne. La commande apparaîtra bientôt comme payée ; remboursez-la si vous ne souhaitez pas l'honorer.",
     onlinePaymentProcessing: "Le paiement en ligne du client est en cours de traitement. Réessayez une fois qu'il aura abouti ou échoué.",

@@ -131,3 +131,39 @@ describe("errors a visitor may read", () => {
     ).rejects.toMatchObject({ code: "photo_unavailable" });
   });
 });
+
+describe("delivery country", () => {
+  const unsupported = expect.objectContaining({ code: "shipping_country_unsupported" });
+
+  it("refuses an order to a country the method does not serve", async () => {
+    shippingMethod.value!.countries = ["DE", "AT"];
+    await expect(
+      createOrder({ ...input, shippingAddress: { ...address, countryCode: "US" } })
+    ).rejects.toEqual(unsupported);
+    expect(printOrderCreate).not.toHaveBeenCalled();
+    await expect(
+      createOrder({ ...input, shippingAddress: { ...address, countryCode: "AT" } })
+    ).resolves.toBeTruthy();
+  });
+
+  it("looks at the delivery address, not at the home address", async () => {
+    shippingMethod.value!.countries = ["DE"];
+    await expect(
+      createOrder({ ...input, customerAddress: { ...address, countryCode: "US" } })
+    ).resolves.toBeTruthy();
+  });
+
+  it("serves every country without a list, and has no country for pickup", async () => {
+    await expect(priceCart({ ...input, shippingCountry: "US" })).resolves.toBeTruthy();
+    Object.assign(shippingMethod.value!, { isPickup: true, countries: ["DE"] });
+    await expect(priceCart({ ...input, shippingCountry: "US" })).resolves.toBeTruthy();
+    await expect(createOrder({ ...input, shippingAddress: null })).resolves.toBeTruthy();
+  });
+
+  it("checks the preview too, once the country is known", async () => {
+    shippingMethod.value!.countries = ["de"];
+    await expect(priceCart({ ...input, shippingCountry: "US" })).rejects.toEqual(unsupported);
+    await expect(priceCart({ ...input, shippingCountry: "DE" })).resolves.toBeTruthy();
+    await expect(priceCart(input)).resolves.toBeTruthy();
+  });
+});

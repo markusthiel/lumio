@@ -38,6 +38,7 @@ import { z } from "zod";
 
 import { prisma } from "../db.js";
 import { contentDisposition } from "../lib/filename.js";
+import { unknownCountries } from "../lib/country-codes.js";
 import { config } from "../config.js";
 import { isFeatureEnabled } from "../services/feature-flags.js";
 import {
@@ -851,16 +852,31 @@ export async function registerPrintShopRoutes(app: FastifyInstance) {
     freeShippingThresholdCents: z.number().int().min(1).nullable().optional(),
     estimatedDaysMin: z.number().int().min(0).nullable().optional(),
     estimatedDaysMax: z.number().int().min(0).nullable().optional(),
-    countries: z.array(z.string().length(2).toUpperCase()).optional(),
+    // Checked against the list of countries in refuseUnknownCountries().
+    countries: z.array(z.string().trim().max(100).toUpperCase()).max(300).optional(),
     providerShippingRef: z.string().max(200).nullable().optional(),
     isPickup: z.boolean().optional(),
     enabled: z.boolean().optional(),
     displayOrder: z.number().int().optional(),
   });
+  /** Answers with a 400 for entries that are no country. True = answered. */
+  const refuseUnknownCountries = (
+    countries: string[] | undefined,
+    reply: FastifyReply
+  ): boolean => {
+    const unknown = unknownCountries(countries ?? []);
+    if (unknown.length === 0) return false;
+    void reply.status(400).send({
+      error: "unknown_country",
+      message: `Unbekannter Ländercode: ${unknown.join(", ")}`,
+    });
+    return true;
+  };
   app.post("/print-shop/shipping-methods", async (req, reply) => {
     const ctx = await guard(req, reply);
     if (!ctx) return;
     const body = shippingCreateSchema.parse(req.body);
+    if (refuseUnknownCountries(body.countries, reply)) return reply;
     const method = await prisma.shippingMethod.create({
       data: {
         tenantId: ctx.tenantId,
@@ -881,6 +897,7 @@ export async function registerPrintShopRoutes(app: FastifyInstance) {
       const ctx = await guard(req, reply);
       if (!ctx) return;
       const body = shippingUpdateSchema.parse(req.body);
+      if (refuseUnknownCountries(body.countries, reply)) return reply;
       const existing = await prisma.shippingMethod.findFirst({
         where: { id: req.params.id, tenantId: ctx.tenantId },
       });
