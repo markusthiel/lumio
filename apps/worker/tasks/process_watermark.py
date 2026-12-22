@@ -1,12 +1,15 @@
 """
 Lumio Worker — process_watermark
 
-Erzeugt eine `watermarked`-Rendition für ein File. Wird vom API ausgelöst,
-wenn eine Galerie auf watermarkEnabled umgeschaltet wird, oder direkt im
-Anschluss an process_file/process_raw, wenn die Galerie das schon hat.
+Erzeugt die `watermarked`-Rendition eines Files, bei PDFs eine pro Seite.
+Wird vom API ausgelöst, wenn eine Galerie auf watermarkEnabled umgeschaltet
+wird, oder direkt im Anschluss an process_file/process_raw/process_pdf, wenn
+die Galerie (oder eine verknüpfende Sammelgalerie) das schon hat, siehe
+watermark_queue.py. Videos bekommen kein Wasserzeichen.
 
 Strategie:
-  - Quelle ist die `web`-Rendition (2560px), nicht das Original.
+  - Quelle ist die `web`-Rendition (2560px) der Seite, nicht das Original;
+    fehlt sie, die `preview` (dieselbe Wahl wie in GET /g/:slug/files).
     Das vermeidet doppeltes Demosaicen/Decodieren.
   - Default: Text-Pattern mit gallery.tenant.name oder
     tenant.watermarkText, diagonal über das ganze Bild.
@@ -14,7 +17,7 @@ Strategie:
     gekachelt) mit 30 % Opazität.
 
 Output:
-  renditions[kind=watermarked, format=webp, q85]
+  renditions[kind=watermarked, page=<Seite>, format=webp, q85]
 """
 from __future__ import annotations
 
@@ -48,9 +51,13 @@ def generate_watermark(self, file_id: str) -> dict:
     if not file_row:
         return {"file_id": file_id, "status": "missing"}
 
-    # Source = web-Rendition holen
-    web_key = _find_rendition_key(file_id, "web")
-    if not web_key:
+    # Videos (poster included) are not marked.
+    if file_row["kind"] == "video":
+        return {"file_id": file_id, "status": "unsupported"}
+
+    # One clean source image per page (images: only page 0)
+    sources = _find_sources(file_id)
+    if not sources:
         log.warning("watermark.no_web_rendition", file_id=file_id)
         return {"file_id": file_id, "status": "no_web"}
 
@@ -62,7 +69,7 @@ def generate_watermark(self, file_id: str) -> dict:
     try:
         _process(
             file_row=file_row,
-            web_key=web_key,
+            sources=sources,
             text=text,
             image_key=image_key,
         )
@@ -72,42 +79,48 @@ def generate_watermark(self, file_id: str) -> dict:
         raise self.retry(exc=err)
 
 
-def _process(*, file_row: dict, web_key: str,
+def _process(*, file_row: dict, sources: list[tuple[int, str]],
              text: str, image_key: str | None) -> None:
     file_id = file_row["id"]
-    tenant_id = file_row["tenant_id"]
-    gallery_id = file_row["gallery_id"]
-
     with tempfile.TemporaryDirectory(prefix="lumio_wm_") as tmp:
         tmpdir = Path(tmp)
-        src_path = tmpdir / "web.webp"
-        download_to_file(web_key, str(src_path))
+        image_path = _maybe_download_image(image_key, tmpdir) if image_key else None
+        for page, source_key in sources:
+            _mark_page(
+                file_row=file_row, page=page, source_key=source_key,
+                text=text, image_path=image_path, tmpdir=tmpdir,
+            )
+        log.info("watermark.complete", file_id=file_id, pages=len(sources))
 
-        img = open_image(src_path, access="sequential")
-        # Wir brauchen einen Buffer-Modus für composite — re-load mit
-        # `random` Access oder `.copy_memory()`.
-        img = img.copy_memory()
 
-        watermarked = _apply_watermark(
-            img=img,
-            text=text,
-            image_path=_maybe_download_image(image_key, tmpdir) if image_key else None,
-        )
+def _mark_page(*, file_row: dict, page: int, source_key: str, text: str,
+               image_path: Path | None, tmpdir: Path) -> None:
+    # One file name per page: libvips caches loads by file name, so a reused
+    # name would return the previous page.
+    src_path = tmpdir / f"web_{page}.webp"
+    download_to_file(source_key, str(src_path))
 
-        out_path = tmpdir / "watermarked.webp"
-        watermarked.write_to_file(f"{out_path}[Q=85,effort=4,strip=true]")
+    img = open_image(src_path, access="sequential")
+    # Wir brauchen einen Buffer-Modus für composite — re-load mit
+    # `random` Access oder `.copy_memory()`.
+    img = img.copy_memory()
 
-        key = rendition_key(
-            tenant_id, gallery_id, file_id, "watermarked", "webp"
-        )
-        size_bytes = upload_file(str(out_path), key, "image/webp")
-        upsert_rendition(
-            file_id=file_id, kind="watermarked",
-            storage_key=key, fmt="webp",
-            width=watermarked.width, height=watermarked.height,
-            size_bytes=size_bytes,
-        )
-        log.info("watermark.complete", file_id=file_id, size=size_bytes)
+    watermarked = _apply_watermark(img=img, text=text, image_path=image_path)
+
+    out_path = tmpdir / f"watermarked_{page}.webp"
+    watermarked.write_to_file(f"{out_path}[Q=85,effort=4,strip=true]")
+
+    key = rendition_key(
+        file_row["tenant_id"], file_row["gallery_id"], file_row["id"],
+        "watermarked", "webp", page=page,
+    )
+    size_bytes = upload_file(str(out_path), key, "image/webp")
+    upsert_rendition(
+        file_id=file_row["id"], kind="watermarked",
+        storage_key=key, fmt="webp",
+        width=watermarked.width, height=watermarked.height,
+        size_bytes=size_bytes, page=page,
+    )
 
 
 def _apply_watermark(*, img, text: str, image_path: Path | None):
@@ -211,14 +224,19 @@ def _escape_pango(s: str) -> str:
 # ---------------------------------------------------------------------------
 # Helpers (gehen direkt an die DB, damit Worker autark bleibt)
 # ---------------------------------------------------------------------------
-def _find_rendition_key(file_id: str, kind: str) -> str | None:
+def _find_sources(file_id: str) -> list[tuple[int, str]]:
+    """(page, storage key) of the clean image per page: web, else preview."""
     with get_conn() as conn:
-        row = conn.execute(
-            'SELECT "storageKey" FROM renditions '
-            'WHERE "fileId" = %s AND kind = %s',
-            (file_id, kind),
-        ).fetchone()
-    return row["storageKey"] if row else None
+        rows = conn.execute(
+            """
+            SELECT DISTINCT ON (page) page, "storageKey" AS storage_key
+            FROM renditions
+            WHERE "fileId" = %s AND kind IN ('web', 'preview')
+            ORDER BY page, (kind = 'web') DESC
+            """,
+            (file_id,),
+        ).fetchall()
+    return [(row["page"], row["storage_key"]) for row in rows]
 
 
 def _fetch_tenant_watermark(tenant_id: str) -> dict:

@@ -158,7 +158,8 @@ def _initialize_schema(db_url: str) -> None:
     with psycopg.connect(db_url) as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "DROP TABLE IF EXISTS renditions, files, galleries, users, "
+                "DROP TABLE IF EXISTS file_tags, tags, gallery_file_links, "
+                "renditions, files, galleries, users, "
                 "tenants, zip_downloads CASCADE"
             )
             cur.execute(SCHEMA_SQL)

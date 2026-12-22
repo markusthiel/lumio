@@ -68,6 +68,15 @@ CREATE TABLE files (
   "updatedAt"   TIMESTAMP(3) DEFAULT NOW()
 );
 
+-- Files linked into a collection gallery (#104)
+CREATE TABLE gallery_file_links (
+  "galleryId"   UUID NOT NULL REFERENCES galleries(id) ON DELETE CASCADE,
+  "fileId"      UUID NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+  "sortIndex"   INTEGER NOT NULL DEFAULT 0,
+  "createdAt"   TIMESTAMP(3) NOT NULL DEFAULT NOW(),
+  PRIMARY KEY ("galleryId", "fileId")
+);
+
 -- Tags (camera/keyword metadata, #91/#99)
 CREATE TABLE tags (
   id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
