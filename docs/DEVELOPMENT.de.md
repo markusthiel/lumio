@@ -139,6 +139,8 @@ s3.galerien.example.com {
 }
 ```
 
+Läuft der externe Proxy auf demselben Rechner wie Lumio, lies auch [Proxy auf demselben Rechner](SELFHOSTING.de.md#proxy-auf-demselben-rechner), sonst teilen sich alle Besucher eine Adresse und ein Rate-Limit.
+
 Wichtig: **Host-Header nicht überschreiben** im externen Proxy. Default-Verhalten bei Caddy/Nginx ist korrekt, aber falls jemand `proxy_set_header Host $proxy_host` oder Caddy's `header_up Host {upstream_hostport}` hineingeschrieben hat — raus damit. MinIO verifiziert die V4-Signatur über den Host-Header der Anfrage, der muss zu dem passen, mit dem die API die URL signiert hat (`S3_PUBLIC_URL`).
 
 **C) Lokales Setup:** die `.env.example`-Defaults passen, nichts ändern.

@@ -7,12 +7,12 @@ import Fastify, { type FastifyInstance } from "fastify";
 import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
 import sensible from "@fastify/sensible";
-import rateLimit from "@fastify/rate-limit";
 
 import { ZodError } from "zod";
 
 import { config } from "./config.js";
 import { parseTrustProxy } from "./lib/trust-proxy.js";
+import { registerRateLimit } from "./lib/rate-limit.js";
 import { logger, loggerOptions } from "./logger.js";
 import { bootstrap } from "./bootstrap.js";
 import { warnIfPublishedAcmeDnsPassword } from "./services/acme-dns-check.js";
@@ -158,11 +158,7 @@ async function buildServer() {
     // wir erlauben ihn einheitlich.
     allowedHeaders: ["Content-Type", "Authorization", "X-Lumio-Tenant"],
   });
-  await app.register(rateLimit, {
-    max: 300,
-    timeWindow: "1 minute",
-    skipOnError: true,
-  });
+  await registerRateLimit(app);
 
   // Lumio-Plugins
   await app.register(authPlugin);

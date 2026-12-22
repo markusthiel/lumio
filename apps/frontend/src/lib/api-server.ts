@@ -47,19 +47,26 @@ export async function fetchPublicGallery(
   slug: string
 ): Promise<{ gallery: ServerGalleryMeta } | null> {
   try {
-    const res = await fetch(`${INTERNAL_API_URL}/api/v1/g/${slug}`, {
-      // Server-side fetch — wir wollen frische Daten, kein Browser-Cache,
-      // aber Next.js Static-Render kann das hier prerendern wenn die
-      // Galerie nicht zu oft ändert.
-      next: { revalidate: 60 }, // 1 min — Titel/Hero ändern selten
-    });
-    if (!res.ok) {
-      console.warn(
-        `[metadata] gallery fetch ${slug}: HTTP ${res.status} von ${INTERNAL_API_URL}`
-      );
-      return null;
-    }
-    return await res.json();
+    const { unstable_cache } = await import("next/cache");
+    // Read outside the cached function: the address must not become part of
+    // the cache key, or every visitor would get an entry of their own. Only
+    // the visitor whose request reaches the API is counted there.
+    const forwardedFor = await visitorForwardedFor();
+    const load = unstable_cache(
+      async (gallerySlug: string) => {
+        const res = await getJsonForHost(
+          `/api/v1/g/${encodeURIComponent(gallerySlug)}`,
+          "",
+          forwardedFor
+        );
+        // Thrown, so that a failure is not cached.
+        if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+        return res.json as { gallery: ServerGalleryMeta };
+      },
+      ["public-gallery-meta"],
+      { revalidate: 60 } // 1 min — Titel/Hero ändern selten
+    );
+    return await load(slug);
   } catch (err) {
     // Bewusst laut: der Aufrufer faengt das Ergebnis mit .catch(() => null)
     // ab und rendert stillschweigend einen generischen Titel. Genau das
@@ -132,7 +139,8 @@ interface ApiResponse {
 
 async function getJsonForHost(
   path: string,
-  host: string
+  host: string,
+  forwardedFor: string | null
 ): Promise<ApiResponse> {
   const base = new URL(INTERNAL_API_URL);
   const transport =
@@ -144,7 +152,11 @@ async function getJsonForHost(
         port: base.port || undefined,
         path: base.pathname.replace(/\/+$/, "") + path,
         method: "GET",
-        headers: { accept: "application/json", ...(host ? { host } : {}) },
+        headers: {
+          accept: "application/json",
+          ...(host ? { host } : {}),
+          ...(forwardedFor ? { "x-forwarded-for": forwardedFor } : {}),
+        },
         timeout: 5000,
       },
       (res) => {
@@ -166,6 +178,19 @@ async function getJsonForHost(
   });
 }
 
+/**
+ * The visitor's address as the reverse proxy put it into X-Forwarded-For.
+ *
+ * Passed on to the API unchanged, with nothing appended: the API then sees the
+ * same header as on a request that comes from the proxy directly, and counts
+ * the visitor instead of this container. Otherwise all visitors would share
+ * one rate limit for server-rendered pages.
+ */
+async function visitorForwardedFor(): Promise<string | null> {
+  const { headers } = await import("next/headers");
+  return (await headers()).get("x-forwarded-for");
+}
+
 /** Host des Besuchers, so wie ihn der Reverse-Proxy durchreicht. */
 export async function visitorHost(): Promise<string> {
   const { headers } = await import("next/headers");
@@ -180,7 +205,11 @@ export async function visitorHost(): Promise<string> {
  */
 export async function fetchStartPage(): Promise<PublicLandingPage | null> {
   try {
-    const res = await getJsonForHost("/api/v1/p", await visitorHost());
+    const res = await getJsonForHost(
+      "/api/v1/p",
+      await visitorHost(),
+      await visitorForwardedFor()
+    );
     return res.status === 200 ? (res.json as PublicLandingPage) : null;
   } catch (err) {
     console.warn(`[start-page] fetch fehlgeschlagen (base: ${INTERNAL_API_URL})`, err);
@@ -198,7 +227,8 @@ export async function fetchPublicPage(slug: string): Promise<ServerPageResult> {
   try {
     const res = await getJsonForHost(
       `/api/v1/p/${encodeURIComponent(slug)}`,
-      await visitorHost()
+      await visitorHost(),
+      await visitorForwardedFor()
     );
     return {
       status: res.status,

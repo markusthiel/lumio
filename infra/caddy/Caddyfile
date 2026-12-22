@@ -39,7 +39,7 @@
 # trusted_proxies sorgt dafür, dass X-Forwarded-Proto eines externen
 # Reverse-Proxies respektiert wird (siehe Kommentar dort). Welche Adressen
 # als Proxy gelten, steuert LUMIO_TRUSTED_PROXIES (#86): Standard
-# private_ranges (externer Proxy im lokalen Netz, z. B. Synology DSM);
+# private_ranges (externer Proxy im lokalen Netz);
 # hinter einem CDN dessen Bereiche, durch Leerzeichen getrennt. Siehe
 # docs/SELFHOSTING.md, "Behind a proxy or CDN".
 
@@ -47,6 +47,10 @@
 	admin off
 	servers {
 		trusted_proxies static {$LUMIO_TRUSTED_PROXIES:private_ranges}
+		# Read X-Forwarded-For from the right and stop at the first address
+		# that is not a trusted proxy. Without this Caddy takes the leftmost
+		# entry, which the visitor can set when a proxy appends to the header.
+		trusted_proxies_strict
 	}
 
 	# On-Demand-TLS für Custom-Domains der Kunden (siehe Block
@@ -63,15 +67,69 @@
 	}
 }
 
+# The upstreams get exactly one address in X-Forwarded-For: the one Caddy
+# determined. Caddy's default appends to the incoming list instead, and the API
+# (LUMIO_API_TRUST_PROXY=true) would then use its leftmost, unchecked entry.
+# Every reverse_proxy to the API or the frontend needs this import.
+# lumio_client_ip is set at the top of (lumio_app).
+(lumio_client_address) {
+	header_up X-Forwarded-For {vars.lumio_client_ip}
+}
+
 # Gemeinsamer Block-Inhalt für alle App-Blöcke (Hauptdomain, Wildcard,
 # Custom-Domain-Catch-All). Snippets in Caddy v2 werden mit & am Anfang
 # referenziert und mit `import` eingebunden.
 (lumio_app) {
-	reverse_proxy /api/*   api:3001
-	reverse_proxy /health  api:3001
-	reverse_proxy /ws/*    api:3001
+	# The Docker gateway is not a proxy, although its address is private: on a
+	# network without IPv6, Docker passes IPv6 visitors on from that address, so
+	# a forwarded address coming from there may be made up by the visitor. Those
+	# requests count under the gateway address itself. A proxy on the same host
+	# looks identical; LUMIO_TRUST_DOCKER_GATEWAY=true is for that setup. See
+	# docs/SELFHOSTING.md, "Behind a proxy or CDN".
+	#
+	# entrypoint.sh fills in the gateway. If it did not (older image), no private
+	# address is believed.
+	@docker_gateway remote_ip {$LUMIO_UNTRUSTED_GATEWAYS:private_ranges}
+	vars lumio_client_ip {client_ip}
+	vars @docker_gateway lumio_client_ip {remote_host}
 
-	reverse_proxy frontend:3000
+	# private_ranges covers every private address, also those of visitors: from
+	# the local network, or IPv6 visitors that reach a proxy in another container
+	# through that network's gateway. Skipping such an address in the list like a
+	# proxy would end up at an entry the visitor wrote. So with private_ranges
+	# the last entry counts if it is private; it is what the proxy itself saw.
+	# Several private proxies in a row: list their addresses instead.
+	@private_visitor {
+		not remote_ip {$LUMIO_UNTRUSTED_GATEWAYS:private_ranges}
+		remote_ip {$LUMIO_PRIVATE_PROXIES:private_ranges}
+		vars_regexp last {http.request.header.X-Forwarded-For} (?i)(?:^|,)\s*((?:10|127|192\.168|172\.(?:1[6-9]|2[0-9]|3[01]))\.[0-9.]+|fd[0-9a-f:]+|::1)(?::[0-9]+)?\s*$
+	}
+	vars @private_visitor lumio_client_ip {re.last.1}
+
+	# Caddy skips an entry it cannot read as an address ("unknown", "unix:",
+	# " [2001:db8::1]:443") and goes on to the one before it, which the visitor
+	# may have written. If the last entry is unreadable, count the proxy instead.
+	@unreadable_visitor {
+		remote_ip {$LUMIO_TRUSTED_PROXIES:private_ranges}
+		header X-Forwarded-For *
+		not vars_regexp {http.request.header.X-Forwarded-For} (?i)(?:^|,)\s*[0-9a-f:.]+\s*$
+		not vars_regexp {http.request.header.X-Forwarded-For} (?i)^\[[0-9a-f:.]+\](?::[0-9]+)?$
+	}
+	vars @unreadable_visitor lumio_client_ip {remote_host}
+
+	reverse_proxy /api/* api:3001 {
+		import lumio_client_address
+	}
+	reverse_proxy /health api:3001 {
+		import lumio_client_address
+	}
+	reverse_proxy /ws/* api:3001 {
+		import lumio_client_address
+	}
+
+	reverse_proxy frontend:3000 {
+		import lumio_client_address
+	}
 
 	encode zstd gzip
 

@@ -148,14 +148,26 @@ Caddy explicitly supports running behind an external reverse proxy.
 4. **`.env`:** tell Lumio its public identity:
 
 ```bash
-LUMIO_HOST=gallery.example.com
-LUMIO_S3_HOST=s3.example.com
+LUMIO_HOST=http://gallery.example.com
+LUMIO_S3_HOST=http://s3.example.com
 PUBLIC_URL=https://gallery.example.com
 S3_PUBLIC_URL=https://s3.example.com
+CADDY_HTTP_PORT=127.0.0.1:8080
+CADDY_HTTPS_PORT=127.0.0.1:8443
+LUMIO_TRUST_DOCKER_GATEWAY=true
 ```
+
+The `http://` in the first two lines is needed: DSM forwards plain HTTP, and
+without it Caddy would redirect every request to HTTPS again, in a loop.
 
 Lumio's Caddy trusts `X-Forwarded-Proto` from private ranges, so it correctly
 sees the DSM-terminated HTTPS.
+
+The last three lines (they replace the ports from step 4) make Lumio see each
+visitor's own address. Without them all visitors share one address and one rate
+limit, because DSM reaches Caddy through Docker's gateway. The `127.0.0.1:` part
+belongs to it: only DSM may reach Caddy's ports. Details:
+[SELFHOSTING.md](SELFHOSTING.md#proxy-on-the-same-machine).
 
 **Alternative (Caddy does TLS itself):** if you'd rather let Lumio handle
 certificates, you must free up ports 80/443 — either move DSM's own ports

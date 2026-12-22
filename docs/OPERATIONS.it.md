@@ -50,7 +50,7 @@ Per leggibilità, nel cookbook lo abbreviamo come `docker compose <subcommand>` 
 
 ```bash
 git pull
-docker compose up -d --build api frontend worker
+docker compose up -d --build api frontend worker caddy
 ```
 
 `--build` è importante: senza, continua a girare la vecchia immagine, anche se hai fatto il pull. `up -d` senza `--build` fa un nuovo pull **solo se** il tag dell'immagine è cambiato (Compose non si accorge dei cambiamenti ai file).
