@@ -33,7 +33,9 @@ const prisma = vi.hoisted(() => ({
   tenant: { findUnique: vi.fn(), findFirst: vi.fn() },
   session: { deleteMany: vi.fn() },
   apiToken: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
-  // Status changes run in a transaction; the mock hands itself in as tx.
+  // Role and status changes run in a transaction that locks the tenant row;
+  // the mock hands itself in as tx.
+  $queryRaw: vi.fn(),
   $transaction: vi.fn(async (cb: (tx: unknown) => unknown) => cb(prisma)),
 }));
 const createApiToken = vi.hoisted(() => vi.fn());

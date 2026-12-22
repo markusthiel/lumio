@@ -35,6 +35,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 - **Custom CSS of a branding could read what customers type into password and e-mail fields.** The password field of protected galleries and pages and the e-mail field of the customer portal repeated the typed text in the page markup, where a branding's CSS can match it. The typed text now stays out of the markup.
 - **Studio responses contained more than the user needs.** Changing a gallery returned the hash of its password to the signed-in user; the response now only says whether a password is set (`hasPassword`). The hint in which collection galleries files are used no longer shows titles of galleries the user cannot open, only how many there are.
 
+### Fixed
+- **A studio could end up without an active owner** when two owners were downgraded, disabled or removed at the same moment. The check and the change now run in one step per studio, in the team settings and in the super admin area.
+- **Downgrading an owner who is already disabled was refused** with "last owner" although another owner is active.
+
 ### Changed
 - Development: the smoke test publishes the HTTPS port on 8443, because some CI runners already use port 443. No effect on installations. (#175, thanks to NilsR0711)
 

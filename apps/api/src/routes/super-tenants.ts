@@ -36,6 +36,7 @@ import { z } from "zod";
 
 import { prisma } from "../db.js";
 import { contentDisposition } from "../lib/filename.js";
+import { lockTenant, removesLastOwner } from "../lib/last-owner.js";
 import { Prisma } from "@prisma/client";
 import { PLANS, type PlanSlug } from "../services/plans.js";
 import { DPA_VERSION } from "../services/dpa.js";
@@ -1429,32 +1430,9 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
 
       const target = await prisma.user.findUnique({
         where: { id: req.params.userId },
-        select: { id: true, tenantId: true, role: true, status: true },
+        select: { id: true, tenantId: true },
       });
       if (!target) return reply.status(404).send({ error: "not_found" });
-
-      const losingOwner =
-        (!!body.role && body.role !== "owner" && target.role === "owner") ||
-        (body.status === "disabled" &&
-          target.status === "active" &&
-          target.role === "owner");
-      if (losingOwner) {
-        const otherActiveOwners = await prisma.user.count({
-          where: {
-            tenantId: target.tenantId,
-            role: "owner",
-            status: "active",
-            id: { not: target.id },
-          },
-        });
-        if (otherActiveOwners === 0) {
-          return reply.status(409).send({
-            error: "last_owner",
-            message:
-              "Letzter aktiver Owner des Tenants — kann nicht degradiert/deaktiviert werden.",
-          });
-        }
-      }
 
       const data: Prisma.UserUpdateInput = {};
       if (body.name !== undefined) data.name = body.name?.trim() || null;
@@ -1465,7 +1443,19 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       // user, in the same transaction as the status change. Otherwise a
       // token would work again as soon as the user is re-enabled.
       const disabling = body.status !== undefined && body.status !== "active";
-      const { updated, revokedTokens } = await prisma.$transaction(async (tx) => {
+      // Check and write in one transaction under the tenant lock, see
+      // lib/last-owner.ts for the order.
+      const result = await prisma.$transaction(async (tx) => {
+        await lockTenant(tx, target.tenantId);
+        const current = await tx.user.findUnique({
+          where: { id: target.id },
+          select: { id: true, tenantId: true, role: true, status: true },
+        });
+        if (!current) return { error: "not_found" as const };
+        if (await removesLastOwner(tx, current, body)) {
+          return { error: "last_owner" as const };
+        }
+
         const updated = await tx.user.update({
           where: { id: target.id },
           data,
@@ -1478,6 +1468,17 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         });
         return { updated, revokedTokens: count };
       });
+      if (result.error === "not_found") {
+        return reply.status(404).send({ error: "not_found" });
+      }
+      if (result.error === "last_owner") {
+        return reply.status(409).send({
+          error: "last_owner",
+          message:
+            "Letzter aktiver Owner des Tenants — kann nicht degradiert/deaktiviert werden.",
+        });
+      }
+      const { updated, revokedTokens } = result;
 
       await logEvent({
         tenantId: target.tenantId,

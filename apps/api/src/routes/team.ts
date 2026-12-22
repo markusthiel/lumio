@@ -39,6 +39,7 @@ import { z } from "zod";
 import crypto from "node:crypto";
 
 import { prisma } from "../db.js";
+import { lockTenant, removesLastOwner } from "../lib/last-owner.js";
 import { hashPassword } from "../services/auth.js";
 import { createSetupToken, buildSetupUrl } from "../services/setupToken.js";
 import {
@@ -64,14 +65,6 @@ const updateSchema = z.object({
 
 
 export async function registerTeamRoutes(app: FastifyInstance) {
-  /** Helper: aktive Owner zählen. Wird vor Demote/Disable/Delete
-   *  geprüft, damit der letzte Owner nicht weg kann. */
-  async function activeOwnerCount(tenantId: string): Promise<number> {
-    return prisma.user.count({
-      where: { tenantId, role: "owner", status: "active" },
-    });
-  }
-
   /** Member duerfen das Team gar nicht sehen — nur Owner und Admin.
    *  Mitarbeiter sollen sich auf ihre Galerien konzentrieren, das
    *  Team-Management ist Studio-Leitung. */
@@ -339,47 +332,33 @@ export async function registerTeamRoutes(app: FastifyInstance) {
       if (body.role !== undefined || body.status !== undefined) {
         req.requireNotImpersonated();
       }
-      const target = await prisma.user.findFirst({
-        where: { id: req.params.userId, tenantId: req.tenantId },
-      });
-      if (!target) return reply.status(404).send({ error: "not_found" });
-
-      // Admin darf weder Owner anfassen noch jemanden zum Owner machen.
-      checkAdminCannotTouchOwner(s.user.role, target.role, body.role ?? null);
-
-      // Schutz vor "letztem Owner kappen": Wenn target ein aktiver
-      // Owner ist UND der Wechsel ihn deaktiviert oder zu admin/member
-      // demoted, müssen mindestens 1 anderer aktiver Owner uebrig
-      // bleiben.
-      const wouldRemoveOwnerStatus =
-        (body.role && body.role !== "owner" && target.role === "owner") ||
-        (body.status === "disabled" && target.status === "active" && target.role === "owner");
-      if (wouldRemoveOwnerStatus) {
-        const count = await activeOwnerCount(req.tenantId);
-        if (count <= 1) {
-          return reply.status(409).send({
-            error: "last_owner",
-            message:
-              "Mindestens ein aktiver Owner muss übrig bleiben. Bevor du diesen User ändern kannst, mache einen anderen User zum Owner.",
-          });
-        }
-      }
-
-      // Self-disable verbieten — User wuerde sich aussperren.
-      // Demote ist erlaubt (bewusste Zurueckstufung).
-      if (target.id === s.user.id && body.status === "disabled") {
-        return reply.status(409).send({
-          error: "cannot_self_disable",
-          message: "Du kannst dich nicht selbst deaktivieren.",
-        });
-      }
 
       // Disabling ends every session and deletes every API token of the
       // user, in the same transaction as the status change. validateSession
       // checks the status anyway, but a token kept here would work again as
       // soon as the user is re-enabled.
       const disabling = body.status !== undefined && body.status !== "active";
-      const { updated, revokedTokens } = await prisma.$transaction(async (tx) => {
+      // Checks and write in one transaction under the tenant lock, see
+      // lib/last-owner.ts for the order.
+      const result = await prisma.$transaction(async (tx) => {
+        await lockTenant(tx, req.tenantId);
+        const target = await tx.user.findFirst({
+          where: { id: req.params.userId, tenantId: req.tenantId },
+        });
+        if (!target) return { error: "not_found" as const };
+
+        // Admin darf weder Owner anfassen noch jemanden zum Owner machen.
+        checkAdminCannotTouchOwner(s.user.role, target.role, body.role ?? null);
+
+        if (await removesLastOwner(tx, target, body)) {
+          return { error: "last_owner" as const };
+        }
+        // Self-disable verbieten — User wuerde sich aussperren.
+        // Demote ist erlaubt (bewusste Zurueckstufung).
+        if (target.id === s.user.id && body.status === "disabled") {
+          return { error: "cannot_self_disable" as const };
+        }
+
         const updated = await tx.user.update({
           where: { id: target.id },
           data: {
@@ -388,13 +367,30 @@ export async function registerTeamRoutes(app: FastifyInstance) {
             ...(body.name !== undefined ? { name: body.name } : {}),
           },
         });
-        if (!disabling) return { updated, revokedTokens: 0 };
+        if (!disabling) return { target, updated, revokedTokens: 0 };
         await tx.session.deleteMany({ where: { userId: target.id } });
         const { count } = await tx.apiToken.deleteMany({
           where: { userId: target.id },
         });
-        return { updated, revokedTokens: count };
+        return { target, updated, revokedTokens: count };
       });
+      if (result.error === "not_found") {
+        return reply.status(404).send({ error: "not_found" });
+      }
+      if (result.error === "last_owner") {
+        return reply.status(409).send({
+          error: "last_owner",
+          message:
+            "Mindestens ein aktiver Owner muss übrig bleiben. Bevor du diesen User ändern kannst, mache einen anderen User zum Owner.",
+        });
+      }
+      if (result.error === "cannot_self_disable") {
+        return reply.status(409).send({
+          error: "cannot_self_disable",
+          message: "Du kannst dich nicht selbst deaktivieren.",
+        });
+      }
+      const { target, updated, revokedTokens } = result;
 
       await logEvent({
         tenantId: req.tenantId,
@@ -454,43 +450,53 @@ export async function registerTeamRoutes(app: FastifyInstance) {
     "/team/:userId",
     async (req, reply) => {
       const s = requireOwnerOrAdminWrite(req);
-      const target = await prisma.user.findFirst({
-        where: { id: req.params.userId, tenantId: req.tenantId },
+      // Checks and delete in one transaction under the tenant lock, see
+      // lib/last-owner.ts for the order.
+      const result = await prisma.$transaction(async (tx) => {
+        await lockTenant(tx, req.tenantId);
+        const target = await tx.user.findFirst({
+          where: { id: req.params.userId, tenantId: req.tenantId },
+        });
+        if (!target) return { error: "not_found" as const };
+
+        // Admin darf Owner nicht loeschen.
+        checkAdminCannotTouchOwner(s.user.role, target.role, null);
+
+        if (target.id === s.user.id) return { error: "cannot_self_delete" as const };
+        if (await removesLastOwner(tx, target, null)) {
+          return { error: "last_owner" as const };
+        }
+
+        // Galerien-Ownership-Check. Gallery.owner hat KEIN onDelete=
+        // Cascade, also wuerde Prisma den Delete mit einer FK-Violation
+        // ablehnen. Wir geben dem User stattdessen einen klaren Fehler
+        // mit Handlungsempfehlung.
+        const galleryCount = await tx.gallery.count({
+          where: { ownerId: target.id },
+        });
+        if (galleryCount > 0) return { error: "owns_galleries" as const, galleryCount };
+
+        await tx.user.delete({ where: { id: target.id } });
+        return { target };
       });
-      if (!target) return reply.status(404).send({ error: "not_found" });
-
-      // Admin darf Owner nicht loeschen.
-      checkAdminCannotTouchOwner(s.user.role, target.role, null);
-
-      if (target.id === s.user.id) {
+      if (result.error === "not_found") {
+        return reply.status(404).send({ error: "not_found" });
+      }
+      if (result.error === "cannot_self_delete") {
         return reply.status(409).send({
           error: "cannot_self_delete",
           message: "Du kannst dich nicht selbst löschen.",
         });
       }
-
-      if (target.role === "owner") {
-        const count = await activeOwnerCount(req.tenantId);
-        // Wenn target aktiv ist und der letzte Owner: Stop.
-        // Wenn target schon disabled ist, war er sowieso nicht in
-        // der activeOwnerCount drin — dann ist's egal.
-        if (target.status === "active" && count <= 1) {
-          return reply.status(409).send({
-            error: "last_owner",
-            message:
-              "Mindestens ein aktiver Owner muss übrig bleiben.",
-          });
-        }
+      if (result.error === "last_owner") {
+        return reply.status(409).send({
+          error: "last_owner",
+          message:
+            "Mindestens ein aktiver Owner muss übrig bleiben.",
+        });
       }
-
-      // Galerien-Ownership-Check. Gallery.owner hat KEIN onDelete=
-      // Cascade, also wuerde Prisma den Delete mit einer FK-Violation
-      // ablehnen. Wir geben dem User stattdessen einen klaren Fehler
-      // mit Handlungsempfehlung.
-      const galleryCount = await prisma.gallery.count({
-        where: { ownerId: target.id },
-      });
-      if (galleryCount > 0) {
+      if (result.error === "owns_galleries") {
+        const { galleryCount } = result;
         return reply.status(409).send({
           error: "owns_galleries",
           message: `Dieser User besitzt noch ${galleryCount} ${galleryCount === 1 ? "Galerie" : "Galerien"}. Übertrage die Galerien zuerst an einen anderen User oder lösche sie. Oder deaktiviere den User stattdessen, das blockiert den Login ohne Daten zu verlieren.`,
@@ -498,8 +504,8 @@ export async function registerTeamRoutes(app: FastifyInstance) {
         });
       }
 
-      // Pre-Audit-Log: nach delete koennten wir die Felder nicht mehr
-      // lesen, aber wir wollen sie im Audit haben.
+      // Only after the commit, so a failed deletion leaves no entry.
+      const { target } = result;
       await logEvent({
         tenantId: req.tenantId,
         actorType: "user",
@@ -514,8 +520,6 @@ export async function registerTeamRoutes(app: FastifyInstance) {
         },
         ipAddress: req.ip,
       });
-
-      await prisma.user.delete({ where: { id: target.id } });
       return reply.status(204).send();
     }
   );

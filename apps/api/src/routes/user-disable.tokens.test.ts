@@ -17,13 +17,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 const tx = vi.hoisted(() => ({
-  user: { update: vi.fn() },
+  $queryRaw: vi.fn(), // the tenant lock, see lib/last-owner.ts
+  user: { findFirst: vi.fn(), findUnique: vi.fn(), count: vi.fn(), update: vi.fn() },
   session: { deleteMany: vi.fn() },
   apiToken: { deleteMany: vi.fn() },
 }));
 const userFindFirst = vi.hoisted(() => vi.fn());
 const userFindUnique = vi.hoisted(() => vi.fn());
-const userCount = vi.hoisted(() => vi.fn());
 const userUpdateOutsideTx = vi.hoisted(() => vi.fn());
 const sessionDeleteOutsideTx = vi.hoisted(() => vi.fn());
 const tokenDeleteOutsideTx = vi.hoisted(() => vi.fn());
@@ -34,7 +34,6 @@ vi.mock("../db.js", () => ({
     user: {
       findFirst: userFindFirst,
       findUnique: userFindUnique,
-      count: userCount,
       update: userUpdateOutsideTx,
     },
     session: { deleteMany: sessionDeleteOutsideTx },
@@ -95,7 +94,9 @@ describe.each(ROUTES)("$name", (route) => {
     vi.clearAllMocks();
     userFindFirst.mockResolvedValue(TARGET_ROW);
     userFindUnique.mockResolvedValue(TARGET_ROW);
-    userCount.mockResolvedValue(2);
+    tx.user.findFirst.mockResolvedValue(TARGET_ROW);
+    tx.user.findUnique.mockResolvedValue(TARGET_ROW);
+    tx.user.count.mockResolvedValue(1);
     tx.user.update.mockImplementation(async ({ data }) => ({ ...TARGET_ROW, ...data }));
     userUpdateOutsideTx.mockImplementation(async ({ data }) => ({ ...TARGET_ROW, ...data }));
     tx.session.deleteMany.mockResolvedValue({ count: 1 });
