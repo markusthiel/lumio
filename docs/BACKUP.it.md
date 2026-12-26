@@ -102,6 +102,9 @@ chmod 600 /root/.lumio-restic-pwd
 > **Conserva questa password anche in un password manager su un dispositivo
 > diverso.** Se la perdi INSIEME al server, i backup sono irrecuperabili.
 
+restic raggiunge Backblaze tramite rclone, quindi crea prima il remote `b2`:
+`rclone config`, tipo `b2`, con `keyID` e `applicationKey`.
+
 Inizializza entrambi i repo una volta sola (stessa password per entrambi):
 
 ```bash
@@ -113,10 +116,8 @@ export AWS_SECRET_ACCESS_KEY="<hetzner-backup-secret>"
 restic -r s3:https://fsn1.your-objectstorage.com/lumio-backups/db init
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 
-# Backblaze B2 (B2 backend)
-export B2_ACCOUNT_ID="<b2-key-id>"
-export B2_ACCOUNT_KEY="<b2-app-key>"
-restic -r b2:lumio-db-backup:db init
+# Backblaze B2 (rclone)
+restic -r rclone:b2:lumio-db-backup/db init
 ```
 
 ## 5. Versioning + Object Lock su `lumio-prod`
@@ -158,7 +159,7 @@ bucket con Object Lock e migra (un progetto a parte).
 rclone config
 ```
 
-Crea due remote:
+Crea due remote (`b2` esiste già dal passo 4):
 
 - **`hetzner`** — tipo `s3`, provider `Other`, endpoint
   `fsn1.your-objectstorage.com`, le credenziali di `lumio-prod`.
@@ -190,7 +191,7 @@ Testa manualmente la prima esecuzione:
 
 ```bash
 /usr/local/bin/lumio-backup.sh
-restic -r b2:lumio-db-backup:db snapshots   # snapshot there?
+restic -r rclone:b2:lumio-db-backup/db snapshots   # snapshot there?
 ```
 
 > Gli script installati sono copie. Quando un aggiornamento li modifica (vedi
@@ -262,9 +263,8 @@ Per questo il container API deve poter vedere il file. In
 
 ```bash
 export RESTIC_PASSWORD_FILE=/root/.lumio-restic-pwd
-export B2_ACCOUNT_ID="<b2-key-id>"; export B2_ACCOUNT_KEY="<b2-app-key>"
 
-restic -r b2:lumio-db-backup:db restore latest --target /tmp/restored
+restic -r rclone:b2:lumio-db-backup/db restore latest --target /tmp/restored
 cd /opt/docker/lumio/lumio
 docker compose exec -T postgres psql -U lumio -c "DROP DATABASE IF EXISTS lumio_test;"
 docker compose exec -T postgres psql -U lumio -c "CREATE DATABASE lumio_test;"

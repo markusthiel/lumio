@@ -38,7 +38,11 @@ if [[ -n "$HETZNER_RESTIC_REPO" ]]; then
   TARGETS+=("Hetzner")
 fi
 if [[ -n "$B2_RESTIC_REPO" ]]; then
-  : "${B2_KEY_ID:?B2_KEY_ID fehlt}" "${B2_APP_KEY:?B2_APP_KEY fehlt}"
+  # Nur das B2-Backend von restic braucht die Keys hier. Über rclone
+  # (rclone:b2:...) kommen sie aus der rclone-Config.
+  if [[ "$B2_RESTIC_REPO" == b2:* ]]; then
+    : "${B2_KEY_ID:?B2_KEY_ID fehlt}" "${B2_APP_KEY:?B2_APP_KEY fehlt}"
+  fi
   TARGETS+=("Backblaze B2")
 fi
 if [[ ${#TARGETS[@]} -eq 0 ]]; then
@@ -124,7 +128,8 @@ WORKDIR="$(mktemp -d /tmp/lumio-dump.XXXXXX)"
 
 # 1) Postgres-Dump (custom format, komprimiert)
 cd "$LUMIO_DIR"
-docker compose exec -T "$PG_SERVICE" pg_dump -U "$PG_USER" "$PG_DB" -Fc -Z 9 > "$WORKDIR/lumio.dump"
+timeout --foreground --kill-after=60 "${RESTIC_TIMEOUT:-1h}" \
+  docker compose exec -T "$PG_SERVICE" pg_dump -U "$PG_USER" "$PG_DB" -Fc -Z 9 > "$WORKDIR/lumio.dump"
 DUMP_SIZE="$(stat -c%s "$WORKDIR/lumio.dump")"
 echo "  Dump: ${DUMP_SIZE} Bytes"
 
@@ -138,8 +143,21 @@ fi
 #    Ein ausgefallenes Ziel hält die anderen nicht auf.
 export RESTIC_PASSWORD_FILE
 
+# Zeitlimit je restic-Aufruf. Ein hängender Upload wartet sonst endlos: kein
+# Fehler, kein Alarm, und das nächste Ziel kommt nie dran.
+restic() {
+  timeout --foreground --signal=INT --kill-after=60 "${RESTIC_TIMEOUT:-1h}" restic "$@"
+  local code=$?
+  if [[ $code -eq 124 || $code -eq 137 ]]; then
+    echo "  FEHLER: restic $1 nach ${RESTIC_TIMEOUT:-1h} abgebrochen (Zeitlimit)" >&2
+  fi
+  return $code
+}
+
 backup_to() {  # $1 = Anzeigename
   echo "  -> restic backup ($1)"
+  # Entfernt nur verwaiste Sperren, z.B. nach einem abgebrochenen Lauf.
+  restic unlock --quiet || return 1
   restic backup "$WORKDIR" --tag scheduled --host lumio-prod --quiet || return 1
   # --group-by host,tags ist nötig: restic gruppiert sonst auch nach Pfad,
   # und der ist wegen mktemp bei jedem Lauf ein anderer. Jeder Snapshot wäre
@@ -172,9 +190,9 @@ if [[ -n "$HETZNER_RESTIC_REPO" ]]; then
   unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 fi
 
-# 3b) Backblaze B2 (B2-Backend)
+# 3b) Backblaze B2 (über rclone oder das B2-Backend von restic)
 if [[ -n "$B2_RESTIC_REPO" ]]; then
-  export B2_ACCOUNT_ID="$B2_KEY_ID" B2_ACCOUNT_KEY="$B2_APP_KEY"
+  export B2_ACCOUNT_ID="${B2_KEY_ID:-}" B2_ACCOUNT_KEY="${B2_APP_KEY:-}"
   export RESTIC_REPOSITORY="$B2_RESTIC_REPO"
   run_target "Backblaze B2"
 fi

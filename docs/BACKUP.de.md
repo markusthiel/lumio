@@ -78,6 +78,8 @@ chmod 600 /root/.lumio-restic-pwd
 
 > **Speichere dieses Passwort zusätzlich im Passwort-Manager auf einem anderen Gerät.** Verlierst du es UND den Server, sind die Backups unwiederbringlich.
 
+restic erreicht Backblaze über rclone, deshalb zuerst das Remote `b2` anlegen: `rclone config`, Typ `b2`, mit `keyID` und `applicationKey`.
+
 Beide Repos einmalig initialisieren (gleiches Passwort für beide):
 
 ```bash
@@ -89,10 +91,8 @@ export AWS_SECRET_ACCESS_KEY="<hetzner-backup-secret>"
 restic -r s3:https://fsn1.your-objectstorage.com/lumio-backups/db init
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 
-# Backblaze B2 (B2-Backend)
-export B2_ACCOUNT_ID="<b2-key-id>"
-export B2_ACCOUNT_KEY="<b2-app-key>"
-restic -r b2:lumio-db-backup:db init
+# Backblaze B2 (rclone)
+restic -r rclone:b2:lumio-db-backup/db init
 ```
 
 ## 5. Versioning + Object Lock auf `lumio-prod`
@@ -120,7 +120,7 @@ Object Lock (WORM, Ransomware-Schutz) lässt sich nur bei der **Bucket-Erstellun
 rclone config
 ```
 
-Zwei Remotes anlegen:
+Zwei Remotes anlegen (`b2` gibt es schon aus Schritt 4):
 
 - **`hetzner`** — Typ `s3`, Provider `Other`, Endpoint `fsn1.your-objectstorage.com`, die `lumio-prod`-Credentials.
 - **`b2`** — Typ `b2`, mit `keyID` und `applicationKey`.
@@ -155,7 +155,7 @@ Ersten Lauf manuell testen:
 
 ```bash
 /usr/local/bin/lumio-backup.sh
-restic -r b2:lumio-db-backup:db snapshots   # Snapshot da?
+restic -r rclone:b2:lumio-db-backup/db snapshots   # Snapshot da?
 ```
 
 ## 8. Cron
@@ -201,9 +201,8 @@ Dafür muss der API-Container die Datei sehen. In `docker-compose.prod.yml` beim
 
 ```bash
 export RESTIC_PASSWORD_FILE=/root/.lumio-restic-pwd
-export B2_ACCOUNT_ID="<b2-key-id>"; export B2_ACCOUNT_KEY="<b2-app-key>"
 
-restic -r b2:lumio-db-backup:db restore latest --target /tmp/restored
+restic -r rclone:b2:lumio-db-backup/db restore latest --target /tmp/restored
 cd /opt/docker/lumio/lumio
 docker compose exec -T postgres psql -U lumio -c "DROP DATABASE IF EXISTS lumio_test;"
 docker compose exec -T postgres psql -U lumio -c "CREATE DATABASE lumio_test;"

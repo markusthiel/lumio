@@ -78,6 +78,8 @@ chmod 600 /root/.lumio-restic-pwd
 
 > **Also store this password in a password manager on a different device.** If you lose it AND the server, the backups are unrecoverable.
 
+restic reaches Backblaze through rclone, so create the `b2` remote first: run `rclone config`, type `b2`, with `keyID` and `applicationKey`.
+
 Initialize both repos once (same password for both):
 
 ```bash
@@ -89,10 +91,8 @@ export AWS_SECRET_ACCESS_KEY="<hetzner-backup-secret>"
 restic -r s3:https://fsn1.your-objectstorage.com/lumio-backups/db init
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 
-# Backblaze B2 (B2 backend)
-export B2_ACCOUNT_ID="<b2-key-id>"
-export B2_ACCOUNT_KEY="<b2-app-key>"
-restic -r b2:lumio-db-backup:db init
+# Backblaze B2 (rclone)
+restic -r rclone:b2:lumio-db-backup/db init
 ```
 
 ## 5. Versioning + Object Lock on `lumio-prod`
@@ -120,7 +120,7 @@ Object Lock (WORM, ransomware protection) can only be enabled at **bucket creati
 rclone config
 ```
 
-Create two remotes:
+Create two remotes (`b2` already exists from step 4):
 
 - **`hetzner`** — type `s3`, provider `Other`, endpoint `fsn1.your-objectstorage.com`, the `lumio-prod` credentials.
 - **`b2`** — type `b2`, with `keyID` and `applicationKey`.
@@ -155,7 +155,7 @@ Test the first run manually:
 
 ```bash
 /usr/local/bin/lumio-backup.sh
-restic -r b2:lumio-db-backup:db snapshots   # snapshot there?
+restic -r rclone:b2:lumio-db-backup/db snapshots   # snapshot there?
 ```
 
 ## 8. Cron
@@ -201,9 +201,8 @@ For this the API container needs to see the file. In `docker-compose.prod.yml` a
 
 ```bash
 export RESTIC_PASSWORD_FILE=/root/.lumio-restic-pwd
-export B2_ACCOUNT_ID="<b2-key-id>"; export B2_ACCOUNT_KEY="<b2-app-key>"
 
-restic -r b2:lumio-db-backup:db restore latest --target /tmp/restored
+restic -r rclone:b2:lumio-db-backup/db restore latest --target /tmp/restored
 cd /opt/docker/lumio/lumio
 docker compose exec -T postgres psql -U lumio -c "DROP DATABASE IF EXISTS lumio_test;"
 docker compose exec -T postgres psql -U lumio -c "CREATE DATABASE lumio_test;"
