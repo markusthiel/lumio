@@ -65,6 +65,8 @@ Im B2-Account zwei private Buckets anlegen:
 
 Dann einen **Application Key** mit Zugriff auf beide Buckets erstellen (B2 → App Keys). Du bekommst `keyID` und `applicationKey` — letzteren nur **einmal** angezeigt, also direkt sichern.
 
+**Setze an beiden Buckets eine Lifecycle-Regel, sonst wachsen die Kosten immer weiter.** B2 löscht Dateien nicht, die der Sync entfernt: Sie werden nur ausgeblendet, und die alte Version wird weiter berechnet. Öffne in der B2-Weboberfläche beim Bucket die *Lifecycle Settings*, wähle *Keep prior versions for this number of days* und trage `30` ein. Versehentlich gelöschte Bilder bleiben so 30 Tage wiederherstellbar.
+
 ## 4. restic-Repos initialisieren
 
 restic verschlüsselt alles mit einem Passwort. Erzeuge ein starkes und lege es ab — es ist der **einzige** Weg, die Backups zu entschlüsseln:
@@ -145,6 +147,10 @@ install -m 700 /opt/docker/lumio/lumio/scripts/lumio-backup.sh     /usr/local/bi
 install -m 700 /opt/docker/lumio/lumio/scripts/lumio-media-sync.sh /usr/local/bin/
 ```
 
+> Das sind Kopien. Ändert ein Update die Skripte (siehe Changelog), die beiden `install`-Zeilen noch einmal ausführen.
+
+Soll nur eines der beiden Repos genutzt werden, `HETZNER_RESTIC_REPO` bzw. `B2_RESTIC_REPO` des anderen leer lassen.
+
 Ersten Lauf manuell testen:
 
 ```bash
@@ -170,7 +176,9 @@ Der gefährlichste Fehler ist ein **stilles** Versagen — der Cron läuft nicht
 
 ## 10. Backup-Ampel im Super-Admin (optional)
 
-Das Skript schreibt nach jedem Erfolg eine Status-Datei (`STATUS_FILE`, Default `/backup/lumio/status.txt`). Lumios eingebaute Backup-Ampel im Super-Admin-Bereich kann diese lesen und Alter/Größe anzeigen (grün < 24 h, gelb < 72 h, rot darüber).
+Das Skript schreibt nach jedem Lauf eine Status-Datei (`STATUS_FILE`, Default `/backup/lumio/status.txt`) mit dem Ergebnis je Ziel. Lumios eingebaute Backup-Ampel im Super-Admin-Bereich liest sie und zeigt Alter, Größe und Ziele. Die Datenbank wird nach 26 h oder sobald ein Ziel fehlschlägt gelb und nach 72 h rot, die Medien nach 8 Tagen gelb und nach 10 Tagen rot.
+
+Wird eine Ampel gelb oder rot, **schickt Lumio allen Super-Admins eine Mail** (funktionierendes SMTP vorausgesetzt): einmal beim Auftreten, noch einmal wenn es kritisch wird, danach alle 7 Tage. Geprüft wird alle 6 Stunden. Fällt der ganze Server aus, kommt keine Mail; diesen Fall deckt der Dead-Man's-Switch aus Schritt 9 ab.
 
 Dafür muss der API-Container die Datei sehen. In `docker-compose.prod.yml` beim `api`-Service ergänzen:
 

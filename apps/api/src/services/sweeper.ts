@@ -59,6 +59,7 @@ import { getPlan, effectiveStorageBytes } from "./plans.js";
 import { tmplStorageWarning, tmplGalleryExpiring, tmplTrialReminder, tmplTrialCancelled, tmplWinback } from "./mail.js";
 import { studioNotifyEnabled } from "./notifications.js";
 import { sendSuperAdminDigest } from "./notifier.js";
+import { checkBackupAlerts } from "./backup-alert.js";
 import { logger } from "../logger.js";
 import { config } from "../config.js";
 import { unsubscribeUrl } from "./marketing-token.js";
@@ -121,6 +122,8 @@ async function runOnce() {
     pruneMailLog(),
     // Täglicher Super-Admin-Digest (nur SaaS), idempotent via PK(date).
     runDailyDigest(),
+    // Overdue or failed system backups: mail to the super admins.
+    checkBackupAlerts(),
     // Billing-Archiv-Lifecycle (nur SaaS): Read-only → Archiv → Löschung.
     ...(config.BILLING_ENABLED
       ? [

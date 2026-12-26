@@ -82,6 +82,13 @@ Poi crea una **application key** con accesso a entrambi i bucket (B2 → App
 Keys). Ottieni un `keyID` e un `applicationKey` — quest'ultimo viene
 mostrato solo **una volta**, quindi salvalo subito.
 
+**Imposta una regola di lifecycle su entrambi i bucket, altrimenti i costi
+continuano a crescere.** B2 non elimina i file rimossi dal sync: li nasconde e
+continua ad addebitare la vecchia versione. Nell'interfaccia web di B2 apri
+*Lifecycle Settings* del bucket, scegli *Keep prior versions for this number of
+days* e inserisci `30`. Le immagini eliminate per errore restano così
+recuperabili per 30 giorni.
+
 ## 4. Inizializza i repo restic
 
 restic cripta tutto con una password. Generane una robusta e conservala —
@@ -186,6 +193,12 @@ Testa manualmente la prima esecuzione:
 restic -r b2:lumio-db-backup:db snapshots   # snapshot there?
 ```
 
+> Gli script installati sono copie. Quando un aggiornamento li modifica (vedi
+> il changelog), esegui di nuovo le due righe `install`.
+
+Per usare solo uno dei due repo, lascia vuoto `HETZNER_RESTIC_REPO` o
+`B2_RESTIC_REPO` dell'altro.
+
 ## 8. Cron
 
 ```cron
@@ -211,10 +224,18 @@ servizio ti avvisa via email/push.
 
 ## 10. Semaforo di stato backup nel super admin (opzionale)
 
-Dopo ogni successo lo script scrive un file di stato (`STATUS_FILE`,
-default `/backup/lumio/status.txt`). Il semaforo di stato backup integrato
-di Lumio nell'area super admin può leggerlo e mostrare età/dimensione
-(verde < 24 h, giallo < 72 h, rosso oltre).
+Dopo ogni esecuzione lo script scrive un file di stato (`STATUS_FILE`,
+default `/backup/lumio/status.txt`) con il risultato per ogni destinazione. Il
+semaforo di stato backup integrato di Lumio nell'area super admin lo legge e
+mostra età, dimensione e destinazioni. Il database diventa giallo dopo 26 h o
+appena una destinazione fallisce e rosso dopo 72 h; i file multimediali gialli
+dopo 8 giorni e rossi dopo 10.
+
+Quando un semaforo diventa giallo o rosso, **Lumio invia un'email a tutti i
+super admin** (serve un SMTP funzionante): una volta quando il problema
+compare, un'altra quando diventa critico, poi ogni 7 giorni. Il controllo
+avviene ogni 6 ore. Se l'intero server è fermo non parte alcuna email; quel
+caso è coperto dal dead man's switch del passo 9.
 
 Per questo il container API deve poter vedere il file. In
 `docker-compose.prod.yml` aggiungi al servizio `api`:

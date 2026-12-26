@@ -5,6 +5,7 @@
  * notifiziert werden sollte. Hält die Mail-Logik aus den Routen raus
  * und stellt sicher, dass Failures niemals den Request killen.
  */
+import type { BackupStatus } from "./system-health.js";
 import { prisma } from "../db.js";
 import { config } from "../config.js";
 import { logger } from "../logger.js";
@@ -18,6 +19,7 @@ import {
   tmplWelcome,
   tmplSuperNewTenant,
   tmplSuperDigest,
+  tmplSuperBackupProblem,
   tmplTeamMemberJoined,
   tmplUploadReceived,
 } from "./mail.js";
@@ -608,6 +610,25 @@ export async function notifySuperAdminsNewTenant(opts: {
   } catch (err) {
     logger.warn({ err }, "notifySuperAdminsNewTenant failed");
   }
+}
+
+/**
+ * Tells all super admins about overdue or failed backups, see
+ * backup-alert.ts. Returns whether at least one mail went out.
+ */
+export async function notifySuperAdminsBackupProblem(
+  backups: BackupStatus[]
+): Promise<boolean> {
+  const tpl = tmplSuperBackupProblem({
+    locale: instanceMailLocale(),
+    backups,
+    superUrl: `${config.PUBLIC_URL}/super/backup`,
+  });
+  let sent = false;
+  for (const to of await superAdminEmails()) {
+    if (await sendMail({ to, ...tpl })) sent = true;
+  }
+  return sent;
 }
 
 /**

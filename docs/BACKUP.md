@@ -65,6 +65,8 @@ In the B2 account create two private buckets:
 
 Then create an **application key** with access to both buckets (B2 → App Keys). You get a `keyID` and an `applicationKey` — the latter is shown only **once**, so save it immediately.
 
+**Set a lifecycle rule on both buckets, otherwise the costs keep growing.** B2 does not delete files that the sync removes: it hides them and keeps charging for the old version. In the B2 web interface open the bucket's *Lifecycle Settings*, choose *Keep prior versions for this number of days* and enter `30`. Images deleted by mistake then stay recoverable for 30 days.
+
 ## 4. Initialize restic repos
 
 restic encrypts everything with a password. Generate a strong one and store it — it is the **only** way to decrypt the backups:
@@ -145,6 +147,10 @@ install -m 700 /opt/docker/lumio/lumio/scripts/lumio-backup.sh     /usr/local/bi
 install -m 700 /opt/docker/lumio/lumio/scripts/lumio-media-sync.sh /usr/local/bin/
 ```
 
+> These are copies. When an update changes the scripts (see the changelog), run the two `install` lines again.
+
+To use only one of the two repos, leave the other one's `HETZNER_RESTIC_REPO` or `B2_RESTIC_REPO` empty.
+
 Test the first run manually:
 
 ```bash
@@ -170,7 +176,9 @@ The most dangerous failure is a **silent** one — the cron stops running and no
 
 ## 10. Backup status light in the super admin (optional)
 
-After each success the script writes a status file (`STATUS_FILE`, default `/backup/lumio/status.txt`). Lumio's built-in backup status light in the super-admin area can read this and show age/size (green < 24 h, yellow < 72 h, red beyond that).
+After each run the script writes a status file (`STATUS_FILE`, default `/backup/lumio/status.txt`) with the result per target. Lumio's built-in backup status light in the super-admin area reads it and shows age, size and targets. The database is yellow after 26 h or as soon as a target fails, and red after 72 h; the media are yellow after 8 and red after 10 days.
+
+When a light turns yellow or red, **Lumio mails all super admins** (needs working SMTP): once when the problem appears, once more when it becomes critical, then every 7 days. Lumio checks every 6 hours. If the whole server is down, no mail goes out; the dead man's switch from step 9 covers that case.
 
 For this the API container needs to see the file. In `docker-compose.prod.yml` add to the `api` service:
 

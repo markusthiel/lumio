@@ -3584,6 +3584,11 @@ export const api = {
         sizeBytes: number | null;
         health: "ok" | "warning" | "critical" | "unknown";
         message: string;
+        targets: Array<{
+          name: string;
+          ok: boolean;
+          lastSuccessAt: string | null;
+        }>;
       }>;
     }>("/super/system"),
 

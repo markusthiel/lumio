@@ -29,6 +29,18 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Added
+- **Mail when a backup is overdue or failed.** If you use the backup scripts or write a backup status file, Lumio now mails all super admins when a backup is overdue or a target fails: once when the problem appears, once when it becomes critical, then every 7 days until it works again. Installations where no backup ever ran get no mail.
+- The backup status in the super admin shows the result for each backup target.
+
+### Fixed
+- **Backup script: old database backups were never deleted.** `KEEP_DAILY`, `KEEP_WEEKLY` and `KEEP_MONTHLY` had no effect, so every daily backup was kept.
+- **Backup script: one failing target went unnoticed.** The script stopped without sending the failure to the dead man's switch, and a failing first target kept the second one from being updated. Targets are now independent of each other, and every failure is reported. A target can be turned off by leaving its repo setting empty.
+- The database backup status no longer turns yellow while the daily backup is still running (26 instead of 24 hours).
+
+### Changed
+- `docs/BACKUP.md`: Backblaze B2 needs a lifecycle rule. Without it, deleted files stay stored and are charged for good.
+
 ## [1.2.0] - 2026-12-22
 
 A pull is enough: two small database migrations run automatically at start, no `.env` change. Update the main server **and** the worker nodes. Print shop studios: please check the shipping countries (see upgrade notes).

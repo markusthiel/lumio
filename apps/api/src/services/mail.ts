@@ -2637,6 +2637,120 @@ export function tmplSuperDigest(opts: {
   };
 }
 
+/** Empfaenger: Super-Admins -> Sprache der Instanz. */
+const superBackupPhrases = {
+  subject: {
+    de: "Lumio: Backup prüfen ({names})",
+    en: "Lumio: check your backup ({names})",
+    it: "Lumio: controlla il backup ({names})",
+    fi: "Lumio: tarkista varmuuskopio ({names})",
+    fr: "Lumio : vérifiez la sauvegarde ({names})",
+  },
+  heading: {
+    de: "Ein Backup braucht deine Aufmerksamkeit",
+    en: "A backup needs your attention",
+    it: "Un backup richiede la tua attenzione",
+    fi: "Varmuuskopio vaatii huomiotasi",
+    fr: "Une sauvegarde requiert votre attention",
+  },
+  intro: {
+    de: "Mindestens eine Sicherung ist überfällig oder fehlgeschlagen:",
+    en: "At least one backup is overdue or has failed:",
+    it: "Almeno un backup è in ritardo o non è riuscito:",
+    fi: "Ainakin yksi varmuuskopio on myöhässä tai epäonnistunut:",
+    fr: "Au moins une sauvegarde est en retard ou a échoué :",
+  },
+  nameDb: { de: "Datenbank", en: "Database", it: "Database", fi: "Tietokanta", fr: "Base de données" },
+  nameMedia: { de: "Medien", en: "Media", it: "File multimediali", fi: "Mediatiedostot", fr: "Médias" },
+  lastFull: {
+    de: "{name}: letzte vollständige Sicherung am {date}",
+    en: "{name}: last complete backup on {date}",
+    it: "{name}: ultimo backup completo il {date}",
+    fi: "{name}: viimeisin täydellinen varmuuskopio {date}",
+    fr: "{name} : dernière sauvegarde complète le {date}",
+  },
+  neverFull: {
+    de: "{name}: noch keine vollständige Sicherung",
+    en: "{name}: no complete backup yet",
+    it: "{name}: ancora nessun backup completo",
+    fi: "{name}: ei vielä täydellistä varmuuskopiota",
+    fr: "{name} : aucune sauvegarde complète pour l'instant",
+  },
+  targetFailed: {
+    de: "{name}, Ziel {target}: letzter Lauf fehlgeschlagen",
+    en: "{name}, target {target}: last run failed",
+    it: "{name}, destinazione {target}: ultima esecuzione non riuscita",
+    fi: "{name}, kohde {target}: viimeisin ajo epäonnistui",
+    fr: "{name}, destination {target} : la dernière exécution a échoué",
+  },
+  hint: {
+    de: "Die Ursache steht im Log des Backup-Skripts auf dem Server. Solange das Problem besteht, erinnert dich Lumio alle 7 Tage.",
+    en: "The log of the backup script on the server shows the cause. Lumio reminds you every 7 days until the problem is solved.",
+    it: "La causa è indicata nel log dello script di backup sul server. Lumio te lo ricorda ogni 7 giorni finché il problema non è risolto.",
+    fi: "Syy näkyy palvelimella olevan varmuuskopiointiskriptin lokissa. Lumio muistuttaa 7 päivän välein, kunnes ongelma on ratkaistu.",
+    fr: "La cause figure dans le journal du script de sauvegarde sur le serveur. Lumio vous le rappelle tous les 7 jours tant que le problème persiste.",
+  },
+  button: {
+    de: "Backup-Status öffnen",
+    en: "Open backup status",
+    it: "Apri lo stato del backup",
+    fi: "Avaa varmuuskopion tila",
+    fr: "Ouvrir l'état des sauvegardes",
+  },
+} satisfies Record<string, Phrase>;
+
+export function tmplSuperBackupProblem(opts: {
+  backups: Array<{
+    key: string;
+    lastBackupAt: string | null;
+    targets: Array<{ name: string; ok: boolean }>;
+  }>;
+  superUrl: string;
+  locale?: MailLocale;
+}): { subject: string; text: string; html: string } {
+  const l = opts.locale ?? instanceMailLocale();
+  const P = superBackupPhrases;
+  const nameOf = (key: string) => phrase(key === "media" ? P.nameMedia : P.nameDb, l);
+  const lines = opts.backups.flatMap((b) => {
+    const name = nameOf(b.key);
+    return [
+      b.lastBackupAt
+        ? phrase(P.lastFull, l, {
+            name,
+            date: new Date(b.lastBackupAt).toLocaleDateString(localeTag(l), {
+              day: "numeric",
+              month: "long",
+              year: "numeric",
+            }),
+          })
+        : phrase(P.neverFull, l, { name }),
+      ...b.targets
+        .filter((x) => !x.ok)
+        .map((x) => phrase(P.targetFailed, l, { name, target: x.name })),
+    ];
+  });
+  return {
+    subject: phrase(P.subject, l, {
+      names: opts.backups.map((b) => nameOf(b.key)).join(", "),
+    }),
+    text:
+      `${phrase(P.intro, l)}\n\n` +
+      lines.map((x) => `- ${x}`).join("\n") +
+      `\n\n${phrase(P.hint, l)}\n\n${opts.superUrl}\n\n` +
+      `${phrase(common.signature, l)}`,
+    html: renderMailLayout({
+      locale: l,
+      preheader: phrase(P.intro, l),
+      bodyHtml:
+        mailHeading(phrase(P.heading, l)) +
+        mailParagraph(phrase(P.intro, l)) +
+        mailBullets(lines) +
+        mailParagraph(phrase(P.hint, l)) +
+        mailButton(opts.superUrl, phrase(P.button, l)),
+    }),
+  };
+}
+
 // Kleiner Zwischen-Titel (mailHeading ist groß; hier eine dezentere Variante).
 function mailHeading2sub(text: string): string {
   return mailParagraph(text);

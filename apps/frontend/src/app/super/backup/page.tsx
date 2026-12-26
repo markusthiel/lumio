@@ -18,6 +18,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { SuperShell } from "@/components/super/SuperShell";
+import { BackupTargets } from "@/components/super/BackupTargets";
 import { useFormat, useT } from "@/lib/i18n";
 import { useErrorText } from "@/lib/error-i18n";
 
@@ -111,6 +112,7 @@ function BackupStatusRow({ backup }: { backup: BackupStatus }) {
       <div>
         <div className="font-medium">{backup.label}</div>
         <div className="text-sm text-ink-secondary mt-0.5">{backup.message}</div>
+        <BackupTargets targets={backup.targets} />
         {backup.lastBackupAt && (
           <div className="text-xs text-ink-tertiary mt-1">
             Zuletzt:{" "}

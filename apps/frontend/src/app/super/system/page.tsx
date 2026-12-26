@@ -18,6 +18,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { SuperShell } from "@/components/super/SuperShell";
+import { BackupTargets } from "@/components/super/BackupTargets";
 import { useFormat, useT } from "@/lib/i18n";
 import { useErrorText } from "@/lib/error-i18n";
 import { useNotify } from "@/components/ui/dialogs";
@@ -410,6 +411,7 @@ echo -e "$(date -u +%FT%TZ)\\n$(stat -c%s "$DUMP_PATH")" \\
         </div>
 
         <div className="text-sm text-ink-secondary mt-2">{backup.message}</div>
+        <BackupTargets targets={backup.targets} />
 
         {backup.sizeBytes !== null && (
           <div className="text-xs text-ink-tertiary mt-2 font-mono">

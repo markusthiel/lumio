@@ -10,7 +10,8 @@
  *      wir Forgejo nicht hammern.
  *   3. checkBackups(): liest pro konfiguriertem Backup eine Status-Datei
  *      (BACKUP_STATUS_PATH = DB, BACKUP_MEDIA_STATUS_PATH = Medien), in die
- *      das jeweilige Backup-Skript Timestamp + Größe schreibt. Pro Typ
+ *      das jeweilige Backup-Skript Timestamp + Größe schreibt, dazu je Ziel
+ *      ok/failed. Mails bei Problemen: backup-alert.ts. Pro Typ
  *      eigene Alters-Schwellen (DB täglich, Medien wöchentlich). Nicht
  *      konfiguriert: 'not_configured' und das Frontend zeigt einen Hinweis.
  *
@@ -410,6 +411,34 @@ export interface BackupStatus {
   sizeBytes: number | null;
   health: "ok" | "warning" | "critical" | "unknown";
   message: string;
+  /** Result per backup target. Empty for scripts that only write the
+   *  timestamp and the size. */
+  targets: BackupTarget[];
+}
+
+export interface BackupTarget {
+  name: string;
+  ok: boolean;
+  /** Last run that worked for this target, null if there was none. */
+  lastSuccessAt: string | null;
+}
+
+/** Reads the `target|<name>|ok/failed|<this run>|<last success>` lines that
+ *  scripts/lumio-backup.sh and lumio-media-sync.sh write below the
+ *  timestamp and the size. */
+export function parseBackupTargets(lines: string[]): BackupTarget[] {
+  const targets: BackupTarget[] = [];
+  for (const line of lines) {
+    const [tag, name, result, , lastSuccess] = line.trim().split("|");
+    if (tag !== "target" || !name) continue;
+    const ts = lastSuccess ? new Date(lastSuccess) : null;
+    targets.push({
+      name,
+      ok: result === "ok",
+      lastSuccessAt: ts && !isNaN(ts.getTime()) ? ts.toISOString() : null,
+    });
+  }
+  return targets;
 }
 
 /** Liest einen Status-File mit Format 'TIMESTAMP\nSIZE_BYTES\n'. Das
@@ -417,7 +446,7 @@ export interface BackupStatus {
  *
  *      echo "$(date -u +%FT%TZ)\n$(stat -c%s "$DUMP")" > /backups/latest.txt
  */
-interface BackupCheckConfig {
+export interface BackupCheckConfig {
   key: string;
   label: string;
   path: string | null;
@@ -441,8 +470,8 @@ function formatAgeHours(ageHours: number): string {
  *
  *      echo -e "$(date -u +%FT%TZ)\n$(stat -c%s "$DUMP")" > "$STATUS_FILE"
  */
-async function checkOneBackup(cfg: BackupCheckConfig): Promise<BackupStatus> {
-  const base = { key: cfg.key, label: cfg.label };
+export async function checkOneBackup(cfg: BackupCheckConfig): Promise<BackupStatus> {
+  const base = { key: cfg.key, label: cfg.label, targets: [] as BackupTarget[] };
   if (!cfg.path) {
     return {
       ...base,
@@ -461,6 +490,8 @@ async function checkOneBackup(cfg: BackupCheckConfig): Promise<BackupStatus> {
     const lines = content.trim().split(/\r?\n/);
     const timestampStr = lines[0]?.trim();
     const sizeStr = lines[1]?.trim();
+    base.targets = parseBackupTargets(lines.slice(2));
+    const failed = base.targets.filter((x) => !x.ok).map((x) => x.name);
     if (!timestampStr) {
       return {
         ...base,
@@ -471,6 +502,18 @@ async function checkOneBackup(cfg: BackupCheckConfig): Promise<BackupStatus> {
         sizeBytes: null,
         health: "critical",
         message: "Status-Datei vorhanden aber leer.",
+      };
+    }
+    if (timestampStr === "never") {
+      return {
+        ...base,
+        configured: true,
+        statusPath: cfg.path,
+        lastBackupAt: null,
+        ageHours: null,
+        sizeBytes: null,
+        health: "critical",
+        message: `Noch keine vollständige Sicherung. Fehlgeschlagen: ${failed.join(", ")}`,
       };
     }
     const ts = new Date(timestampStr);
@@ -491,16 +534,18 @@ async function checkOneBackup(cfg: BackupCheckConfig): Promise<BackupStatus> {
     const health: BackupStatus["health"] =
       ageHours > cfg.critAfterHours
         ? "critical"
-        : ageHours > cfg.warnAfterHours
+        : ageHours > cfg.warnAfterHours || failed.length > 0
           ? "warning"
           : "ok";
     const ageTxt = formatAgeHours(ageHours);
+    const failedTxt =
+      failed.length > 0 ? ` Fehlgeschlagen: ${failed.join(", ")}` : "";
     const message =
-      ageHours > cfg.critAfterHours
-        ? `Letzte erfolgreiche Sicherung ist ${ageTxt} alt — sofort prüfen!`
-        : ageHours > cfg.warnAfterHours
-          ? `Letzte Sicherung ist ${ageTxt} alt — der Job läuft offenbar nicht mehr.`
-          : `Letzte erfolgreiche Sicherung vor ${ageTxt}.`;
+      (ageHours > cfg.critAfterHours
+        ? `Letzte vollständige Sicherung vor ${ageTxt} — sofort prüfen!`
+        : ageHours > cfg.warnAfterHours && failed.length === 0
+          ? `Letzte Sicherung vor ${ageTxt} — der Job läuft offenbar nicht mehr.`
+          : `Letzte vollständige Sicherung vor ${ageTxt}.`) + failedTxt;
     return {
       ...base,
       configured: true,
@@ -528,7 +573,8 @@ async function checkOneBackup(cfg: BackupCheckConfig): Promise<BackupStatus> {
 /** Wertet alle konfigurierten Backups aus. Die DB ist immer dabei (zeigt
  *  sonst den Onboarding-Hinweis); das Medien-Backup erscheint nur, wenn
  *  BACKUP_MEDIA_STATUS_PATH gesetzt ist. Schwellen pro Typ:
- *    - DB (täglich):       gelb > 24h, rot > 72h
+ *    - DB (täglich):       gelb > 26h, rot > 72h (26 statt 24, damit weder
+ *      die Laufzeit des Jobs noch die Zeitumstellung Alarm auslöst)
  *    - Medien (wöchentl.):  gelb > 8 Tagen, rot > 10 Tagen
  */
 export async function checkBackups(): Promise<BackupStatus[]> {
@@ -537,7 +583,7 @@ export async function checkBackups(): Promise<BackupStatus[]> {
       key: "db",
       label: "DB-Backup",
       path: process.env.BACKUP_STATUS_PATH ?? null,
-      warnAfterHours: 24,
+      warnAfterHours: 26,
       critAfterHours: 72,
       setupHint:
         "Backup-Monitoring nicht aktiv. Setze BACKUP_STATUS_PATH und schreibe dort den Timestamp nach jedem pg_dump.",
