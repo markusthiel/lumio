@@ -29,6 +29,15 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-26
+
+A pull is enough, only the main server needs the update. If you use the backup scripts, install them again afterwards (see upgrade notes).
+
+### ⚠️ Upgrade notes
+Only if you use `scripts/lumio-backup.sh` or `scripts/lumio-media-sync.sh` (the old copies keep running, but without the fixes below):
+- Run the two `install` lines from `docs/BACKUP.md`, step 7, again.
+- The first run of the new script deletes the old database backups beyond your retention settings (by default 7 daily, 4 weekly and 6 monthly ones are kept). Raise `KEEP_DAILY`, `KEEP_WEEKLY` and `KEEP_MONTHLY` in `/etc/lumio-backup.env` first if you want to keep more.
+
 ### Added
 - **Mail when a backup is overdue or failed.** If you use the backup scripts or write a backup status file, Lumio now mails all super admins when a backup is overdue or a target fails: once when the problem appears, once when it becomes critical, then every 7 days until it works again. Installations where no backup ever ran get no mail.
 - The backup status in the super admin shows the result for each backup target.
