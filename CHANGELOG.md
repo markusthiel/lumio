@@ -29,6 +29,16 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-26
+
+Only the backup scripts and their documentation change. A pull is enough, no rebuild is needed for them. If you use `scripts/lumio-backup.sh`, run its `install` line from `docs/BACKUP.md`, step 7, again.
+
+### Fixed
+- **Backup script: a hanging upload no longer blocks the backup for good.** Each step now has a time limit (`RESTIC_TIMEOUT` in `/etc/lumio-backup.env`, default `1h`). After that the target counts as failed, the next target still runs, and you get the alert. Stale locks of an aborted run are removed.
+
+### Changed
+- `docs/BACKUP.md` now connects the database backup to Backblaze B2 through rclone, after restic's own B2 connection hung in one setup. Existing settings (`B2_RESTIC_REPO=b2:…`) keep working. To switch, set `B2_RESTIC_REPO=rclone:b2:lumio-db-backup/db`; the repository stays the same.
+
 ## [1.3.0] - 2026-12-26
 
 A pull is enough, only the main server needs the update. If you use the backup scripts, install them again afterwards (see upgrade notes).
