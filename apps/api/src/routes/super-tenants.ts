@@ -466,7 +466,6 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
               trialEndsAt: true,
               storageBytesUsed: true,
               storageAddonGib: true,
-              galleriesCount: true,
               readOnlySince: true,
               purgeScheduledFor: true,
               purgeDateAnnounced: true,
@@ -502,6 +501,13 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         },
       });
       if (!tenant) return reply.status(404).send({ error: "not_found" });
+
+      // Live gezählt und wie im Limit-Check (services/usage.ts): archivierte
+      // Galerien belegen keinen Platz im Plan. Die Spalte
+      // BillingSubscription.galleriesCount pflegt niemand.
+      const activeGalleries = await prisma.gallery.count({
+        where: { tenantId: tenant.id, status: { not: "archived" } },
+      });
 
       // Karenz berechnen wenn archiviert. Hilft dem UI ohne weitere
       // API-Calls anzuzeigen "Hard-Delete ab Tag X" oder "noch Y Tage".
@@ -543,7 +549,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
             trialEndsAt: sub.trialEndsAt,
             storageBytesUsed: Number(sub.storageBytesUsed),
             storageAddonGib: sub.storageAddonGib,
-            galleriesCount: sub.galleriesCount,
+            galleriesCount: activeGalleries,
             readOnlySince: sub.readOnlySince,
             marketingEmailsEnabled: sub.marketingEmailsEnabled,
             createdAt: sub.createdAt,
@@ -3262,7 +3268,6 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
           select: {
             storageBytesUsed: true,
             storageAddonGib: true,
-            galleriesCount: true,
             plan: {
               select: {
                 slug: true,
@@ -3271,6 +3276,10 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
               },
             },
           },
+        },
+        // Live, siehe GET /super/tenants/:id
+        _count: {
+          select: { galleries: { where: { status: { not: "archived" } } } },
         },
       },
     });
@@ -3299,7 +3308,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         addonGib,
         totalLimitGib: totalGib,
         usagePct: pct,
-        galleriesCount: sub?.galleriesCount ?? null,
+        galleriesCount: sub ? t._count.galleries : null,
       };
     });
 

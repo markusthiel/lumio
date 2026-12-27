@@ -29,6 +29,9 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Fixed
+- Super admin: the billing section of a studio showed an outdated number of galleries, usually 0. It now shows the current number of active galleries, counted the same way as for the plan limit. Archived galleries do not count. The plan limit itself was always checked correctly.
+
 ## [1.3.1] - 2026-12-26
 
 Only the backup scripts and their documentation change. A pull is enough, no rebuild is needed for them. If you use `scripts/lumio-backup.sh`, run its `install` line from `docs/BACKUP.md`, step 7, again.

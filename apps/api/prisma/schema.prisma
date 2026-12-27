@@ -1356,6 +1356,7 @@ model BillingSubscription {
   // fällt. Verhindert Mail-Spam bei jedem Sweep.
   storageWarnedAt    DateTime?
   bandwidthBytesUsed BigInt   @default(0)  // monatlich, wird zurückgesetzt
+  // Ungenutzt: wird nicht gepflegt. Galerien immer live zählen.
   galleriesCount     Int      @default(0)
 
   // Zusätzlich zum Plan-Speicher gekaufte 50-GiB-Packs. Wird in
