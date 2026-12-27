@@ -29,6 +29,14 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [1.3.3] - 2026-12-27
+
+A pull is enough, only the main server needs the update. Same code as 1.3.2.
+
+### Fixed
+- The tag `v1.3.2` was set one commit too early, so an installation from that tag reports version 1.3.1. The fix of 1.3.2 is included there. Please use 1.3.3 instead.
+- Included from 1.3.2: the billing section of a studio in the super admin shows the current number of active galleries instead of an outdated one.
+
 ## [1.3.2] - 2026-12-27
 
 A pull is enough, only the main server needs the update.
