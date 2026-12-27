@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [1.3.4] - 2026-12-27
+
+A pull is enough, only the main server needs the update.
+
 ### Fixed
 - Super admin: the note next to the end of a trial said "tomorrow" although the trial ended later the same day. It now follows the calendar day.
 
