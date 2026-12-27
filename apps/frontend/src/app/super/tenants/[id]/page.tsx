@@ -7,6 +7,7 @@ import {
   type SuperTenantDetail,
   type SuperTenantSubscription,
 } from "@/lib/api";
+import { calendarDaysUntil } from "@/lib/days-until";
 import { SuperShell } from "@/components/super/SuperShell";
 import { InviteOwnerDialog } from "@/components/super/InviteOwnerDialog";
 import { useFormat, useT} from "@/lib/i18n";
@@ -1906,9 +1907,8 @@ function formatPrice(fmt: Formatters, cents: number, currency: string): string {
 }
 
 function daysUntil(iso: string): string {
-  const ms = new Date(iso).getTime() - Date.now();
-  const days = Math.ceil(ms / (1000 * 60 * 60 * 24));
-  if (days < 0) return "abgelaufen";
+  const days = calendarDaysUntil(iso);
+  if (days === null) return "abgelaufen";
   if (days === 0) return "heute";
   if (days === 1) return "morgen";
   return `in ${days} Tagen`;
