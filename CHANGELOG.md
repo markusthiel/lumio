@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-27
+
+A pull is enough, only the main server needs the update.
+
 ### Fixed
 - Super admin: the billing section of a studio showed an outdated number of galleries, usually 0. It now shows the current number of active galleries, counted the same way as for the plan limit. Archived galleries do not count. The plan limit itself was always checked correctly.
 
