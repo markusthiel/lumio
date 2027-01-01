@@ -18,6 +18,7 @@
  */
 import { prisma } from "../db.js";
 import { logger } from "../logger.js";
+import { auditContext } from "./audit-context.js";
 
 export type AuditActorType =
   | "user"
@@ -62,9 +63,23 @@ export interface AuditLogInput {
  *   customer.login_link_throttled — zu viele Links für einen Kunden
  *   customer.* / customer_org.* — Kunden/Firmen angelegt, geändert, gelöscht, Freigaben
  *
+ *   billing.*                   — Abo und Zahlungen; was Stripe meldet, schreibt der Worker
+ *
  * Neue Aktionen einfach hinzufügen — das Schema verträgt freien Text.
+ * Routen ohne eigenen Aufruf: services/audit-routes.ts.
  */
 export async function logEvent(input: AuditLogInput): Promise<void> {
+  const ctx = auditContext.getStore();
+  if (ctx) ctx.logged = true;
+  // Only what the user did: a super admin's own events name them already.
+  const via =
+    input.actorType !== "user"
+      ? {}
+      : {
+          ...(ctx?.impersonatedBy && { impersonatedBy: ctx.impersonatedBy }),
+          ...(ctx?.apiToken && { via: "api_token" }),
+        };
+  const payload = { ...input.payload, ...via };
   try {
     await prisma.event.create({
       data: {
@@ -74,7 +89,7 @@ export async function logEvent(input: AuditLogInput): Promise<void> {
         action: input.action,
         targetType: input.targetType ?? null,
         targetId: input.targetId ?? null,
-        payload: (input.payload ?? null) as never,
+        payload: (Object.keys(payload).length > 0 ? payload : null) as never,
         ipAddress: input.ipAddress ?? null,
       },
     });

@@ -3028,6 +3028,8 @@ export const api = {
     );
   },
 
+  listAuditActions: () => request<{ actions: string[] }>("/events/actions"),
+
   // ---------------------------------------------------------------------
   // Super-Admin (Plattform-Operatoren). Eigene Auth, eigener Cookie.
   // ---------------------------------------------------------------------
@@ -3148,7 +3150,7 @@ export const api = {
   superAuditLog: (params: {
     tenantId?: string;
     actionPrefix?: string;
-    actorType?: "user" | "access" | "system" | "super_admin";
+    actorType?: "user" | "access" | "customer" | "system" | "super_admin";
     from?: string;
     to?: string;
     limit?: number;
@@ -3168,6 +3170,7 @@ export const api = {
         tenantSlug: string | null;
         actorType: string;
         actorId: string | null;
+        actorName: string | null;
         action: string;
         targetType: string | null;
         targetId: string | null;
@@ -5198,8 +5201,9 @@ export interface SuperTenantCreated {
 
 export interface AuditEvent {
   id: string;
-  actorType: "user" | "access" | "system";
+  actorType: string;
   actorId: string | null;
+  actorName: string | null;
   action: string;
   targetType: string | null;
   targetId: string | null;

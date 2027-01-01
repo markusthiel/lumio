@@ -25,6 +25,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { SuperShell } from "@/components/super/SuperShell";
+import { ACTION_LABELS, ACTOR_LABELS, actedVia } from "@/lib/audit-labels";
 import { useFormat, useT } from "@/lib/i18n";
 import { useErrorText } from "@/lib/error-i18n";
 
@@ -43,10 +44,15 @@ function AuditContent() {
   const errText = useErrorText();
   const t = useT();
   const [actorType, setActorType] = useState<
-    "" | "user" | "access" | "system" | "super_admin"
+    "" | "user" | "access" | "customer" | "system" | "super_admin"
   >("");
   const [actionPrefix, setActionPrefix] = useState("");
-  const [tenantId, setTenantId] = useState("");
+  // Preset by the link on the page of a studio.
+  const [tenantId, setTenantId] = useState(() =>
+    typeof window === "undefined"
+      ? ""
+      : new URLSearchParams(window.location.search).get("tenantId") ?? ""
+  );
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [rows, setRows] = useState<AuditRow[]>([]);
@@ -131,6 +137,7 @@ function AuditContent() {
             <option value="">{t("super.auditAll")}</option>
             <option value="user">user</option>
             <option value="access">access</option>
+            <option value="customer">customer</option>
             <option value="system">system</option>
             <option value="super_admin">super_admin</option>
           </select>
@@ -247,6 +254,7 @@ function AuditRowItem({ row }: { row: AuditRow }) {
   const t = useT();
   const fmt = useFormat();
   const [expanded, setExpanded] = useState(false);
+  const via = actedVia(row.payload);
   const hasDetails =
     !!row.payload || !!row.targetId || !!row.actorId || !!row.ipAddress;
 
@@ -288,10 +296,21 @@ function AuditRowItem({ row }: { row: AuditRow }) {
         </td>
         <td className="px-3 py-2 text-xs">
           <span className="inline-block px-1.5 py-0.5 rounded bg-surface-sunken text-ink-secondary font-mono">
-            {row.actorType}
+            {row.actorName ??
+              (ACTOR_LABELS[row.actorType] ? t(ACTOR_LABELS[row.actorType]) : row.actorType)}
           </span>
+          {via && <div className="mt-0.5 text-ink-tertiary">{t(via)}</div>}
         </td>
-        <td className="px-3 py-2 text-sm font-mono">{row.action}</td>
+        <td className="px-3 py-2 text-sm">
+          {ACTION_LABELS[row.action] ? (
+            <>
+              {t(ACTION_LABELS[row.action])}
+              <div className="text-xs font-mono text-ink-tertiary">{row.action}</div>
+            </>
+          ) : (
+            <span className="font-mono">{row.action}</span>
+          )}
+        </td>
         <td className="px-3 py-2 text-xs text-ink-tertiary">
           {row.targetType}
           {row.targetId && (

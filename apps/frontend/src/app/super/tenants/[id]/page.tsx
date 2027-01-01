@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
   api,
@@ -499,6 +500,12 @@ function TenantDetail() {
             {t("super.tdEdit")}
           </button>
         )}
+        <Link
+          href={`/super/audit?tenantId=${tenant.id}`}
+          className="mt-3 block text-ui-sm text-accent hover:text-accent-hover"
+        >
+          {t("super.tdAuditLink")}
+        </Link>
       </Section>
 
       <Section

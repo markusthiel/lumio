@@ -76,6 +76,8 @@ const openPortal = (billingOnly: boolean) => post("/billing/portal", billingOnly
 const stored = (status: string) => ({
   stripeSubscriptionId: "sub_1",
   stripePlanItemId: "si_1",
+  billingInterval: "monthly",
+  plan: { slug: "start" },
   status,
 });
 const inStripe = (status: string, owner: string | null = "t1", id = "sub_2") => ({

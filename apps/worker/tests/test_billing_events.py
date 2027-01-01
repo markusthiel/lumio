@@ -72,6 +72,7 @@ class FakeConn:
             "connect": {"tenantId": "t1", "detailsSubmitted": False},
             "event": None,
             "subscription_writes": [],
+            "audit": [],
             "newer_event": False,
         }
 
@@ -112,10 +113,15 @@ class FakeConn:
             s["connect"]["chargesEnabled"] = params[1]
             return Result([1])
         if any(t in sql for t in ("billing_subscriptions", "UPDATE tenants", "UPDATE galleries")):
+            if sql.startswith("SELECT status,"):
+                return Result([])  # as it was before, for the audit log
             if sql.startswith("SELECT"):
                 return Result([dict(SUBSCRIPTION)])
             s["subscription_writes"].append(sql)
             return Result([])
+        if sql.startswith("INSERT INTO events"):
+            s["audit"].append(params[1])
+            return Result([1])
         if "refundedSubscriptionIds" in sql:
             return Result([{"refunded": False}])
         if sql.startswith("SELECT id FROM tenants"):
@@ -268,6 +274,7 @@ def test_failed_invoice_does_not_change_the_subscription(conn, sent):
     invoice = {"id": "in_1", "customer": "cus_1", "subscription": "sub_1"}
     assert run(conn, "invoice.payment_failed", invoice, account=None)["tenant_id"] == "t1"
     assert conn.state["subscription_writes"] == []
+    assert conn.state["audit"] == ["billing.payment_failed"]
 
 
 def test_account_updated_syncs_the_connect_status(conn, sent):

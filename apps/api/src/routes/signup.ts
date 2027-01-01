@@ -29,6 +29,7 @@ import { config } from "../config.js";
 import { hashPassword, createSession } from "../services/auth.js";
 import { SESSION_COOKIE } from "../plugins/auth.js";
 import { getStripe, isStripeEnabled } from "../services/stripe-client.js";
+import { logEvent } from "../services/audit.js";
 import { verifyTurnstile } from "../services/turnstile.js";
 import { isDisposableEmail } from "../services/disposable-email.js";
 import { sendWelcomeMail } from "../services/notifier.js";
@@ -462,6 +463,17 @@ export async function registerSignupRoutes(app: FastifyInstance) {
     if (created) {
       reply.setCookie(SESSION_COOKIE, created.token, cookieOpts(30, req));
     }
+
+    await logEvent({
+      tenantId,
+      actorType: "user",
+      actorId: userId,
+      action: "tenant.signup",
+      targetType: "tenant",
+      targetId: tenantId,
+      payload: { plan: body.plan, interval: body.interval },
+      ipAddress: req.ip,
+    });
 
     // Welcome-Mail fire-and-forget — Response soll nicht auf SMTP warten
     // (3-5s Latenz waeren UX-Killer beim Checkout-Redirect).

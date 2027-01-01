@@ -76,6 +76,7 @@ import { registerAutoTagRoutes } from "./routes/auto-tags.js";
 import { registerWsRoutes } from "./routes/ws.js";
 import { registerCspRoutes } from "./routes/csp.js";
 import superAdminPlugin from "./plugins/super-admin.js";
+import auditPlugin from "./plugins/audit.js";
 import { startPeriodicSweeper, stopPeriodicSweeper } from "./services/sweeper.js";
 import { startUploadFinalizer, stopUploadFinalizer } from "./services/upload-finalize.js";
 import { registerRequestContext } from "./lib/request-context.js";
@@ -174,6 +175,7 @@ async function buildServer() {
   // Lumio-Plugins
   await app.register(authPlugin);
   await app.register(superAdminPlugin);
+  await app.register(auditPlugin);
 
   // Error handler.
   //

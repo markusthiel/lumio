@@ -2,6 +2,7 @@
  * Lumio API — Audit Routes
  *
  *   GET /events  — Studio-seitige Audit-Log-Liste, paginiert, filterbar.
+ *   GET /events/actions — the actions that occur in it, for the filter.
  *
  * Owner and admin only (tenant-wide log). Wir liefern Events nur aus
  * dem eigenen Tenant — auch Owner sehen NICHT die Events anderer Tenants.
@@ -22,6 +23,7 @@
 import type { FastifyInstance } from "fastify";
 
 import { prisma } from "../db.js";
+import { actorNames } from "../services/audit-actors.js";
 
 interface AuditCursor {
   c: string; // createdAt ISO
@@ -153,11 +155,14 @@ export async function registerAuditRoutes(app: FastifyInstance) {
         ? encodeCursor({ c: last.createdAt.toISOString(), i: last.id })
         : null;
 
+    const names = await actorNames(items, req.tenantId);
+
     return {
       events: items.map((e) => ({
         id: e.id,
         actorType: e.actorType,
         actorId: e.actorId,
+        actorName: (e.actorId && names.get(e.actorId)) || null,
         action: e.action,
         targetType: e.targetType,
         targetId: e.targetId,
@@ -167,5 +172,15 @@ export async function registerAuditRoutes(app: FastifyInstance) {
       })),
       nextCursor,
     };
+  });
+
+  app.get("/events/actions", async (req) => {
+    req.requireOwner();
+    const rows = await prisma.event.groupBy({
+      by: ["action"],
+      where: { tenantId: req.tenantId },
+      orderBy: { action: "asc" },
+    });
+    return { actions: rows.map((r) => r.action) };
   });
 }

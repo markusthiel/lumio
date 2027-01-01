@@ -106,6 +106,26 @@ _RENDITION_TASKS = {
 }
 
 
+def _log_event(
+    conn: psycopg.Connection, tenant_id: Any, action: str, payload: dict[str, Any]
+) -> None:
+    """An entry in the audit log of the studio. In the caller's transaction,
+    so a retried Stripe event does not leave two."""
+    conn.execute(
+        'INSERT INTO events ("tenantId", "actorType", "actorId", action, '
+        '"targetType", "targetId", payload) '
+        "VALUES (%s, 'system', 'billing', %s, 'tenant', %s, %s::jsonb)",
+        (tenant_id, action, str(tenant_id), json.dumps(payload)),
+    )
+
+
+def _trigger(event: dict[str, Any]) -> str:
+    """Who made Stripe do it: "request" for a request by a person (in Lumio,
+    the Stripe portal or the dashboard), "automatic" for Stripe itself, such
+    as a renewal or the end of a trial."""
+    return "request" if (event.get("request") or {}).get("id") else "automatic"
+
+
 def _reactivate(conn: psycopg.Connection, tenant_id: str) -> None:
     """The studio pays again: undoes everything billing did to it while it
     did not, and nothing else. A suspension by a super admin, a pending
@@ -178,13 +198,7 @@ def _reactivate(conn: psycopg.Connection, tenant_id: str) -> None:
         "galleriesRestored": len(galleries),
         "filesQueued": len(files),
     }
-    conn.execute(
-        'INSERT INTO events ("tenantId", "actorType", "actorId", action, '
-        '"targetType", "targetId", payload) '
-        "VALUES (%s, 'system', 'billing', 'tenant.reactivated_by_billing', "
-        "'tenant', %s, %s::jsonb)",
-        (tenant_id, tenant_id, json.dumps(details)),
-    )
+    _log_event(conn, tenant_id, "tenant.reactivated_by_billing", details)
     log.info("billing.tenant_reactivated", tenant_id=tenant_id, **details)
 
 
@@ -455,6 +469,19 @@ def _end_subscription(
         'WHERE "tenantId" = %s',
         (status, period_end, at, tenant_id),
     )
+    if stored["status"] != status:
+        _log_event(
+            conn,
+            tenant_id,
+            "billing.subscription_ended",
+            {
+                "status": status,
+                "previousStatus": stored["status"],
+                "reason": reason,
+                "accessUntil": period_end.isoformat() if period_end else None,
+                "trigger": _trigger(event),
+            },
+        )
     log.info(
         "stripe.subscription_ended",
         tenant_id=tenant_id,
@@ -565,6 +592,14 @@ def _sync_subscription(
             # Still past due: another event does not extend the access.
             past_due_since = stored["pastDueSince"]
 
+    # For the audit log. Not `stored`: it can be None for a studio that has a row.
+    before = conn.execute(
+        'SELECT status, "billingInterval" AS interval, "cancelAtPeriodEnd", '
+        '       "storageAddonGib", "stripeSubscriptionId" AS "subscriptionId", '
+        '       "planId"::text AS "planId" '
+        'FROM billing_subscriptions WHERE "tenantId" = %s',
+        (tenant_id,),
+    ).fetchone()
     conn.execute(
         '''
         INSERT INTO billing_subscriptions (
@@ -606,6 +641,36 @@ def _sync_subscription(
     )
     if status in ("active", "trialing"):
         _reactivate(conn, tenant_id)
+
+    after = {
+        "status": status,
+        "interval": billing_interval,
+        "cancelAtPeriodEnd": cancel_at_period_end,
+        "storageAddonGib": storage_addon_gib,
+        "subscriptionId": sub["id"],
+        "planId": str(plan["id"]),
+    }
+    changed = (
+        [key for key, value in after.items() if before[key] != value]
+        if before
+        else list(after)
+    )
+    if changed:
+        _log_event(
+            conn,
+            tenant_id,
+            "billing.subscription_updated",
+            {
+                "status": status,
+                "previousStatus": before["status"] if before else None,
+                "plan": plan["slug"],
+                "interval": billing_interval,
+                "cancelAtPeriodEnd": cancel_at_period_end,
+                "periodEnd": period_end.isoformat(),
+                "changed": [key.removesuffix("Id") for key in changed],
+                "trigger": _trigger(event),
+            },
+        )
 
     log.info(
         "stripe.subscription_synced",
@@ -725,6 +790,19 @@ def _handle_invoice_paid(
         and _utc(event["created"]) > stored["readOnlySince"]
     ):
         _reactivate(conn, tenant_id)
+    if (invoice.get("amount_paid") or 0) > 0:
+        _log_event(
+            conn,
+            tenant_id,
+            "billing.payment_succeeded",
+            {
+                "amountCents": invoice["amount_paid"],
+                "currency": invoice.get("currency"),
+                "invoice": invoice.get("number") or invoice["id"],
+                "billingReason": invoice.get("billing_reason"),
+                "trigger": _trigger(event),
+            },
+        )
     log.info(
         "stripe.invoice_paid",
         tenant_id=tenant_id,
@@ -747,6 +825,19 @@ def _handle_invoice_payment_failed(
 
     # Only logged: an invoice says nothing about the state of a subscription,
     # and Stripe sends customer.subscription.updated with the new status.
+    _log_event(
+        conn,
+        tenant_id,
+        "billing.payment_failed",
+        {
+            "amountCents": invoice.get("amount_due"),
+            "currency": invoice.get("currency"),
+            "invoice": invoice.get("number") or invoice["id"],
+            "billingReason": invoice.get("billing_reason"),
+            "attempt": invoice.get("attempt_count"),
+            "trigger": _trigger(event),
+        },
+    )
     log.warning(
         "stripe.invoice_payment_failed",
         tenant_id=tenant_id,
@@ -1254,6 +1345,7 @@ def enforce_limits() -> dict:
                 "billing.trial_expired_readonly",
                 tenant_id=str(row["tenantId"]),
             )
+            _log_event(conn, row["tenantId"], "billing.read_only", {"reason": "trial_expired"})
 
         # 1b) Stripe-Abo beendet (gekündigt/unbezahlt/pausiert) und Periode vorbei
         #     → read-only. Deckt die Fälle ab, die NICHT über den kartenlosen
@@ -1284,6 +1376,9 @@ def enforce_limits() -> dict:
                 "billing.subscription_ended_readonly",
                 tenant_id=str(row["tenantId"]),
             )
+            _log_event(
+                conn, row["tenantId"], "billing.read_only", {"reason": "subscription_ended"}
+            )
 
         # 1c) Past due for too long. pastDueSince is set and cleared with the
         # status; where it is not (an older worker, or the API, changed the
@@ -1311,6 +1406,7 @@ def enforce_limits() -> dict:
         counts["to_readonly"] += len(result)
         for row in result:
             log.warning("billing.past_due_readonly", tenant_id=str(row["tenantId"]))
+            _log_event(conn, row["tenantId"], "billing.read_only", {"reason": "past_due"})
 
         # 2) + 3) Read-only > 30 days. The subscription rows are locked first,
         # so a payment being recorded right now is waited for and wins.
@@ -1360,6 +1456,7 @@ def enforce_limits() -> dict:
                 "billing.tenant_suspended_inactive",
                 tenant_id=str(row["id"]),
             )
+            _log_event(conn, row["id"], "billing.suspended", {"reason": "read_only_30_days"})
 
         # 4) Paying, but still restricted: reactivated before all of this was
         # undone together, or a step of it failed.

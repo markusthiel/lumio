@@ -29,6 +29,16 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Added
+- **The audit log records far more.** New are billing (trial ended early, plan changes, checkouts, payments received and failed, changes of the subscription, read-only and suspension), two-factor sign-in switched on or off, studio settings, gallery passwords, sections and collaborators, tags, folders, collections, templates, print shop products and shipping, comments, ZIP downloads by visitors, uploads and upload links. Uploads, selections and sorting appear at most once every 15 minutes per person and gallery. Only the names of changed fields are stored, never their content such as passwords, comments or names of folders and tags.
+- Data protection: what visitors do in a gallery (downloads, comments, selections, uploads, print orders) is logged without their IP address and deleted after 90 days.
+- For payments and subscription changes the log says whether a person caused them or Stripe did it by itself (`trigger`: `request` or `automatic`).
+- Entries made while a super admin was signed in as the user, or with an API token, are marked as such.
+
+### Changed
+- Audit log: names instead of IDs, readable names for most events in all languages, and a filter with all events that occur in the log. The CSV export has a new column `actorName`.
+- Super admin: the audit log shows the names of studio users and super admins, but not those of visitors and customers of a studio. It can be filtered by customers, and is linked from the page of each studio.
+
 ## [1.3.4] - 2026-12-27
 
 A pull is enough, only the main server needs the update.

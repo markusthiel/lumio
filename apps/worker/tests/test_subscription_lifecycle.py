@@ -468,7 +468,9 @@ def test_replayed_events_change_nothing(studio):
     assert {**before, "updatedAt": 0} == {**after, "updatedAt": 0}
     assert studio.gallery_status(gallery) == "live"
     assert studio.sql(
-        'SELECT COUNT(*) AS n FROM events WHERE "tenantId" = %s', studio.id
+        'SELECT COUNT(*) AS n FROM events WHERE "tenantId" = %s '
+        "AND action = 'tenant.reactivated_by_billing'",
+        studio.id,
     )["n"] == 0
 
 
@@ -861,3 +863,51 @@ def test_scheduling_or_undoing_a_cancellation_does_not_lift_a_suspension(studio,
         assert studio.tenant["status"] == "suspended"
         assert studio.sub["readOnlySince"] == locked_since
         assert studio.gallery_status(gallery) == "archived"
+
+
+# --- the audit log -----------------------------------------------------------
+
+
+def audit(studio: Studio) -> list[tuple[str, dict]]:
+    rows = studio.conn.execute(
+        'SELECT action, payload FROM events WHERE "tenantId" = %s ORDER BY "createdAt"',
+        (studio.id,),
+    ).fetchall()
+    return [(row["action"], row["payload"]) for row in rows]
+
+
+def test_payments_are_in_the_audit_log(studio):
+    studio.sub_event("created", at=ago(minutes=30), status="trialing")
+    studio.event("invoice.payment_failed", studio.invoice(), at=ago(minutes=20))
+    studio.event("invoice.paid", {**studio.invoice(), "amount_paid": 9000}, at=ago(minutes=10))
+    studio.event("invoice.paid", {**studio.invoice(), "amount_paid": 0}, at=ago(minutes=5))
+    log = [(action, p) for action, p in audit(studio) if action.startswith("billing.payment")]
+    assert [action for action, _ in log] == ["billing.payment_failed", "billing.payment_succeeded"]
+    assert log[1][1]["amountCents"] == 9000
+    assert log[1][1]["trigger"] == "automatic"
+
+
+def test_only_changes_of_the_subscription_are_in_the_audit_log(studio):
+    studio.sub_event("created", at=ago(minutes=30), status="trialing")
+    studio.sub_event("updated", at=ago(minutes=20), status="active")
+    studio.sub_event("updated", at=ago(minutes=10), status="active")
+    studio.sub_event("deleted", at=ago(minutes=5), status="canceled")
+    log = [(action, p["previousStatus"], p["status"]) for action, p in audit(studio)
+           if action.startswith("billing.subscription")]
+    assert log[-2:] == [
+        ("billing.subscription_updated", "trialing", "active"),
+        ("billing.subscription_ended", "active", "canceled"),
+    ]
+
+
+def test_locks_are_in_the_audit_log_once(studio):
+    studio.set_sub(status="trialing", trialEndsAt=ago(days=1), stripeSubscriptionId=None)
+    studio.billing.enforce_limits()
+    studio.billing.enforce_limits()
+    studio.set_sub(readOnlySince=ago(days=31))
+    studio.billing.enforce_limits()
+    studio.billing.enforce_limits()
+    assert audit(studio) == [
+        ("billing.read_only", {"reason": "trial_expired"}),
+        ("billing.suspended", {"reason": "read_only_30_days"}),
+    ]

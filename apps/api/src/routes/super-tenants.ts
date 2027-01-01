@@ -59,6 +59,7 @@ import {
   revokeOpenTokens,
 } from "../services/setupToken.js";
 import { logEvent } from "../services/audit.js";
+import { actorNames } from "../services/audit-actors.js";
 import {
   sendMail,
   tmplOwnerSetup,
@@ -2886,7 +2887,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
   const auditLogQuerySchema = z.object({
     tenantId: z.string().uuid().optional(),
     actionPrefix: z.string().max(60).optional(),
-    actorType: z.enum(["user", "access", "system", "super_admin"]).optional(),
+    actorType: z.enum(["user", "access", "customer", "system", "super_admin"]).optional(),
     from: z.string().datetime().optional(),
     to: z.string().datetime().optional(),
     limit: z.coerce.number().int().min(1).max(100).default(25),
@@ -2963,6 +2964,8 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
     const nextCursor =
       hasMore && last ? `${last.createdAt.toISOString()}:${last.id}` : null;
 
+    const names = await actorNames(rows);
+
     return {
       events: rows.map((e) => ({
         id: e.id,
@@ -2973,6 +2976,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
         tenantSlug: e.tenant?.slug ?? null,
         actorType: e.actorType,
         actorId: e.actorId,
+        actorName: (e.actorId && names.get(e.actorId)) || null,
         action: e.action,
         targetType: e.targetType,
         targetId: e.targetId,
@@ -2997,7 +3001,7 @@ export async function registerSuperTenantRoutes(app: FastifyInstance) {
       by: ["action"],
       _count: { _all: true },
       orderBy: { _count: { action: "desc" } },
-      take: 100,
+      take: 500,
     });
     return {
       actions: grouped.map((g) => ({

@@ -42,6 +42,7 @@
  */
 import { enqueue, Queues } from "./queue.js";
 import { prisma } from "../db.js";
+import { VISITOR_ACTIONS, VISITOR_LOG_DAYS } from "./audit-routes.js";
 import { sendMail, tmplPreArchiveNotice} from "./mail.js";
 import { logEvent } from "./audit.js";
 import { writeMrrSnapshot } from "./mrr.js";
@@ -120,6 +121,8 @@ async function runOnce() {
     checkExpiringGalleries(),
     // Mail-Log auf 30 Tage begrenzen.
     pruneMailLog(),
+    // What visitors did in galleries: see services/audit-routes.ts.
+    pruneVisitorLog(),
     // Täglicher Super-Admin-Digest (nur SaaS), idempotent via PK(date).
     runDailyDigest(),
     // Overdue or failed system backups: mail to the super admins.
@@ -442,6 +445,22 @@ async function notifyArchiveScheduleReached() {
       { tenantId: t.id, name: t.name },
       "sweeper.archive_schedule_reached (super-admin action required)"
     );
+  }
+}
+
+/** Deletes what visitors did in galleries after VISITOR_LOG_DAYS. */
+export async function pruneVisitorLog() {
+  try {
+    const { count } = await prisma.event.deleteMany({
+      where: {
+        actorType: "access",
+        action: { in: VISITOR_ACTIONS },
+        createdAt: { lt: new Date(Date.now() - VISITOR_LOG_DAYS * 86_400_000) },
+      },
+    });
+    if (count > 0) logger.info({ count }, "sweeper.pruned_visitor_log");
+  } catch (err) {
+    logger.warn({ err }, "sweeper.prune_visitor_log_failed");
   }
 }
 

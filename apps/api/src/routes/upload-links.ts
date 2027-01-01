@@ -901,6 +901,17 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
 
       const body = unlockSchema.parse(req.body);
       const match = await verifyPassword(link.passwordHash, body.password);
+      await logEvent({
+        tenantId: link.gallery.tenantId,
+        actorType: "access",
+        actorId: null,
+        action: match ? "upload_link.unlock" : "upload_link.unlock.failed",
+        targetType: "upload_link",
+        targetId: link.id,
+        payload: { galleryId: link.gallery.id },
+        // Only to recognise somebody guessing the password.
+        ipAddress: match ? null : req.ip,
+      });
       if (!match) {
         return reply.status(401).send({ error: "wrong_password" });
       }

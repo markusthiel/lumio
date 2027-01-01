@@ -70,6 +70,8 @@ beforeEach(() => {
   m.sub = {
     stripeSubscriptionId: "sub_1",
     stripePlanItemId: "si_1",
+    billingInterval: "monthly",
+    plan: { slug: "start" },
     status: "past_due",
     readOnlySince: new Date(),
   };

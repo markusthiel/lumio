@@ -4,54 +4,12 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { api, type AuditEvent, type Gallery } from "@/lib/api";
+import { ACTION_LABELS, ACTOR_LABELS, actedVia } from "@/lib/audit-labels";
 import { useT } from "@/lib/i18n";
 import { PageHeader } from "@/components/studio/PageHeader";
 import { Button } from "@/components/ui";
 
 const PAGE_SIZE = 100;
-
-// Hübsche Labels für die meistgenutzten Aktionen. Unbekannte Aktionen
-// werden roh angezeigt — das ist ok, weil der Action-Name selbst schon
-// punktnotiert und einigermaßen lesbar ist.
-const ACTION_LABELS: Record<string, string> = {
-  "auth.login": "audit.actLogin",
-  "auth.login.failed": "audit.actLoginFailed",
-  "auth.login.totp": "audit.actLoginTotp",
-  "auth.login.totp.failed": "audit.actTotpFailed",
-  "auth.logout": "audit.actLogout",
-  "gallery.create": "audit.actGalleryCreate",
-  "gallery.update": "audit.actGalleryUpdate",
-  "gallery.delete": "audit.actGalleryDelete",
-  "gallery.files_linked": "audit.actGalleryFilesLinked",
-  "gallery.files_unlinked": "audit.actGalleryFilesUnlinked",
-  "tag.merge": "audit.actTagMerge",
-  "files.bulk_tags": "audit.actFilesBulkTags",
-  "file.delete": "audit.actFileDelete",
-  "file.bulk": "audit.actFileBulk",
-  "share.create": "audit.actShareCreate",
-  "share.delete": "audit.actShareDelete",
-  "share.unlock": "audit.actShareUnlock",
-  "share.unlock.failed": "audit.actUnlockFailed",
-  "selection.finalize": "audit.actSelectionFinalize",
-  "branding.create": "audit.actBrandingCreate",
-  "branding.update": "audit.actBrandingUpdate",
-  "branding.delete": "audit.actBrandingDelete",
-  "branding.set_default": "audit.actBrandingDefault",
-  "folder.update": "audit.actFolderUpdate",
-  "folder.delete": "audit.actFolderDelete",
-  "customers.enabled": "audit.actCustomersOn",
-  "customers.disabled": "audit.actCustomersOff",
-  "customer.created": "audit.actCustomerCreate",
-  "customer.invited": "audit.actCustomerInvite",
-  "customer.deleted": "audit.actCustomerDelete",
-  "customer.login": "audit.actCustomerLogin",
-  "customer.login_failed": "audit.actCustomerLoginFailed",
-  "customer.grant_added": "audit.actCustomerGrantAdd",
-  "customer.grant_removed": "audit.actCustomerGrantRemove",
-  "customer_org.created": "audit.actCustomerOrgCreate",
-};
-
-const ACTION_OPTIONS = Object.keys(ACTION_LABELS);
 
 export default function AuditPage() {
   const t = useT();
@@ -60,6 +18,8 @@ export default function AuditPage() {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [galleries, setGalleries] = useState<Gallery[]>([]);
+  // Only what occurs in this log.
+  const [actions, setActions] = useState<string[]>([]);
 
   // Filter
   const [galleryId, setGalleryId] = useState<string>("");
@@ -102,6 +62,10 @@ export default function AuditPage() {
         /* nicht-blockierend */
       }
     })();
+    api
+      .listAuditActions()
+      .then((r) => setActions(r.actions))
+      .catch(() => undefined);
   }, []);
 
   // Erste Page beim Mount + bei Filterwechsel. nextCursor MUSS aus den
@@ -116,12 +80,13 @@ export default function AuditPage() {
     // geladenen Events). Für den großen Export auf dem Server gibt's
     // eine TODO-Notiz in der Roadmap.
     const rows = [
-      ["timestamp", "action", "actorType", "actorId", "targetType", "targetId", "ipAddress", "payload"],
+      ["timestamp", "action", "actorType", "actorId", "actorName", "targetType", "targetId", "ipAddress", "payload"],
       ...events.map((e) => [
         e.createdAt,
         e.action,
         e.actorType,
         e.actorId ?? "",
+        e.actorName ?? "",
         e.targetType ?? "",
         e.targetId ?? "",
         e.ipAddress ?? "",
@@ -190,11 +155,14 @@ export default function AuditPage() {
               className="w-full rounded-md border border-line-subtle px-2 py-1.5 bg-surface-raised"
             >
               <option value="">{t("audit.all")}</option>
-              {ACTION_OPTIONS.map((a) => (
-                <option key={a} value={a}>
-                  {ACTION_LABELS[a] ? t(ACTION_LABELS[a]) : a}
-                </option>
-              ))}
+              {actions
+                .map((a) => ({ a, label: ACTION_LABELS[a] ? t(ACTION_LABELS[a]) : a }))
+                .sort((x, y) => x.label.localeCompare(y.label))
+                .map(({ a, label }) => (
+                  <option key={a} value={a}>
+                    {label}
+                  </option>
+                ))}
             </select>
           </div>
           <div>
@@ -274,7 +242,8 @@ function EventRow({
   const label = ACTION_LABELS[event.action] ? t(ACTION_LABELS[event.action]) : event.action;
 
   // Failure-Aktionen rot hinterlegen — die fallen beim Scrollen sofort auf
-  const failed = event.action.endsWith(".failed");
+  const failed = /[._]failed$/.test(event.action);
+  const via = actedVia(event.payload);
 
   // Galerie-Name aus payload.galleryId oder targetId rekonstruieren
   const galleryId =
@@ -299,12 +268,9 @@ function EventRow({
         </span>
       </td>
       <td className="p-2 whitespace-nowrap text-ink-secondary">
-        {event.actorType}
-        {event.actorId && (
-          <span className="text-ink-tertiary ml-1 font-mono">
-            ({event.actorId.slice(0, 8)}…)
-          </span>
-        )}
+        {event.actorName ??
+          (ACTOR_LABELS[event.actorType] ? t(ACTOR_LABELS[event.actorType]) : event.actorType)}
+        {via && <span className="text-ink-tertiary"> ({t(via)})</span>}
       </td>
       <td className="p-2 whitespace-nowrap text-ink-secondary">
         {gallery ? (

@@ -22,6 +22,7 @@ import type Stripe from "stripe";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../db.js";
+import { logEvent } from "../services/audit.js";
 import { config } from "../config.js";
 import { getTenantUsage } from "../services/usage.js";
 import { PLANS, STORAGE_ADDON, type PlanSlug } from "../services/plans.js";
@@ -284,6 +285,8 @@ export async function registerBillingRoutes(app: FastifyInstance) {
         stripeSubscriptionId: true,
         stripePlanItemId: true,
         status: true,
+        billingInterval: true,
+        plan: { select: { slug: true } },
       },
     });
 
@@ -378,6 +381,22 @@ export async function registerBillingRoutes(app: FastifyInstance) {
         },
         "billing.plan_changed_in_place"
       );
+      await logEvent({
+        tenantId: req.tenantId,
+        actorType: "user",
+        actorId: s.user.id,
+        action: "billing.plan_changed",
+        targetType: "tenant",
+        targetId: req.tenantId,
+        payload: {
+          plan: body.data.plan,
+          interval: body.data.interval,
+          previousPlan: existing.plan.slug,
+          previousInterval: existing.billingInterval,
+          duringTrial: existing.status === "trialing",
+        },
+        ipAddress: req.ip,
+      });
       return {
         upgraded: true,
         message: "Plan-Wechsel sofort wirksam. Rechnung folgt anteilig.",
@@ -413,6 +432,16 @@ export async function registerBillingRoutes(app: FastifyInstance) {
       },
     });
 
+    await logEvent({
+      tenantId: req.tenantId,
+      actorType: "user",
+      actorId: s.user.id,
+      action: "billing.checkout_started",
+      targetType: "tenant",
+      targetId: req.tenantId,
+      payload: { plan: body.data.plan, interval: body.data.interval },
+      ipAddress: req.ip,
+    });
     return { checkoutUrl: session.url, sessionId: session.id };
   });
 
@@ -425,7 +454,7 @@ export async function registerBillingRoutes(app: FastifyInstance) {
   // no_payment_method und sollen den regulären Checkout öffnen (der zahlt
   // ohnehin sofort ohne Trial).
   app.post("/billing/subscription/end-trial", async (req, reply) => {
-    req.requireOwner();
+    const s = req.requireOwner();
     if (!req.tenantId) {
       return reply.status(400).send({ error: "no_tenant" });
     }
@@ -449,6 +478,17 @@ export async function registerBillingRoutes(app: FastifyInstance) {
       { tenantId: req.tenantId, status: result.status },
       "billing.trial_ended_early"
     );
+    await logEvent({
+      tenantId: req.tenantId,
+      actorType: "user",
+      actorId: s.user.id,
+      action: "billing.trial_ended_early",
+      targetType: "tenant",
+      targetId: req.tenantId,
+      // past_due: the first payment did not go through.
+      payload: { status: result.status },
+      ipAddress: req.ip,
+    });
     return { started: true, status: result.status };
   });
 
@@ -460,7 +500,7 @@ export async function registerBillingRoutes(app: FastifyInstance) {
   // current_period läuft — nach Ablauf hat Stripe die Subscription
   // bereits gelöscht und der Tenant braucht einen kompletten Neu-Abo.
   app.post("/billing/subscription/reactivate", async (req, reply) => {
-    req.requireOwner();
+    const s = req.requireOwner();
     if (!req.tenantId) {
       return reply.status(400).send({ error: "no_tenant" });
     }
@@ -491,6 +531,15 @@ export async function registerBillingRoutes(app: FastifyInstance) {
       { tenantId: req.tenantId },
       "billing.subscription.reactivated"
     );
+    await logEvent({
+      tenantId: req.tenantId,
+      actorType: "user",
+      actorId: s.user.id,
+      action: "billing.cancellation_revoked",
+      targetType: "tenant",
+      targetId: req.tenantId,
+      ipAddress: req.ip,
+    });
     return { reactivated: true };
   });
 
