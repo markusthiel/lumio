@@ -59,6 +59,9 @@ export const de: LocaleDict = {
 
 
   apiError: {
+    noPaidPlan: "Zusätzlicher Speicher ist mit einem bezahlten Plan buchbar. In der Testphase geht das erst nach dem Start deines Abos.",
+    storageInUse: "Dein Studio belegt mehr Speicher, als danach übrig wäre. Lösche zuerst Dateien.",
+    paymentDeclined: "Die Zahlung hat nicht geklappt, es wurde nichts gebucht. Prüfe deine Zahlungsart im Stripe-Portal und versuche es noch einmal.",
     billingSuspended:
       "Dieses Studio ist wegen einer fehlenden Zahlung gesperrt. Wähle einen Plan, um es zu reaktivieren.",
     paymentProcessing:
@@ -1714,6 +1717,18 @@ export const de: LocaleDict = {
     originals: "Originale:",
     previews: "Vorschauen:",
     addonStorage: "Inklusive {n} GB Zusatz-Speicher",
+    packTitle: "Speicher dazubuchen",
+    packInfo: "{gb} GB pro Storage Pack für {price}. Jederzeit änderbar.",
+    packLess: "Ein Storage Pack weniger",
+    packMore: "Ein Storage Pack mehr",
+    packAmount: "{n} × Pack ({gb} GB)",
+    packReview: "Änderung prüfen",
+    packConfirmTitle: "Storage Packs ändern?",
+    packNone: "Kein zusätzlicher Speicher mehr",
+    packConfirmMore: "Den Anteil bis zur nächsten Abrechnung buchen wir sofort ab. Danach läuft der Speicher mit deinem Abo weiter, bis du ihn änderst.",
+    packConfirmLess: "Der Speicher wird sofort kleiner. Was du schon bezahlt hast, wird mit der nächsten Rechnung verrechnet.",
+    packBook: "Kostenpflichtig buchen",
+    packReduce: "Speicher verkleinern",
     activeGalleries: "Aktive Galerien",
     ofN: "von {n}",
     unlimited: "Unbegrenzt",
@@ -2251,6 +2266,7 @@ export const de: LocaleDict = {
     actBillingTrialEndedEarly: "Testphase vorzeitig beendet",
     actBillingCheckoutStarted: "Buchung gestartet",
     actBillingPlanChanged: "Plan gewechselt",
+    actBillingStoragePacksChanged: "Storage Packs geändert",
     actBillingCancellationRevoked: "Kündigung zurückgenommen",
     actBillingPortalOpened: "Zahlungsportal geöffnet",
     actBillingMarketingEmailsUpdated: "Marketing-Mails geändert",

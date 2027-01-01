@@ -12,6 +12,7 @@
  *
  * Sprint 2 ergänzt:
  *   POST   /billing/subscription       — Plan abonnieren → Stripe-Checkout
+ *   PUT    /billing/storage-packs      — Anzahl der Storage Packs ändern
  *   POST   /billing/subscription/cancel
  *   POST   /billing/subscription/reactivate — Geplante Kündigung zurücknehmen
  *   POST   /billing/portal             — Stripe-Customer-Portal-Link
@@ -25,7 +26,7 @@ import { prisma } from "../db.js";
 import { logEvent } from "../services/audit.js";
 import { config } from "../config.js";
 import { getTenantUsage } from "../services/usage.js";
-import { PLANS, STORAGE_ADDON, type PlanSlug } from "../services/plans.js";
+import { PLANS, STORAGE_ADDON, effectiveStorageBytes, type PlanSlug } from "../services/plans.js";
 import { getStripe, isStripeEnabled } from "../services/stripe-client.js";
 import {
   endTrialNow,
@@ -36,6 +37,12 @@ import {
   suspendedPortalConfiguration,
 } from "../services/stripe-service.js";
 import { enqueue, Queues } from "../services/queue.js";
+import {
+  MAX_STORAGE_PACKS,
+  StoragePackPriceMissing,
+  packsForInterval,
+  setStoragePacks,
+} from "../services/storage-packs.js";
 
 /**
  * Bestimmt die Origin (proto://host), zu der Stripe nach Checkout bzw.
@@ -369,6 +376,7 @@ export async function registerBillingRoutes(app: FastifyInstance) {
             id: existing.stripePlanItemId,
             price: priceId,
           },
+          ...(stored ? await packsForInterval(stripe, stored, body.data.interval) : []),
         ],
         proration_behavior: "create_prorations",
       });
@@ -444,6 +452,104 @@ export async function registerBillingRoutes(app: FastifyInstance) {
       ipAddress: req.ip,
     });
     return { checkoutUrl: session.url, sessionId: session.id };
+  });
+
+  // -------------------------------------------------------------------------
+  // PUT /billing/storage-packs
+  // -------------------------------------------------------------------------
+  // Sets how many storage packs the subscription has; 0 removes them. Only
+  // for a paid subscription: in the trial the storage would be free.
+  app.put("/billing/storage-packs", async (req, reply) => {
+    const s = req.requireOwner();
+    if (!req.tenantId) {
+      return reply.status(400).send({ error: "no_tenant" });
+    }
+    if (!isStripeEnabled()) {
+      return reply.status(503).send({ error: "billing_disabled" });
+    }
+    const body = z
+      .object({ packs: z.number().int().min(0).max(MAX_STORAGE_PACKS) })
+      .safeParse(req.body);
+    if (!body.success) {
+      return reply.status(400).send({ error: "invalid_input", issues: body.error.issues });
+    }
+    const { packs } = body.data;
+
+    const existing = await prisma.billingSubscription.findUnique({
+      where: { tenantId: req.tenantId },
+      select: { stripeSubscriptionId: true },
+    });
+    if (!existing?.stripeSubscriptionId) {
+      return reply.status(409).send({
+        error: "no_paid_plan",
+        message: "Zusätzlicher Speicher ist mit einem bezahlten Plan buchbar.",
+      });
+    }
+    // Stripe and not our database: the webhook can be late.
+    const stripe = getStripe();
+    const sub = await stripe.subscriptions.retrieve(existing.stripeSubscriptionId);
+    if (isPaymentMissing(sub.status)) {
+      return reply.status(409).send({
+        error: "open_invoice",
+        message: "Es ist noch eine Rechnung offen. Bezahle sie zuerst im Stripe-Portal.",
+      });
+    }
+    if (sub.status !== "active") {
+      return reply.status(409).send({
+        error: "no_paid_plan",
+        message: "Zusätzlicher Speicher ist mit einem bezahlten Plan buchbar.",
+      });
+    }
+
+    const usage = await getTenantUsage(req.tenantId);
+    const gib = packs * STORAGE_ADDON.gibPerUnit;
+    if (
+      gib < usage.storageAddonGib &&
+      usage.storageBytesUsed > effectiveStorageBytes(usage.plan, gib)
+    ) {
+      return reply.status(409).send({
+        error: "storage_in_use",
+        message: "Dein Studio belegt mehr Speicher, als danach übrig wäre. Lösche zuerst Dateien.",
+      });
+    }
+
+    let result: Awaited<ReturnType<typeof setStoragePacks>>;
+    try {
+      result = await setStoragePacks(stripe, sub, packs);
+    } catch (err) {
+      if (err instanceof StoragePackPriceMissing) {
+        req.log.error({ err }, "billing.storage_pack_price_missing");
+        return reply.status(500).send({ error: "price_not_configured" });
+      }
+      // Declined, or the bank wants a confirmation. Nothing was booked.
+      if ((err as { statusCode?: number }).statusCode === 402) {
+        req.log.info({ err, tenantId: req.tenantId }, "billing.storage_packs_declined");
+        return reply.status(402).send({
+          error: "payment_declined",
+          message: "Die Zahlung hat nicht geklappt, es wurde nichts gebucht.",
+        });
+      }
+      throw err;
+    }
+
+    // The webhook writes the same a few seconds later.
+    await prisma.billingSubscription.updateMany({
+      where: { tenantId: req.tenantId, stripeSubscriptionId: sub.id },
+      data: { storageAddonGib: gib, stripeStorageAddonItemId: result.itemId },
+    });
+    if (result.previous !== packs) {
+      await logEvent({
+        tenantId: req.tenantId,
+        actorType: "user",
+        actorId: s.user.id,
+        action: "billing.storage_packs_changed",
+        targetType: "tenant",
+        targetId: req.tenantId,
+        payload: { packs, previousPacks: result.previous, storageAddonGib: gib },
+        ipAddress: req.ip,
+      });
+    }
+    return { packs, storageAddonGib: gib };
   });
 
   // -------------------------------------------------------------------------

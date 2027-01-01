@@ -1702,6 +1702,14 @@ export const api = {
       body: JSON.stringify({ returnPath: returnPath ?? null }),
     }),
 
+  /** Sets the number of storage packs. More packs are charged at once; if
+   * the payment fails (402 payment_declined), nothing changes. */
+  setStoragePacks: (packs: number) =>
+    request<{ packs: number; storageAddonGib: number }>(`/billing/storage-packs`, {
+      method: "PUT",
+      body: JSON.stringify({ packs }),
+    }),
+
   /** Nimmt eine geplante Kündigung zurück. Die Stripe-Subscription
    * läuft normal weiter, kein neuer Checkout nötig. Nur möglich
    * solange das current_period noch läuft. */
@@ -5426,7 +5434,7 @@ export interface BillingPlan {
 
 export interface BillingPlansResponse {
   plans: BillingPlan[];
-  storageAddon: { gibPerUnit: number; priceMonthlyCents: number };
+  storageAddon: { gibPerUnit: number; priceMonthlyCents: number; priceYearlyCents: number };
   taxInclusive: boolean;
 }
 

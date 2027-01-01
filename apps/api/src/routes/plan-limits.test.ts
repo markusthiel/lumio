@@ -256,7 +256,7 @@ describe("team members", () => {
   const invite = { email: "new@example.test", name: "New", role: "member" };
 
   it("are limited, also with invites at the same time", async () => {
-    db.plan = "pro";
+    db.plan = "studio";
     db.users = [{ id: "u1" }, { id: "u2" }];
     const app = await buildApp();
     const res = await Promise.all(

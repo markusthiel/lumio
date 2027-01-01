@@ -21,12 +21,12 @@
  *  - Live-Berechnung jederzeit fuer 'aktuell'
  *  - Trend = letzte N Snapshots geliefert vom service
  *
- * Storage-Pack-Add-Ons sind NICHT in MRR enthalten (separat im
- * Stripe-Statement). Wenn das relevant wird: BillingSubscription.
- * storageAddonGib * Preis-pro-Pack.
+ * Gebuchte Storage Packs zählen zum Plan dazu. storageAddonGib ohne Stripe
+ * gibt es nur bei Gratis-Abos, und die sind hier ausgenommen.
  */
 import { prisma } from "../db.js";
 import { logger } from "../logger.js";
+import { STORAGE_ADDON } from "./plans.js";
 
 export interface MrrSnapshot {
   date: string; // YYYY-MM-DD UTC
@@ -49,6 +49,7 @@ export async function computeCurrentMrr(): Promise<MrrSnapshot> {
     select: {
       status: true,
       billingInterval: true,
+      storageAddonGib: true,
       plan: {
         select: {
           slug: true,
@@ -68,12 +69,15 @@ export async function computeCurrentMrr(): Promise<MrrSnapshot> {
 
   for (const sub of subs) {
     const monthlyContribution = (() => {
+      const packs = sub.storageAddonGib / STORAGE_ADDON.gibPerUnit;
       if (sub.billingInterval === "yearly") {
-        return sub.plan.priceYearlyCents
-          ? Math.round(sub.plan.priceYearlyCents / 12)
-          : 0;
+        const yearly =
+          (sub.plan.priceYearlyCents ?? 0) + packs * STORAGE_ADDON.priceYearlyCents;
+        return Math.round(yearly / 12);
       }
-      return sub.plan.priceMonthlyCents ?? 0;
+      return Math.round(
+        (sub.plan.priceMonthlyCents ?? 0) + packs * STORAGE_ADDON.priceMonthlyCents
+      );
     })();
 
     if (sub.status === "trialing") {

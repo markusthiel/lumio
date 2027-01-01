@@ -29,9 +29,14 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Added
+- Billing: owners can book extra storage on the billing page, and give it back. A storage pack is added to the running subscription and charged right away for the rest of the period. Booked packs count towards the MRR and move along when the plan changes between monthly and yearly.
+
 ### Changed
-- Plans: Solo now includes 25 active galleries instead of 10. Applies to existing studios as soon as the API restarts.
-- Plans: a storage pack now adds 200 GB instead of 50 GB, at the same price. Applies to new bookings; a pack that is already booked through Stripe gets the larger size with the next change of the subscription, e.g. its renewal. Installations without billing see no change.
+- Plans: Solo and Studio have no limit on active galleries any more. Studio includes 3 team members instead of 1, Pro 10 instead of 3.
+- Plans: a storage pack adds 200 GB instead of 50 GB, at the same price.
+
+The new limits apply to existing studios as soon as the API restarts. Installations without billing see no change.
 
 ## [1.7.0] - 2027-01-01
 

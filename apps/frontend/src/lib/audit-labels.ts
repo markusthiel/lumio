@@ -42,6 +42,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "billing.trial_ended_early": "audit.actBillingTrialEndedEarly",
   "billing.checkout_started": "audit.actBillingCheckoutStarted",
   "billing.plan_changed": "audit.actBillingPlanChanged",
+  "billing.storage_packs_changed": "audit.actBillingStoragePacksChanged",
   "billing.cancellation_revoked": "audit.actBillingCancellationRevoked",
   "billing.portal_opened": "audit.actBillingPortalOpened",
   "billing.marketing_emails_updated": "audit.actBillingMarketingEmailsUpdated",

@@ -388,9 +388,9 @@ export async function checkFeatureAvailable(
           error: "feature_requires_plan",
           message:
             usage.plan.teamMembers === 1
-              ? "Team-Accounts sind ab Pro-Plan verfügbar."
+              ? "Team-Accounts sind ab Studio-Plan verfügbar."
               : `Team-Member-Limit erreicht (${usage.teamMembers} / ${usage.plan.teamMembers}).`,
-          minPlan: "pro",
+          minPlan: usage.plan.teamMembers === 1 ? "studio" : "pro",
         };
       }
       return { ok: true };

@@ -60,6 +60,9 @@ export const fi = {
 
 
   apiError: {
+    noPaidPlan: "Lisätallennustilan voi tilata maksullisen paketin kanssa. Aloita kokeilujakson aikana ensin tilauksesi.",
+    storageInUse: "Studiosi käyttää enemmän tallennustilaa kuin jäljelle jäisi. Poista ensin tiedostoja.",
+    paymentDeclined: "Maksu ei onnistunut, eikä mitään tilattu. Tarkista maksutapasi Stripe-portaalissa ja yritä uudelleen.",
     billingSuspended:
       "Tämä studio on suljettu puuttuvan maksun vuoksi. Aktivoi se uudelleen valitsemalla paketti.",
     paymentProcessing:
@@ -1701,6 +1704,18 @@ export const fi = {
     originals: "Alkuperäiset:",
     previews: "Esikatselukuvat:",
     addonStorage: "Sisältää {n} GB lisätallennustilaa",
+    packTitle: "Lisää tallennustilaa",
+    packInfo: "{gb} GB tallennuspakettia kohti hintaan {price}. Voit muuttaa sitä milloin tahansa.",
+    packLess: "Yksi tallennuspaketti vähemmän",
+    packMore: "Yksi tallennuspaketti lisää",
+    packAmount: "{n} × paketti ({gb} GB)",
+    packReview: "Tarkista muutos",
+    packConfirmTitle: "Muutetaanko tallennuspaketteja?",
+    packNone: "Ei enää lisätallennustilaa",
+    packConfirmMore: "Veloitamme osuuden seuraavaan laskutukseen asti heti. Sen jälkeen tallennustila uusiutuu tilauksesi mukana, kunnes muutat sitä.",
+    packConfirmLess: "Tallennustila pienenee heti. Jo maksamasi osuus hyvitetään seuraavassa laskussa.",
+    packBook: "Tilaa ja maksa",
+    packReduce: "Pienennä tallennustilaa",
     activeGalleries: "Aktiiviset galleriat",
     ofN: "/ {n}",
     unlimited: "Rajoittamaton",
@@ -2238,6 +2253,7 @@ export const fi = {
     actBillingTrialEndedEarly: "Kokeilujakso päätetty etuajassa",
     actBillingCheckoutStarted: "Tilaaminen aloitettu",
     actBillingPlanChanged: "Paketti vaihdettu",
+    actBillingStoragePacksChanged: "Tallennuspaketteja muutettu",
     actBillingCancellationRevoked: "Irtisanominen peruttu",
     actBillingPortalOpened: "Maksuportaali avattu",
     actBillingMarketingEmailsUpdated: "Markkinointiviestit muutettu",

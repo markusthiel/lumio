@@ -7,10 +7,12 @@ import {
   ApiError,
   type BillingUsage,
   type BillingPlan,
+  type BillingPlansResponse,
   type BillingSubscriptionInfo,
   type AccountStorage,
 } from "@/lib/api";
 import { PageHeader } from "@/components/studio/PageHeader";
+import { StoragePackCard } from "@/components/studio/StoragePackCard";
 import { useT, useFormat} from "@/lib/i18n";
 import { Button, Card } from "@/components/ui";
 import { useCatalogText } from "@/lib/catalog-i18n";
@@ -39,6 +41,9 @@ export default function BillingPage() {
   const [storage, setStorage] = useState<AccountStorage | null>(null);
   const [plans, setPlans] = useState<BillingPlan[]>([]);
   const [taxInclusive, setTaxInclusive] = useState(false);
+  const [storageAddon, setStorageAddon] = useState<
+    BillingPlansResponse["storageAddon"] | null
+  >(null);
   const [sub, setSub] = useState<BillingSubscriptionInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -76,6 +81,7 @@ export default function BillingPage() {
       setUsage(u);
       setPlans(p.plans);
       setTaxInclusive(p.taxInclusive);
+      setStorageAddon(p.storageAddon);
       setSub(s);
       if (s?.billingInterval === "yearly" || s?.billingInterval === "monthly") {
         setInterval(s.billingInterval);
@@ -394,6 +400,18 @@ export default function BillingPage() {
           </div>
         )}
       </Card>
+
+      {/* Only for a paid plan: in the trial the storage would be free. */}
+      {storageAddon && !billingOnly && sub?.hasStripeId && sub.status === "active" && (
+        <StoragePackCard
+          key={usage.storageAddonGib}
+          addon={storageAddon}
+          bookedGib={usage.storageAddonGib}
+          yearly={sub.billingInterval === "yearly"}
+          taxInclusive={taxInclusive}
+          onChanged={load}
+        />
+      )}
 
       {/* Aktive Galerien */}
       <Card className="p-5">

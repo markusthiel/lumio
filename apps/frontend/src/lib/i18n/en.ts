@@ -60,6 +60,9 @@ export const en = {
 
 
   apiError: {
+    noPaidPlan: "Additional storage can be booked with a paid plan. During the trial, start your subscription first.",
+    storageInUse: "Your studio uses more storage than would be left. Delete files first.",
+    paymentDeclined: "The payment did not go through and nothing was booked. Check your payment method in the Stripe portal and try again.",
     billingSuspended:
       "This studio is suspended because of a missing payment. Choose a plan to reactivate it.",
     paymentProcessing:
@@ -1700,6 +1703,18 @@ export const en = {
     originals: "Originals:",
     previews: "Previews:",
     addonStorage: "Includes {n} GB add-on storage",
+    packTitle: "Add storage",
+    packInfo: "{gb} GB per storage pack for {price}. You can change it anytime.",
+    packLess: "One storage pack less",
+    packMore: "One storage pack more",
+    packAmount: "{n} × pack ({gb} GB)",
+    packReview: "Review change",
+    packConfirmTitle: "Change storage packs?",
+    packNone: "No additional storage any more",
+    packConfirmMore: "We charge the share until your next billing date right away. After that, the storage renews with your subscription until you change it.",
+    packConfirmLess: "The storage shrinks right away. What you have already paid is credited on your next invoice.",
+    packBook: "Book and pay",
+    packReduce: "Reduce storage",
     activeGalleries: "Active galleries",
     ofN: "of {n}",
     unlimited: "Unlimited",
@@ -2236,6 +2251,7 @@ export const en = {
     actBillingTrialEndedEarly: "Trial ended early",
     actBillingCheckoutStarted: "Checkout started",
     actBillingPlanChanged: "Plan changed",
+    actBillingStoragePacksChanged: "Storage packs changed",
     actBillingCancellationRevoked: "Cancellation withdrawn",
     actBillingPortalOpened: "Payment portal opened",
     actBillingMarketingEmailsUpdated: "Marketing emails changed",

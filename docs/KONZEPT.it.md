@@ -424,9 +424,9 @@ I piani effettivamente implementati (fonte: `apps/api/src/services/plans.ts`):
 | Piano   | Archiviazione | Gallerie attive | Profili branding | Dominio personalizzato | Team  | Watermark | Prezzo/mese |
 | ------ | -------- | --------------- | ---------------- | ------------- | ----- | --------- | ----------- |
 | Start  | 150 GB   | 5               | –                | no          | 1     | no      | 9 €         |
-| Solo   | 500 GB   | 25              | –                | no          | 1     | no      | 19 €        |
-| Studio | 1.000 GB | 50              | 1                | 1             | 1     | sì      | 39 €         |
-| Pro    | 3.000 GB | illimitate      | 5                | illimitati    | fino a 3 | sì      | 89 €        |
+| Solo   | 500 GB   | illimitate      | –                | no          | 1     | no      | 19 €        |
+| Studio | 1.000 GB | illimitate      | 1                | 1             | fino a 3 | sì      | 39 €         |
+| Pro    | 3.000 GB | illimitate      | 5                | illimitati    | fino a 10 | sì      | 89 €        |
 
 In più un **trial di 14 giorni** (100 GB, 10 gallerie, accesso completo) e un **add-on di archiviazione** (+200 GB per +9 €/mese). Il pagamento annuale è ~17% più economico (2 mesi gratis).
 

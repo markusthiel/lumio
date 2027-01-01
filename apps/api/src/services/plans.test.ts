@@ -8,7 +8,8 @@ describe("plans", () => {
     for (let i = 1; i < paid.length; i++) {
       expect(paid[i].priceMonthlyCents).toBeGreaterThan(paid[i - 1].priceMonthlyCents);
       expect(paid[i].storageGib).toBeGreaterThan(paid[i - 1].storageGib);
-      expect(paid[i].activeGalleries).toBeGreaterThan(paid[i - 1].activeGalleries);
+      expect(paid[i].activeGalleries).toBeGreaterThanOrEqual(paid[i - 1].activeGalleries);
+      expect(paid[i].teamMembers).toBeGreaterThanOrEqual(paid[i - 1].teamMembers);
     }
   });
 

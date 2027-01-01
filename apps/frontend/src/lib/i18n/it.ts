@@ -57,6 +57,9 @@ export const it: LocaleDict = {
 
 
   apiError: {
+    noPaidPlan: "Lo spazio aggiuntivo è disponibile con un piano a pagamento. Durante la prova, avvia prima il tuo abbonamento.",
+    storageInUse: "Il tuo studio occupa più spazio di quanto ne resterebbe. Elimina prima dei file.",
+    paymentDeclined: "Il pagamento non è riuscito e non è stato ordinato nulla. Controlla il metodo di pagamento nel portale Stripe e riprova.",
     billingSuspended:
       "Questo studio è sospeso per un pagamento mancante. Scegli un piano per riattivarlo.",
     paymentProcessing:
@@ -1709,6 +1712,18 @@ export const it: LocaleDict = {
     originals: "Originali:",
     previews: "Anteprime:",
     addonStorage: "Include {n} GB di archiviazione aggiuntiva",
+    packTitle: "Aggiungi spazio",
+    packInfo: "{gb} GB per pacchetto di archiviazione a {price}. Modificabile in qualsiasi momento.",
+    packLess: "Un pacchetto di archiviazione in meno",
+    packMore: "Un pacchetto di archiviazione in più",
+    packAmount: "{n} × pacchetto ({gb} GB)",
+    packReview: "Verifica la modifica",
+    packConfirmTitle: "Modificare i pacchetti di archiviazione?",
+    packNone: "Nessuno spazio aggiuntivo",
+    packConfirmMore: "Addebitiamo subito la quota fino alla prossima fatturazione. Poi lo spazio si rinnova con il tuo abbonamento finché non lo modifichi.",
+    packConfirmLess: "Lo spazio si riduce subito. Quanto hai già pagato viene scalato dalla prossima fattura.",
+    packBook: "Ordina e paga",
+    packReduce: "Riduci lo spazio",
     activeGalleries: "Gallerie attive",
     ofN: "di {n}",
     unlimited: "Illimitato",
@@ -2246,6 +2261,7 @@ export const it: LocaleDict = {
     actBillingTrialEndedEarly: "Prova terminata in anticipo",
     actBillingCheckoutStarted: "Acquisto avviato",
     actBillingPlanChanged: "Piano cambiato",
+    actBillingStoragePacksChanged: "Pacchetti di archiviazione modificati",
     actBillingCancellationRevoked: "Disdetta annullata",
     actBillingPortalOpened: "Portale pagamenti aperto",
     actBillingMarketingEmailsUpdated: "E-mail di marketing modificate",

@@ -60,6 +60,9 @@ export const fr = {
 
 
   apiError: {
+    noPaidPlan: "Le stockage supplémentaire est disponible avec un forfait payant. Pendant l'essai, démarrez d'abord votre abonnement.",
+    storageInUse: "Votre studio utilise plus de stockage qu'il n'en resterait. Supprimez d'abord des fichiers.",
+    paymentDeclined: "Le paiement n'a pas abouti et rien n'a été commandé. Vérifiez votre moyen de paiement dans le portail Stripe et réessayez.",
     billingSuspended:
       "Ce studio est suspendu en raison d'un paiement manquant. Choisissez un forfait pour le réactiver.",
     paymentProcessing:
@@ -1700,6 +1703,18 @@ export const fr = {
     originals: "Originaux :",
     previews: "Aperçus :",
     addonStorage: "Comprend un stockage supplémentaire {n} Go",
+    packTitle: "Ajouter du stockage",
+    packInfo: "{gb} Go par pack de stockage pour {price}. Modifiable à tout moment.",
+    packLess: "Un pack de stockage en moins",
+    packMore: "Un pack de stockage en plus",
+    packAmount: "{n} × pack ({gb} Go)",
+    packReview: "Vérifier la modification",
+    packConfirmTitle: "Modifier les packs de stockage ?",
+    packNone: "Plus de stockage supplémentaire",
+    packConfirmMore: "Nous débitons immédiatement la part jusqu'à votre prochaine facturation. Ensuite, le stockage se renouvelle avec votre abonnement jusqu'à ce que vous le modifiiez.",
+    packConfirmLess: "Le stockage est réduit immédiatement. Ce que vous avez déjà payé est déduit de votre prochaine facture.",
+    packBook: "Commander et payer",
+    packReduce: "Réduire le stockage",
     activeGalleries: "Galeries actives",
     ofN: "de {n}",
     unlimited: "Illimité",
@@ -2236,6 +2251,7 @@ export const fr = {
     actBillingTrialEndedEarly: "Essai terminé plus tôt",
     actBillingCheckoutStarted: "Souscription commencée",
     actBillingPlanChanged: "Formule changée",
+    actBillingStoragePacksChanged: "Packs de stockage modifiés",
     actBillingCancellationRevoked: "Résiliation annulée",
     actBillingPortalOpened: "Portail de paiement ouvert",
     actBillingMarketingEmailsUpdated: "E-mails marketing modifiés",
