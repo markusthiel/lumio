@@ -180,3 +180,54 @@ A studio can put curated pages of galleries under `/p/<slug>` and make one publi
 | Customer gallery links           | works on the domain of the studio that owns the gallery |
 
 The methods are combinable — one tenant can have a custom domain AND a wildcard subdomain AND a mobile header at the same time.
+
+## Super admin
+
+```bash
+docker compose exec api npm run create-super-admin -- \
+  --email=ops@your-domain.com \
+  --password=atleast12chars \
+  --name="Ops"
+```
+
+Password: at least 12 characters. Run the same command with an existing e-mail address to change that password; this signs the super admin out everywhere, and so does `--disable-2fa` below.
+
+**Two-factor login (recommended).** Log in at `/super/login`, open *My account* and turn on two-factor login (TOTP, with backup codes). To make it mandatory for every super admin, set `SUPER_ADMIN_REQUIRE_2FA=true` in `.env` and restart the API. A super admin without a second factor then only reaches the setup page until it's done. After five wrong codes, each further attempt has to wait, from 30 seconds up to 15 minutes. If an authenticator and its backup codes are lost:
+
+```bash
+docker compose exec api npm run create-super-admin -- \
+  --email=ops@your-domain.com --disable-2fa
+```
+
+## Email
+
+For gallery invitations, password resets and notifications you need SMTP:
+
+```bash
+SMTP_HOST=smtp.your-mail.com
+SMTP_PORT=587
+SMTP_SECURE=false                    # STARTTLS, true for SMTPS on port 465
+SMTP_USER=noreply@your-domain.com
+SMTP_PASSWORD=...
+SMTP_FROM="Lumio <noreply@your-domain.com>"
+SMTP_REPLY_TO="Support <support@your-domain.com>"   # optional, see below
+SUPPORT_EMAIL=support@your-domain.com               # optional, see below
+FEEDBACK_EMAIL=feedback@your-domain.com             # optional, see below
+LEAD_ADMIN_EMAIL=ops@your-domain.com
+```
+
+**Reply-To:** If `SMTP_FROM` is a no-reply address without a mailbox behind it, replies bounce. Set `SMTP_REPLY_TO` to a monitored address (real mailbox or forwarding). Without it, no Reply-To header is set.
+
+**Contact addresses in system emails:** Lumio adapts the wording of its emails to what is actually configured — it never promises a reply channel that does not exist:
+
+| Configuration | What the emails say |
+|---|---|
+| `SMTP_REPLY_TO` set | "Just reply to this email or write to …" |
+| only `SUPPORT_EMAIL` set | "Write to us at …" |
+| neither | no contact address at all |
+
+`SUPPORT_EMAIL` falls back to the address from `SMTP_REPLY_TO`, `FEEDBACK_EMAIL` falls back to `SUPPORT_EMAIL`. Both expect a bare address without a display name.
+
+If `SMTP_HOST` stays empty, everything runs in no-op mode – emails aren't sent, the rest works normally.
+
+Recommended providers: **Postmark** (transactional, high deliverability), **Mailjet** (EU servers, GDPR), **SES** (cheap, AWS-bound).

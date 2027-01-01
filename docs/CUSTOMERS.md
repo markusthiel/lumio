@@ -10,7 +10,7 @@ Customer accounts are an addition. Gallery links, personal shares and page passw
 
 *Studio → Customers*, switch **Customer accounts** on. It is off by default, so `/c` does not exist for studios that don't use it. Owners and admins manage customers.
 
-Customers sign in at `/c` on your studio's public domain: in single mode the one domain of your instance, in SaaS mode your studio subdomain or custom domain. The address is shown on the customers page.
+Customers sign in at `/c` on your studio's public domain: in single mode the one domain of your instance, in multi mode your studio subdomain or custom domain. The address is shown on the customers page.
 
 **Mail delivery:** sign-in links are sent by email. Without SMTP configured, inviting a customer shows you the link to pass on yourself (valid for 7 days, works once). Customers then can't request a new link on their own; send them a new one from the customers page.
 
@@ -64,19 +64,9 @@ A gallery opened from the portal shows a link back to where the customer came fr
 - The answer to a link request is always the same, whether the address has an account or not. Requests are limited per IP address and per customer.
 - A session lasts **30 days**. The customer cookie is httpOnly and only valid on your domain; a session of one studio never works on another studio's domain.
 - A gallery opened through the portal stays open only while the customer is signed in and still has the share: taking it away, disabling the customer or signing out closes it on the next request.
-- Sign-ins, failed links and changes go to the audit log (*Audit*). In SaaS mode, failed customer sign-ins also appear in the super admin's security overview.
+- Sign-ins, failed links and changes go to the audit log (*Audit*). In multi mode, failed customer sign-ins also appear in the super admin's security overview.
 
-**Stored data:** name, email address, company, last sign-in, and sessions (IP address, browser) until they expire. For SaaS customers this is covered by the data processing agreement.
-
-## Plans (SaaS)
-
-| Plan | Customer accounts | Companies |
-|---|---|---|
-| Self-hosted | yes | yes |
-| Trial | yes | yes |
-| Start, Solo | no | no |
-| Studio | yes | no |
-| Pro | yes | yes |
+**Stored data:** name, email address, company, last sign-in, and sessions (IP address, browser) until they expire.
 
 ## API
 

@@ -218,34 +218,6 @@ Lösung: Admin neu anlegen, das Script ist idempotent (überschreibt existierend
 
 ---
 
-## SaaS-Mode-Probleme
-
-### `price_not_configured` beim Sign-up
-
-Die Stripe-Pläne wurden noch nicht angelegt. Einmal:
-
-```bash
-docker compose exec api npm run stripe-bootstrap
-```
-
-Voraussetzung: `STRIPE_SECRET_KEY` muss in `.env` gesetzt sein (mit `sk_test_...` für Test-Modus).
-
-Das Script ist idempotent, kann mehrfach laufen. Legt drei Plans (Solo, Studio, Pro) + Storage-Pack in Stripe an und schreibt die Price-IDs in die Lumio-DB.
-
-### Stripe-Webhooks kommen nicht an
-
-Im Stripe Dashboard → Developers → Webhooks prüfen:
-
-- Endpoint-URL korrekt: `https://deine-domain.de/api/v1/billing/webhook`
-- Events abonniert: mindestens `customer.subscription.*`, `invoice.paid`, `invoice.payment_failed`, `checkout.session.completed`
-- Signing-Secret in `.env` als `STRIPE_WEBHOOK_SECRET`
-- Print-Shop-Zahlungen: zweiter Endpoint für verbundene Konten mit `STRIPE_CONNECT_WEBHOOK_SECRET`, siehe [PRINT_SHOP.de.md](PRINT_SHOP.de.md#online-zahlung-stripe-connect)
-- API-Container neu starten nach .env-Änderung: `docker compose up -d api`
-
-Test: im Stripe Dashboard kann man Test-Events triggern und sieht ob Lumio sie annimmt.
-
----
-
 ## Performance-Probleme
 
 ### Upload langsam

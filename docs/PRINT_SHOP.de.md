@@ -57,14 +57,14 @@ Adapter gegen geratene Endpoints zu bauen wäre wertloser Code, der in
 Produktion bricht. Deshalb bleiben diese Provider bewusst als Stub, bis ein
 konkreter Partner-Zugang inkl. Doku vorliegt.
 
-## Aktivierung (SaaS vs. Self-Hosted)
+## Aktivierung (Multi-Mode und Single-Mode)
 
 Es gibt **zwei Ebenen**:
 
 1. **Feature-Flag `print_shop`** — schaltet den Print-Shop-Bereich für einen Tenant frei.
 2. **Provider-Aktivierung** — welche Labs plattformweit angeboten werden.
 
-| | SaaS / Multi-Mode | Self-Hosted (Single-Mode) |
+| | Multi-Mode | Single-Mode |
 |---|---|---|
 | Feature-Flag | Super-Admin-UI, pro Tenant | `FEATURES_ENABLED=print_shop` in der `.env` |
 | Provider | Super-Admin-UI (`/super/print-providers`) | `PRINT_PROVIDERS_ENABLED=prodigi,gelato` in der `.env` |
@@ -111,7 +111,7 @@ verbunden hat (Print-Shop → Einstellungen). Das funktioniert mit und ohne
 
 Fehlt einer der drei Werte, bietet der Checkout nur die Zahlung auf Rechnung
 an, und das Studio sieht einen Hinweis in den Einstellungen. Der Endpoint für
-Abos (`STRIPE_WEBHOOK_SECRET`, siehe [SAAS_MODE.de.md](SAAS_MODE.de.md)) ist
+Abos (`STRIPE_WEBHOOK_SECRET`) ist
 ein zweiter Endpoint mit derselben URL und eigenem Secret.
 
 **Was mit einer Bestellung passiert**
@@ -158,11 +158,6 @@ docker compose exec api npm run print-payments-reconcile
   Bis dahin steht auf der Bestätigungsseite, dass die Zahlung bestätigt wird
   oder dass sie nicht durchgegangen ist. Nimmt das Studio eine solche
   Bestellung mit Zahlung bei Lieferung an, geht die Mail in diesem Moment raus.
-- **Testphase ohne hinterlegte Karte (SaaS-Modus).** Ein solches Studio kann
-  keine Mails an Personen außerhalb des Studios schicken, also auch nicht an
-  Käufer. Bestellungen und die Mails an das Studio laufen normal, der Käufer
-  sieht aber nur die Bestätigungsseite. Installationen ohne Abrechnung sind
-  nicht betroffen.
 - **Länder.** Eine Versandart liefert nur in die Länder, die bei ihr
   eingetragen sind; eine leere Liste heißt alle Länder und ist die Vorgabe.
   Das Formular nimmt nur ISO-Codes aus zwei Buchstaben an, also `GB` statt

@@ -2,7 +2,7 @@
 
 # Lumio — Roadmap
 
-Stand: Juni 2026. Lebendiges Dokument — Priorisierung kann sich verschieben. Der App-Kern ist gebaut und in Produktion; die SaaS-Variante läuft live unter lumio-cloud.de.
+Stand: Juni 2026. Lebendiges Dokument — Priorisierung kann sich verschieben. Der App-Kern ist gebaut und in Produktion.
 
 ---
 
@@ -103,16 +103,6 @@ Stand: Juni 2026. Lebendiges Dokument — Priorisierung kann sich verschieben. D
 - [ ] Automatisches TLS für Custom Domains (aktuell: Caddy muss manuell konfiguriert sein)
 - [ ] DNS-Verifizierung (TXT-Record-Challenge)
 
-### Multi-Tenancy & Billing (Hosted Mode) ✅
-
-Vollständig gebaut — ausführliche Details in Phase 5.
-
-- [x] Plan-Definitionen (`services/plans.ts`) + Seed-Migration
-- [x] Stripe-Integration: Checkout, Webhooks, Customer Portal (`routes/billing.ts`)
-- [x] Usage-Tracking-Cronjob (`worker/tasks/billing.py`, Storage + Bandwidth)
-- [x] Limit-Enforcement bei Upload + Galerie/Custom-Domain/Branding
-- [x] Self-Service-Tenant-Registrierung (`routes/signup.ts`)
-
 ### Collaboration
 
 - [ ] Team-Voting (mehrere Personen pro Access-Token)
@@ -174,90 +164,6 @@ Vollständig gebaut — ausführliche Details in Phase 5.
 - [ ] SSO (SAML, OIDC)
 - [ ] Activity Log mit Compliance-Export
 - [ ] Per-Folder-Permissions
-
----
-
-## Phase 5 — Cloud-Variante (SaaS-Erweiterung)
-
-**Ziel:** Lumio als Managed Service unter `lumio-cloud.de` mit Self-
-Service-Sign-Up und automatischer Abrechnung. Der App-Kern bleibt
-weiter source-available (FSL) und self-hostbar — diese Phase betrifft nur den
-Hosted-Service-Layer obendrauf. **Status: live unter lumio-cloud.de.**
-
-### Plan-Modell & Limits ✅ (Commit `e15c5bc`)
-
-- [x] Plan-Definitionen (Start €9, Solo €19, Studio €39, Pro €89; + 14-Tage-Trial)
-      als zentrales Modul in `services/plans.ts`
-- [x] Live-Aggregation des Storage-Verbrauchs ohne Counter-Drift
-- [x] Limit-Enforcement in den existierenden Routes:
-      Upload-Init, Galerie-Create, Custom-Domain, Branding
-- [x] BillingSubscription-Tabelle mit storageAddonGib + readOnlySince
-- [x] Migration mit Seed der 3 Pläne + Auto-Pro-Subscription für
-      existierende Tenants
-- [x] Studio-Seite `/studio/billing` mit Plan + Storage-Bar +
-      Galerien-Bar + Feature-Übersicht + Plan-Vergleich
-- [x] Storage-Banner oben in jeder Studio-Page bei >80% Storage,
-      Trial-Ende <3 Tage oder Read-only-Modus
-- [x] 402-Dialog beim Upload mit Link zur Plan-Seite
-- [x] Feature-Gates: Custom-Domain + Branding-Settings disabled
-      und mit Plan-Hinweis wenn nicht abgedeckt
-- [x] Gated über `BILLING_ENABLED` env — Self-Hosted ohne Billing
-      läuft komplett unverändert
-
-### Domain-Trennung App ↔ Marketing
-
-- [x] App-Code-Stellen mit hardcoded `lumio-cloud.de` auf
-      `studio.lumio-cloud.de` umgestellt (Plugin-Defaults Lightroom
-      und Capture-One, README-Beispiele, Code-Kommentare)
-- [x] Caddy-Doku auf neue Domain. Plus Notiz dass die Marketing-
-      Seiten in eigenen Repos leben.
-- [x] MULTI_TENANT.md: App-Referenzen auf studio.lumio-cloud.de,
-      Tenant-Subdomains bleiben bewusst auf `*.lumio-cloud.de`
-      (DNS-Wildcard ist getrennt von Marketing-Site-Root)
-- [x] DNS: `studio.lumio-cloud.de` zeigt auf den App-Server
-- [x] Caddy serviert App-Domain + Wildcard `*.lumio-cloud.de`
-- [x] Tenant-Subdomain-Frage entschieden: `<slug>.lumio-cloud.de`
-      via acme-dns-Wildcard
-
-### Stripe-Integration ✅
-
-Gebaut in `routes/billing.ts` + `services/stripe-service.ts`/`stripe-client.ts`:
-
-- [x] `POST /billing/subscription` — Checkout-Session mit 14-Tage-Trial
-- [x] `POST /billing/portal` — Customer-Portal (Karte/Plan/Kündigung)
-- [x] `POST /billing/webhook` — signature-verified; verarbeitet
-      `checkout.session.completed`, `customer.subscription.updated/deleted`,
-      `invoice.paid`, `invoice.payment_failed`
-- [x] `/billing/plans`, `/billing/usage`, Reactivate-Route
-- [x] Storage-Add-on + Zahlungsmethoden (über Stripe)
-- [ ] Operativ je Deployment: Stripe-Produkte/Prices bootstrappen
-      (`docker compose exec api npm run stripe-bootstrap`)
-
-### Karenz-Logik ✅
-
-State-Machine für `past_due`-Tenants gebaut (`worker/tasks/billing.py`,
-`plugins/read-only.ts`, Feld `readOnlySince`): Stripe-Retry + Mahnungen →
-Login-Block → Read-only → Lösch-Ankündigung → Hard-Delete mit DSGVO-konformem
-Daten-Export-Angebot vor der Löschung.
-
-### Sign-Up-Flow ✅
-
-- [x] Selbstregistrierung (`routes/signup.ts`: `/signup`,
-      `/signup/check-email`, `/signup/check-slug`)
-- [x] Tenant + Owner-User + Trial-Subscription + Stripe-Customer in einer Transaktion
-- [x] Onboarding-/Setup-Mail
-- [x] Trial-Ende → Auto-Charge bzw. Read-only
-
-### Zukünftige Erweiterungen (offen, kein Sprint geplant)
-
-- [x] Jahresrabatt (~17 %: Jahrespreis = 10 Monatspreise, `priceYearlyCents` in `plans.ts`; Jahres-Toggle in der Billing-UI)
-- [ ] Einmalkauf-Variante für Hochzeitspaare („€49 einmalig,
-      Galerie 12 Monate aktiv") als separater Use-Case
-- [ ] Affiliate-/Partner-Programm
-- [ ] Open Core: Pro-Features aus dem FSL-Repo ausgliedern
-      (z.B. SSO, Team-Accounts) wenn Markt-Druck besteht
-- [ ] Dual-Licensing-Option (kommerzielle Lizenz auf Anfrage)
-      wenn ein konkreter Use-Case kommt
 
 ---
 

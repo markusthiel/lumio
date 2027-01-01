@@ -38,7 +38,7 @@ Der real eingesetzte Stack (nach Abwägung von Performance, Bildverarbeitung, En
 | **Worker (Verarbeitung)** | **Python + Celery** (separater Container)     | Für RAW/Video-Processing schlägt das Python-Ökosystem (rawpy, Pillow, OpenCV, PyAV) Node deutlich. Klare Trennung API ↔ CPU. |
 | **Queue / Cache**         | Redis (ioredis im API für Rate-Limiting/Sessions, Celery-Broker für Worker-Jobs) | Job-Queue für Thumbnail-/Transcode-/Tagging-Jobs, Rate-Limiting, Sessions. Redis ist passwortgeschützt. |
 | **Datenbank**             | **PostgreSQL 16**                              | JSONB für flexible Metadaten (EXIF), Volltextsuche, ausgereift, transaktionssicher.                                         |
-| **Object Storage**        | **S3-kompatibel**, frei wählbar via `STORAGE_PROVIDER` (MinIO mitgeliefert; Prod auf lumio-cloud.de: **Hetzner Object Storage**) | Skaliert horizontal, einfache Backups, Presigned URLs für direkten Browser-Upload (entlastet Backend). |
+| **Object Storage**        | **S3-kompatibel**, frei wählbar via `STORAGE_PROVIDER` (MinIO mitgeliefert) | Skaliert horizontal, einfache Backups, Presigned URLs für direkten Browser-Upload (entlastet Backend). |
 | **Reverse Proxy**         | Caddy oder Traefik                            | Automatisches Let's-Encrypt, HTTP/3, einfache Compose-Integration.                                                          |
 | **Auth (Studio-Seite)**   | Eigene Session-Auth (argon2id-Hashing, Redis-gestützte Sessions) | HTTP-only-Cookies, TOTP-2FA, Passkeys/WebAuthn, API-Tokens für Plugins.                                            |
 | **Auth (Galerie-Seite)**  | Signed URL-Tokens (JWT) + optional Passwort   | Picdrop-Style: kein Account für Kunden.                                                                                      |
@@ -50,13 +50,13 @@ Da Foto-Sharing **schreib-leicht, lese-schwer** ist (einmal hochgeladen, viele D
 | Anbieter           | Storage-Preis  | Egress         | Wann sinnvoll                                                |
 | ------------------ | -------------- | -------------- | ------------------------------------------------------------ |
 | **MinIO** (lokal)  | Hardware-Kosten | nur Bandbreite | Self-Hosting auf eigenem Server, maximale Datenhoheit       |
-| **Cloudflare R2**  | sehr günstig    | **0 €**         | Empfehlung für Hosted Mode — Downloads kosten nichts        |
+| **Cloudflare R2**  | sehr günstig    | **0 €**         | Downloads kosten nichts        |
 | **Backblaze B2**   | sehr günstig    | günstig         | Gute Alternative, breite Region-Auswahl                      |
 | **AWS S3**         | mittel          | teuer           | Wenn AWS-Ökosystem ohnehin vorhanden ist                     |
 | **Wasabi**         | günstig         | inkl.           | "All-inclusive"-Modell, keine versteckten Egress-Gebühren    |
 | **Hetzner Object Storage** | günstig | inkl. (in DE)   | DSGVO-freundlich, europäischer Anbieter                      |
 
-Konkrete Preise schwanken — bitte beim Anbieter prüfen. Für reine Self-Hosting-Setups ist **MinIO im selben Compose** der einfachste Weg (Default). Die produktive SaaS-Instanz **lumio-cloud.de** läuft bewusst auf **Hetzner Object Storage** (EU/DSGVO, Egress inklusive). Für traffic-starke Setups ohne DSGVO-Bindung bleibt **Cloudflare R2** (0 € Egress) wirtschaftlich attraktiv.
+Konkrete Preise schwanken — bitte beim Anbieter prüfen. Für reine Self-Hosting-Setups ist **MinIO im selben Compose** der einfachste Weg (Default). **Hetzner Object Storage** ist eine gute Wahl für die EU (DSGVO, Egress inklusive). Für traffic-starke Setups ohne DSGVO-Bindung bleibt **Cloudflare R2** (0 € Egress) wirtschaftlich attraktiv.
 
 Wechsel zwischen Providern ist möglich (`rclone sync s3-old:bucket s3-new:bucket` plus `S3_ENDPOINT` umstellen) — alle Renditions sind über deterministische Keys auffindbar.
 
@@ -127,7 +127,7 @@ Der einzige Sprach-Übergang ist API ↔ Worker via Redis-Queue mit JSON-Payload
 
 **6. Redis** — Job-Queue, Rate-Limiting, optional Session-Store, Pub/Sub für WebSocket-Fanout.
 
-**7. Object Storage (S3-kompatibel)** — Originale + abgeleitete Renditions (Thumbnail, Preview, Web, Watermarked). Kein direktes Filesystem — verhindert Skalierungsprobleme. MinIO ist für Self-Hosting mitgeliefert; die SaaS-Instanz nutzt Hetzner Object Storage.
+**7. Object Storage (S3-kompatibel)** — Originale + abgeleitete Renditions (Thumbnail, Preview, Web, Watermarked). Kein direktes Filesystem — verhindert Skalierungsprobleme. MinIO ist für Self-Hosting mitgeliefert.
 
 ---
 
@@ -343,7 +343,6 @@ Picdrop ist absichtlich KI-frei. Lumio bietet automatisches Tagging als **abscha
 | Feature |
 | ------- |
 | Weitere Sprachen (FR, ES, IT) |
-| Nutzungsbasierte Zusatzabrechnung (Storage-Add-ons via Stripe Metered) |
 | Globale Suche über alle Galerien („DAM-Light") |
 | Öffentliche API + OAuth |
 | Mobile App (Upload vom iPhone) |
@@ -353,7 +352,7 @@ Picdrop ist absichtlich KI-frei. Lumio bietet automatisches Tagging als **abscha
 
 > ⚠️ **Lizenzhinweis:** Interne/Agentur-Nutzung von Multi-Tenant ist uneingeschränkt erlaubt; als kommerzieller SaaS für Dritte angeboten ist es *Competing Use* unter der FSL-1.1-ALv2 und erfordert eine kommerzielle Lizenz. Siehe [LICENSE](../LICENSE).
 
-Lumio kann beides: **eine einzelne Studio-Installation** (klassisches Self-Hosting) **oder eine Multi-Tenant-Instanz** für SaaS-Anbieter, Agenturen mit mehreren Marken oder Hosted-Provider. Der Modus wird über eine einzige Umgebungsvariable gewählt:
+Lumio kann beides: **eine einzelne Studio-Installation** (klassisches Self-Hosting) **oder eine Multi-Tenant-Instanz** für Agenturen mit mehreren Marken. Der Modus wird über eine einzige Umgebungsvariable gewählt:
 
 ```
 DEPLOYMENT_MODE=single   # genau ein Tenant, automatisch beim Start angelegt
@@ -385,7 +384,7 @@ Caddy macht das transparent: ein Wildcard-Zertifikat (`LUMIO_WILDCARD_HOST=*.lum
 
 ### 7.3 Branding-Isolation
 
-Jeder Tenant hat sein eigenes `branding`-Profil (Logo, Farben, Schriftart, Footer-Text, optional Custom-CSS), das per Galerie zusätzlich überschreibbar ist. Im Hosted-Mode kann das Lumio-Branding pro Plan ein- oder ausgeblendet werden (Free-Plan: "Powered by Lumio" sichtbar, Pro-Plan: voll whitelabel).
+Jeder Tenant hat sein eigenes `branding`-Profil (Logo, Farben, Schriftart, Footer-Text, optional Custom-CSS), das per Galerie zusätzlich überschreibbar ist.
 
 ### 7.4 Umschalten zwischen Modi
 
@@ -395,83 +394,14 @@ Jeder Tenant hat sein eigenes `branding`-Profil (Logo, Farben, Schriftart, Foote
 
 ---
 
-## 8. Hosted Mode — Lumio als Dienst anbieten
+## 8. Betriebsarten und Onboarding
 
-> ⚠️ **Lizenzhinweis:** Lumio als kommerziellen SaaS für Dritte anzubieten ist *Competing Use* unter der FSL-1.1-ALv2 und erfordert eine kommerzielle Lizenz — der Betrieb für die eigene Organisation/Agentur nicht. Siehe [LICENSE](../LICENSE).
+Mit `BILLING_ENABLED=false` (Standard) gibt es keine Plan-Limits, und alle Features stehen jedem Studio zur Verfügung.
 
-Der Hosted Mode kombiniert `DEPLOYMENT_MODE=multi` mit `BILLING_ENABLED=true`. Damit kannst du Lumio als eigenständigen SaaS-Dienst betreiben und deinen Kunden eine bezahlte Cloud-Variante anbieten — sie buchen einen Plan, du verwaltest die Infrastruktur, sie zahlen monatlich oder jährlich.
+1. **Single-Mode** (`DEPLOYMENT_MODE=single`): Der Default-Tenant wird beim ersten Start automatisch angelegt; nur ein `create-admin`-Aufruf für den ersten User ist nötig.
+2. **Multi-Mode** (zum Beispiel eine Agentur mit mehreren Marken): Der Super-Admin legt die Studios an. Siehe [MULTI_TENANT.de.md](MULTI_TENANT.de.md).
 
-### 8.1 Plan-System
-
-Pläne werden in der Tabelle `billing_plans` definiert. Jeder Plan setzt Limits und gibt Features frei:
-
-| Feld                | Bedeutung                                                     |
-| ------------------- | ------------------------------------------------------------- |
-| `storage_gib`       | Maximaler Speicher in GiB (NULL = unbegrenzt)                |
-| `galleries_max`     | Maximale Anzahl aktiver Galerien                              |
-| `files_per_gallery` | Maximale Anzahl Files pro Galerie                             |
-| `users_max`         | Maximale Anzahl Studio-Mitglieder                             |
-| `bandwidth_gib_per_month` | Traffic-Limit, wird monatlich zurückgesetzt              |
-| `custom_domain`     | Boolean — Custom Domains erlaubt?                             |
-| `white_label`       | Boolean — Lumio-Branding ausblendbar?                        |
-| `watermarking`      | Boolean — Wasserzeichen-Feature                              |
-| `analytics`         | Boolean — detaillierte Statistiken                            |
-| `price_monthly_cents`, `price_yearly_cents`, `currency` | Preis                |
-| `stripe_price_id_monthly`, `stripe_price_id_yearly`     | Stripe-Anbindung      |
-
-Die real implementierten Pläne (Quelle: `apps/api/src/services/plans.ts`):
-
-| Plan   | Speicher | Aktive Galerien | Branding-Profile | Custom Domain | Team  | Watermark | Preis/Monat |
-| ------ | -------- | --------------- | ---------------- | ------------- | ----- | --------- | ----------- |
-| Start  | 150 GB   | 5               | –                | nein          | 1     | nein      | 9 €         |
-| Solo   | 500 GB   | unbegrenzt      | –                | nein          | 1     | nein      | 19 €        |
-| Studio | 1.000 GB | unbegrenzt      | 1                | 1             | bis 3 | ja        | 39 €        |
-| Pro    | 3.000 GB | unbegrenzt      | 5                | unbegrenzt    | bis 10 | ja        | 89 €        |
-
-Dazu ein **14-Tage-Trial** (100 GB, 10 Galerien, Vollzugriff) und ein **Storage-Add-on** (+200 GB für +9 €/Monat). Jahreszahlung ist ~17 % günstiger (2 Monate gratis).
-
-### 8.2 Stripe-Integration
-
-Die `apps/api`-Routen unter `/api/v1/billing/*` sprechen Stripe:
-
-- **Checkout-Session** für Neu-Abos (Karte, SEPA, Apple Pay automatisch konfiguriert).
-- **Customer Portal** für Plan-Wechsel, Kündigung, Rechnungs-Download — Stripe hostet die UI, wir verlinken nur.
-- **Webhook-Empfänger** unter `/api/v1/billing/webhook` verarbeitet `checkout.session.completed`, `invoice.paid`, `customer.subscription.updated`, `customer.subscription.deleted`. Damit synchronisiert sich der lokale `billing_subscriptions`-State mit Stripe.
-
-Steuern (DE: 19 % MwSt, EU: Reverse-Charge, Drittland: keine MwSt) werden komplett über Stripe Tax abgewickelt — keine eigene Steuerlogik nötig.
-
-### 8.3 Limit-Enforcement
-
-Ein periodischer Worker-Job (`tasks.billing.update_tenant_usage`, läuft stündlich) aggregiert die tatsächliche Nutzung pro Tenant und schreibt sie in `billing_subscriptions.storage_bytes_used` und `bandwidth_bytes_used`.
-
-Vor jedem **Upload-Init** prüft die API, ob `storage_bytes_used + sum(neue Files) > plan.storage_gib`. Wenn ja: HTTP 402 (Payment Required) mit Upgrade-Hinweis.
-
-Bei **Bandwidth-Überschreitung** wird der Tenant nicht hart blockiert (das wäre kundenfeindlich, wenn gerade ein Shooting läuft), sondern die Owner werden per Mail informiert. Optional kann der Anbieter konfigurieren, dass bei dauerhafter Überschreitung ab Tag X gedrosselt wird.
-
-Bei **fehlgeschlagener Zahlung** (`status=past_due`) bleibt der Tenant bis zu 30 Tage voll funktionsfähig, dann wird das Studio read-only (Studio-Login bleibt erhalten). Nach 30 Tagen read-only: Sperre, Galerien offline. Nach 90 Tagen Sperre: endgültige Löschung, davor zwei Mails an die Owner.
-
-### 8.4 Usage-based Add-ons (Phase 2)
-
-Über die Tabelle `billing_usage_records` lässt sich später **nutzungsbasierte Zusatzabrechnung** ergänzen — etwa "5 € pro zusätzlichen 100 GiB Storage". Stripe Metered Billing nimmt die Records monatlich entgegen.
-
-### 8.5 Onboarding-Flow im Multi-Mode
-
-Es gibt drei Onboarding-Pfade, je nach Modus:
-
-1. **Self-Host, Single-Mode** (`DEPLOYMENT_MODE=single`, kein Stripe): Default-Tenant wird beim ersten Start automatisch angelegt; nur ein `create-admin`-Aufruf für den ersten User nötig.
-2. **Self-Host, Multi-Mode** (Agentur ohne Billing): Super-Admin legt Tenants manuell an.
-3. **SaaS-Mode** (`multi` + `BILLING_ENABLED=true` + Stripe): Self-Service-Signup über die Marketing-Site (lumio-cloud.de) — E-Mail + Passwort + Studio-Name + Wunsch-Subdomain, 14-Tage-Trial, danach Plan-Auswahl oder Read-only.
-
-### 8.6 Operative Themen
-
-- **Backups** im Hosted-Mode sind Pflicht: `pg_dump` täglich, S3-Bucket mit Object-Versioning und Cross-Region-Replikation.
-- **Monitoring**: cookielose **Umami**-Analytics (mitgelieferter Stack unter `infra/umami`, opt-in via `LUMIO_UMAMI_HOST`); Errors/Infra-Metriken nach Bedarf (z.B. Sentry/Prometheus).
-- **Support-Kanal**: Helpscout, Crisp oder einfach E-Mail. Tenant-ID in jeder Anfrage mitschicken.
-- **SLA**: für zahlende Kunden mindestens 99,5 % Uptime versprechen; Ausfälle werden in `events` getrackt und auf Statuspage gespiegelt.
-
-### 8.7 Wann Hosted Mode deaktiviert lassen?
-
-Wenn du die Software **rein selbst hostest** (Single- oder Multi-Mode ohne Verkauf): `BILLING_ENABLED=false`. Dann existieren die Billing-Tabellen zwar, aber keine Limits werden durchgesetzt und keine Stripe-Webhooks sind aktiv. Alle Features sind für alle Tenants freigeschaltet.
+> ⚠️ **Lizenzhinweis:** Lumio als kommerziellen Dienst für Dritte anzubieten ist *Competing Use* unter der FSL-1.1-ALv2 und erfordert eine kommerzielle Lizenz. Siehe [LICENSE](../LICENSE).
 
 ---
 
@@ -515,7 +445,7 @@ docker compose up -d      # acme-dns ist profilegated und bleibt aus
 
 Damit läuft alles auf einem Host inklusive MinIO; `DEPLOYMENT_MODE=single` legt den Default-Tenant beim ersten Start an.
 
-**Produktiver SaaS-Betrieb (Referenz: lumio-cloud.de):** Wildcard-TLS für Tenant-Subdomains erfordert das Profil `wildcard` (sonst startet acme-dns nicht und das Wildcard-Zertifikat bricht):
+**Mehrere Studios auf einer Instanz:** Wildcard-TLS für Tenant-Subdomains erfordert das Profil `wildcard` (sonst startet acme-dns nicht und das Wildcard-Zertifikat bricht):
 
 ```bash
 cd /opt/docker/lumio/lumio && git pull && \
@@ -558,11 +488,10 @@ Wo Picdrop sich "schnell" anfühlt — und wie wir das nachbauen:
 ## 12. Repo, Release & Lizenz
 
 - **Repo-Struktur**: Monorepo (pnpm workspaces) — `apps/frontend`, `apps/api`, `apps/worker` (Python/Celery), `apps/lightroom-plugin`, `apps/capture-one-plugin`, `packages/shared` (geteilte Types).
-- **Drei Repositories**: App-Code (`lumio.git`) plus zwei Astro-Marketing-Sites — `lumio-cloud-de.git` (SaaS + Sign-up + Stripe) und `lumio-app-de.git` (Self-Host-Pitch). Öffentlich ist nur der App-Code; die beiden Marketing-Repos sind intern und von außen nicht erreichbar.
 - **Hosting**: **Forgejo** (`forgejo.thiel.tools/thiel/*`) ist primär; **GitHub** dient als öffentlicher Push-Mirror.
 - **Lizenz**: **FSL-1.1-ALv2** (Functional Source License) — source-available. Verbietet konkurrierendes SaaS-Hosting (*Competing Use*), konvertiert aber 2 Jahre nach jedem Release automatisch zu Apache 2.0. Kommerzielle Lizenz für gehostete/konkurrierende Angebote auf Anfrage.
 - **Images/CI**: Container-Images liegen in der **Forgejo Container Registry**; Deployment per `git pull` + `docker compose … up -d --build`.
-- **Docs**: im Repo unter `docs/` (u.a. `STORAGE.md`, `SCALING.md`, `SAAS_MODE.md`).
+- **Docs**: im Repo unter `docs/` (u.a. `STORAGE.md`, `SCALING.md`).
 - **Demo/Launch**: Self-Host zuerst (r/selfhosted, awesome-selfhosted, Hacker News, Mastodon) — kommuniziert als *source-available*, nicht „Open Source". DSGVO / „Daten bleiben in Deutschland" als zentraler Differenzierer.
 
 ## 13. Was Picdrop kann, was wir bewusst weglassen (zumindest am Anfang)
@@ -591,13 +520,9 @@ Das ursprüngliche MVP (Abschnitte unten) ist vollständig ausgeliefert und prod
 
 **Offene Punkte:**
 
-1. **GitHub-Mirror** sauber halten (synct von Forgejo).
-2. **Stripe-Bootstrap** für neue SaaS-Tarife (`docker compose exec api npm run stripe-bootstrap`) — nur SaaS-Mode.
-3. **Rechtstexte** (AVV/Art. 28 DSGVO, AGB, Datenschutz) anwaltlich prüfen lassen; Impressums-/Datenschutz-URLs in der lumio-cloud.de-ENV setzen.
-4. **Umami-Analytics** scharfschalten (A-Record `stats.lumio-cloud.de`, `LUMIO_UMAMI_HOST`).
-5. **Capture-One-Plugin** finalisieren.
-6. **Weitere Sprachen** (FR/ES/IT) nach Bedarf.
-7. **Launch** der Self-Host-Variante (Communities) + öffentliche Demo-Instanz.
+1. **Capture-One-Plugin** finalisieren.
+2. **Weitere Sprachen** (FR/ES/IT) nach Bedarf.
+3. **Launch** der Self-Host-Variante (Communities) + öffentliche Demo-Instanz.
 
 ## Anhang: Wichtige Bibliotheken & Tools
 

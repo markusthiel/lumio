@@ -34,7 +34,7 @@ Three typical setups — the Quick Start below covers the first; everything else
 
 In **single mode** the tenant is created automatically on first start — you only need `create-admin` for your first user. No super admin, no Stripe.
 
-> **Want to offer Lumio as a SaaS to paying third parties?** That's *Competing Use* and not freely permitted under the license (it's the business model behind our own lumio-cloud.de). A commercial license is available on request — see [License](#license). The SaaS mode is documented in [docs/SAAS_MODE.md](docs/SAAS_MODE.md).
+> **Want to offer Lumio as a SaaS to paying third parties?** That's *Competing Use* and not freely permitted under the license (it's the business model behind our own lumio-cloud.de). A commercial license is available on request — see [License](#license).
 
 ---
 
@@ -220,7 +220,6 @@ All optional. The Quick Start above is enough for a single studio.
 | Public portfolio or one page per client | [docs/LANDING_PAGES.md](docs/LANDING_PAGES.md) |
 | Folders for many galleries, scripting via API | [docs/FOLDERS.md](docs/FOLDERS.md) |
 | Customer accounts: sign-in for customers, companies, assigned folders | [docs/CUSTOMERS.md](docs/CUSTOMERS.md) |
-| SaaS mode with Stripe billing | [docs/SAAS_MODE.md](docs/SAAS_MODE.md) |
 | GPU acceleration (NVENC + AI tags) | [docs/GPU.md](docs/GPU.md) |
 | AI auto-tagging (CLIP) | [docs/ML.md](docs/ML.md) |
 | Tenant subdomains via wildcard cert | [docs/WILDCARD.md](docs/WILDCARD.md) |

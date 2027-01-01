@@ -36,14 +36,14 @@ I laboratori consumer tedeschi/UE/USA (WhiteWall, Saal, CEWE, Pixum, myposter, e
 
 Questo è un **passaggio di onboarding di business, non una pura questione di coding**. Costruire un adapter contro endpoint indovinati sarebbe codice privo di valore che si rompe in produzione. Questi provider quindi restano deliberatamente come stub finché non è disponibile un accesso partner concreto, documentazione inclusa.
 
-## Attivazione (SaaS vs. self-hosted)
+## Attivazione (multi mode e single mode)
 
 Ci sono **due livelli**:
 
 1. **Feature flag `print_shop`** — sblocca l'area print shop per un tenant.
 2. **Attivazione del provider** — quali laboratori vengono offerti a livello di piattaforma.
 
-| | SaaS / multi mode | Self-hosted (single mode) |
+| | Multi mode | Single mode |
 |---|---|---|
 | Feature flag | UI super admin, per tenant | `FEATURES_ENABLED=print_shop` in `.env` |
 | Provider | UI super admin (`/super/print-providers`) | `PRINT_PROVIDERS_ENABLED=prodigi,gelato` in `.env` |
@@ -81,7 +81,7 @@ studio.
 
 Se manca uno dei tre valori, il checkout propone solo il pagamento con fattura
 e lo studio vede un avviso nelle impostazioni. L'endpoint per gli abbonamenti
-(`STRIPE_WEBHOOK_SECRET`, vedi [SAAS_MODE.it.md](SAAS_MODE.it.md)) è un secondo
+(`STRIPE_WEBHOOK_SECRET`) è un secondo
 endpoint con lo stesso URL e un proprio secret.
 
 **Cosa succede a un ordine**
@@ -125,11 +125,6 @@ docker compose exec api npm run print-payments-reconcile
   allora la pagina di conferma dice che il pagamento è in fase di conferma,
   oppure che non è andato a buon fine. Se lo studio accetta un ordine del genere
   con pagamento alla consegna, l'email parte in quel momento.
-- **Prova senza carta verificata (modalità SaaS).** Uno studio del genere non
-  può inviare email a persone esterne, quindi nemmeno agli acquirenti. Gli
-  ordini e le email allo studio funzionano come sempre, ma l'acquirente vede
-  solo la pagina di conferma. Le installazioni senza fatturazione non sono
-  interessate.
 - **Paesi.** Un metodo di spedizione consegna solo nei paesi indicati; un
   elenco vuoto significa tutti i paesi ed è l'impostazione predefinita. Il
   modulo accetta solo codici ISO di due lettere, quindi `GB` e non `UK`, e i

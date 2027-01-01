@@ -36,14 +36,14 @@ The German/EU/US consumer labs (WhiteWall, Saal, CEWE, Pixum, myposter, etc.) al
 
 That's a **business onboarding step, not a pure coding matter**. Building an adapter against guessed endpoints would be worthless code that breaks in production. These providers therefore deliberately stay as stubs until concrete partner access incl. docs is available.
 
-## Activation (SaaS vs. self-hosted)
+## Activation (multi mode and single mode)
 
 There are **two levels**:
 
 1. **`print_shop` feature flag** — unlocks the print shop area for a tenant.
 2. **Provider activation** — which labs are offered platform-wide.
 
-| | SaaS / multi mode | Self-hosted (single mode) |
+| | Multi mode | Single mode |
 |---|---|---|
 | Feature flag | Super admin UI, per tenant | `FEATURES_ENABLED=print_shop` in `.env` |
 | Providers | Super admin UI (`/super/print-providers`) | `PRINT_PROVIDERS_ENABLED=prodigi,gelato` in `.env` |
@@ -80,7 +80,7 @@ money goes directly to the studio's connected account.
 
 If one of the three is missing, the checkout offers payment by invoice only
 and the studio sees a hint in its settings. The endpoint for subscriptions
-(`STRIPE_WEBHOOK_SECRET`, see [SAAS_MODE.md](SAAS_MODE.md)) is a second
+(`STRIPE_WEBHOOK_SECRET`) is a second
 endpoint with the same URL and its own secret.
 
 **What happens to an order**
@@ -122,10 +122,6 @@ docker compose exec api npm run print-payments-reconcile
   confirmation page says that the payment is being confirmed, or that it
   failed. If the studio accepts such an order for payment on delivery, the mail
   goes out then.
-- **Trial without a verified card (SaaS mode).** Such a studio cannot send mail
-  to people outside the studio, and that includes buyers. Orders and the mails
-  to the studio work as usual, but the buyer only sees the confirmation page.
-  Installations without billing are not affected.
 - **Countries.** A shipping method delivers only to the countries entered in
   it; an empty list means all countries and is the default. The form accepts
   two-letter ISO codes only, so `GB` and not `UK`, and the EU countries one by

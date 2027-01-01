@@ -10,7 +10,7 @@ Kundenkonten kommen dazu, sie ersetzen nichts. Galerie-Links, persönliche Zugä
 
 *Studio → Kunden*, Schalter **Kundenkonten** einschalten. Standardmäßig ist er aus, `/c` gibt es also bei Studios nicht, die es nicht nutzen. Kunden verwalten Owner und Admins.
 
-Kunden melden sich unter `/c` auf der öffentlichen Domain deines Studios an: im Single-Mode die eine Domain deiner Instanz, im SaaS-Modus deine Studio-Subdomain oder eigene Domain. Die Adresse steht auf der Kundenseite.
+Kunden melden sich unter `/c` auf der öffentlichen Domain deines Studios an: im Single-Mode die eine Domain deiner Instanz, im Multi-Mode deine Studio-Subdomain oder eigene Domain. Die Adresse steht auf der Kundenseite.
 
 **Mailversand:** Anmelde-Links gehen per E-Mail raus. Ohne eingerichtetes SMTP zeigt dir „Einladen“ den Link zum Weitergeben an (7 Tage gültig, einmal benutzbar). Kunden können sich dann nicht selbst einen neuen Link schicken; du schickst ihnen einen neuen von der Kundenseite aus.
 
@@ -64,19 +64,9 @@ Eine Galerie, die über das Portal geöffnet wurde, zeigt einen Link zurück dor
 - Die Antwort auf eine Link-Anfrage ist immer gleich, ob es ein Konto gibt oder nicht. Anfragen sind pro IP-Adresse und pro Kunde begrenzt.
 - Eine Sitzung gilt **30 Tage**. Das Kunden-Cookie ist httpOnly und gilt nur auf deiner Domain; eine Sitzung eines Studios funktioniert nie auf der Domain eines anderen.
 - Eine über das Portal geöffnete Galerie bleibt nur offen, solange der Kunde angemeldet ist und den Zugang noch hat: Entziehen, Deaktivieren oder Abmelden schließt sie beim nächsten Aufruf.
-- Anmeldungen, ungültige Links und Änderungen landen im Audit-Log (*Audit*). Im SaaS-Modus erscheinen fehlgeschlagene Kunden-Anmeldungen auch in der Sicherheitsübersicht des Super-Admins.
+- Anmeldungen, ungültige Links und Änderungen landen im Audit-Log (*Audit*). Im Multi-Mode erscheinen fehlgeschlagene Kunden-Anmeldungen auch in der Sicherheitsübersicht des Super-Admins.
 
-**Gespeicherte Daten:** Name, E-Mail-Adresse, Firma, letzte Anmeldung und Sitzungen (IP-Adresse, Browser) bis zu ihrem Ablauf. Für SaaS-Kunden ist das vom Auftragsverarbeitungsvertrag abgedeckt.
-
-## Pläne (SaaS)
-
-| Plan | Kundenkonten | Firmen |
-|---|---|---|
-| Self-Hosting | ja | ja |
-| Trial | ja | ja |
-| Start, Solo | nein | nein |
-| Studio | ja | nein |
-| Pro | ja | ja |
+**Gespeicherte Daten:** Name, E-Mail-Adresse, Firma, letzte Anmeldung und Sitzungen (IP-Adresse, Browser) bis zu ihrem Ablauf.
 
 ## API
 

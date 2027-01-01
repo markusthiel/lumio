@@ -168,7 +168,7 @@ restic -r rclone:b2:lumio-db-backup/db snapshots   # Snapshot da?
 30 3 * * 0 /usr/local/bin/lumio-media-sync.sh >> /var/log/lumio-media-sync.log 2>&1
 ```
 
-Bei sehr aktivem SaaS-Betrieb (viele Stripe-Transaktionen) die Postgres-Frequenz auf alle 6 oder 12 Stunden hochsetzen.
+Bei sehr aktivem Betrieb die Postgres-Frequenz auf alle 6 oder 12 Stunden hochsetzen.
 
 ## 9. Dead-Man's-Switch
 
@@ -240,7 +240,7 @@ Wenn das klappt, bist du im echten Disaster in ~1 Stunde wieder online.
 
 | Asset | Frequenz | Begründung |
 |---|---|---|
-| Postgres | täglich (SaaS ggf. 6–12 h) | Hoher Datenwert, kleine Größe |
+| Postgres | täglich (bei viel Betrieb 6–12 h) | Hoher Datenwert, kleine Größe |
 | S3-Bucket (Bilder) | wöchentlich | Große Datenmenge, langsame Veränderung |
 | `.env` | mit jedem DB-Backup | Restore ohne `.env` ist schmerzhaft (im Dump-Verzeichnis enthalten) |
 | Voller Restore-Test | quartalsweise | Backup-Integrität validieren |

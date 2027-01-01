@@ -34,7 +34,7 @@ Drei typische Setups – das Quick-Start unten deckt den ersten ab, alles andere
 
 Im **Single-Mode** wird der Tenant beim ersten Start automatisch angelegt – du brauchst nur `create-admin` für deinen ersten User. Kein Super-Admin, kein Stripe.
 
-> **Lumio als SaaS an zahlende Dritte anbieten?** Das ist *Competing Use* und unter der Lizenz nicht ohne Weiteres erlaubt (es ist das Geschäftsmodell hinter unserem eigenen lumio-cloud.de). Dafür gibt es eine kommerzielle Lizenz auf Anfrage – siehe [Lizenz](#lizenz). Der SaaS-Modus ist unter [docs/SAAS_MODE.md](docs/SAAS_MODE.de.md) dokumentiert.
+> **Lumio als SaaS an zahlende Dritte anbieten?** Das ist *Competing Use* und unter der Lizenz nicht ohne Weiteres erlaubt (es ist das Geschäftsmodell hinter unserem eigenen lumio-cloud.de). Dafür gibt es eine kommerzielle Lizenz auf Anfrage – siehe [Lizenz](#lizenz).
 
 ---
 
@@ -220,7 +220,6 @@ Alles optional. Das Quick-Start oben reicht für ein einzelnes Studio.
 | Öffentliches Portfolio oder eine Seite pro Kunde | [docs/LANDING_PAGES.de.md](docs/LANDING_PAGES.de.md) |
 | Ordner für viele Galerien, Skripten per API | [docs/FOLDERS.de.md](docs/FOLDERS.de.md) |
 | Kundenkonten: Anmeldung für Kunden, Firmen, zugeordnete Ordner | [docs/CUSTOMERS.de.md](docs/CUSTOMERS.de.md) |
-| SaaS-Modus mit Stripe-Billing | [docs/SAAS_MODE.md](docs/SAAS_MODE.de.md) |
 | GPU-Beschleunigung (NVENC + KI-Tags) | [docs/GPU.md](docs/GPU.de.md) |
 | KI-Auto-Tagging (CLIP) | [docs/ML.md](docs/ML.de.md) |
 | Tenant-Subdomains via Wildcard-Cert | [docs/WILDCARD.md](docs/WILDCARD.de.md) |

@@ -10,7 +10,7 @@ Gli account clienti si aggiungono a quanto esiste già. Link alle gallerie, acce
 
 *Studio → Clienti*, attiva **Account clienti**. Per impostazione predefinita è disattivato, quindi `/c` non esiste per gli studi che non lo usano. I clienti li gestiscono owner e admin.
 
-I clienti accedono su `/c` del dominio pubblico del tuo studio: in modalità single l'unico dominio della tua istanza, in modalità SaaS il sottodominio dello studio o il dominio personalizzato. L'indirizzo è indicato nella pagina dei clienti.
+I clienti accedono su `/c` del dominio pubblico del tuo studio: in modalità single l'unico dominio della tua istanza, in multi mode il sottodominio dello studio o il dominio personalizzato. L'indirizzo è indicato nella pagina dei clienti.
 
 **Invio email:** i link di accesso vengono inviati via email. Senza SMTP configurato, invitando un cliente ti viene mostrato il link da inoltrare tu (valido 7 giorni, utilizzabile una volta). In quel caso i clienti non possono richiedere da soli un nuovo link; inviane uno nuovo dalla pagina dei clienti.
 
@@ -64,19 +64,9 @@ Una galleria aperta dal portale mostra un link per tornare al punto da cui il cl
 - La risposta a una richiesta di link è sempre la stessa, che l'indirizzo abbia un account o no. Le richieste sono limitate per indirizzo IP e per cliente.
 - Una sessione dura **30 giorni**. Il cookie del cliente è httpOnly e vale solo sul tuo dominio; una sessione di uno studio non funziona mai sul dominio di un altro.
 - Una galleria aperta tramite il portale resta aperta solo finché il cliente ha effettuato l'accesso e ha ancora l'accesso: revocarlo, disattivare il cliente o disconnettersi la chiude alla richiesta successiva.
-- Accessi, link non validi e modifiche finiscono nel registro di audit (*Audit*). In modalità SaaS gli accessi falliti dei clienti compaiono anche nella panoramica di sicurezza del super admin.
+- Accessi, link non validi e modifiche finiscono nel registro di audit (*Audit*). In multi mode gli accessi falliti dei clienti compaiono anche nella panoramica di sicurezza del super admin.
 
-**Dati memorizzati:** nome, indirizzo email, azienda, ultimo accesso e sessioni (indirizzo IP, browser) fino alla loro scadenza. Per i clienti SaaS ciò è coperto dal contratto di trattamento dei dati.
-
-## Piani (SaaS)
-
-| Piano | Account clienti | Aziende |
-|---|---|---|
-| Self-hosting | sì | sì |
-| Trial | sì | sì |
-| Start, Solo | no | no |
-| Studio | sì | no |
-| Pro | sì | sì |
+**Dati memorizzati:** nome, indirizzo email, azienda, ultimo accesso e sessioni (indirizzo IP, browser) fino alla loro scadenza.
 
 ## API
 

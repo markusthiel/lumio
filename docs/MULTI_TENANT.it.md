@@ -181,3 +181,64 @@ Uno studio può mettere pagine curate di gallerie sotto `/p/<slug>` e rendere un
 | Link della galleria per il cliente           | funziona sul dominio dello studio proprietario della galleria |
 
 I metodi sono combinabili — un tenant può avere contemporaneamente un dominio personalizzato E un sottodominio wildcard E un header mobile.
+
+## Super admin
+
+```bash
+docker compose exec api npm run create-super-admin -- \
+  --email=ops@your-domain.com \
+  --password=atleast12chars \
+  --name="Ops"
+```
+
+Password: almeno 12 caratteri. Lo stesso comando con un indirizzo e-mail esistente ne cambia la password; il super admin viene disconnesso ovunque, come anche con `--disable-2fa` più sotto.
+
+**Accesso a due fattori (consigliato).** Accedi su `/super/login`, apri *Il mio account* e attiva l'accesso a due fattori (TOTP, con codici di backup). Per renderlo obbligatorio per tutti i super-admin, imposta `SUPER_ADMIN_REQUIRE_2FA=true` nel `.env` e riavvia l'API. Un super-admin senza secondo fattore vede allora solo la pagina di configurazione, finché non l'ha impostato. Dopo cinque codici errati ogni ulteriore tentativo deve attendere, da 30 secondi fino a 15 minuti. Se hai perso l'app di autenticazione e i codici di backup:
+
+```bash
+docker compose exec api npm run create-super-admin -- \
+  --email=ops@tuo-dominio.it --disable-2fa
+```
+
+## Email
+
+Per gli inviti alle gallerie, il ripristino delle password e le notifiche ti
+serve SMTP:
+
+```bash
+SMTP_HOST=smtp.your-mail.com
+SMTP_PORT=587
+SMTP_SECURE=false                    # STARTTLS, true for SMTPS on port 465
+SMTP_USER=noreply@your-domain.com
+SMTP_PASSWORD=...
+SMTP_FROM="Lumio <noreply@your-domain.com>"
+SMTP_REPLY_TO="Support <support@your-domain.com>"   # optional, see below
+SUPPORT_EMAIL=support@your-domain.com               # optional, see below
+FEEDBACK_EMAIL=feedback@your-domain.com             # optional, see below
+LEAD_ADMIN_EMAIL=ops@your-domain.com
+```
+
+**Reply-To:** Se `SMTP_FROM` è un indirizzo no-reply senza una casella di
+posta dietro, le risposte rimbalzano. Imposta `SMTP_REPLY_TO` su un
+indirizzo monitorato (casella reale o inoltro). Senza, non viene impostato
+alcun header Reply-To.
+
+**Indirizzi di contatto nelle email di sistema:** Lumio adatta il testo
+delle sue email a ciò che è effettivamente configurato — non promette mai un
+canale di risposta che non esiste:
+
+| Configurazione | Cosa dicono le email |
+|---|---|
+| `SMTP_REPLY_TO` impostato | "Rispondi pure a questa email oppure scrivi a …" |
+| solo `SUPPORT_EMAIL` impostato | "Scrivici a …" |
+| nessuno dei due | nessun indirizzo di contatto |
+
+`SUPPORT_EMAIL` ricade sull'indirizzo di `SMTP_REPLY_TO` se non impostato,
+`FEEDBACK_EMAIL` ricade su `SUPPORT_EMAIL`. Entrambi si aspettano un
+indirizzo nudo senza nome visualizzato.
+
+Se `SMTP_HOST` resta vuoto, tutto gira in modalità no-op – le email
+non vengono inviate, il resto funziona normalmente.
+
+Provider consigliati: **Postmark** (transazionale, alta deliverability),
+**Mailjet** (server UE, GDPR), **SES** (economico, legato ad AWS).

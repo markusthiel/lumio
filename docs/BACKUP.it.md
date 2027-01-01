@@ -210,7 +210,7 @@ Per usare solo uno dei due repo, lascia vuoto `HETZNER_RESTIC_REPO` o
 30 3 * * 0 /usr/local/bin/lumio-media-sync.sh >> /var/log/lumio-media-sync.log 2>&1
 ```
 
-Per un'operatività SaaS molto attiva (molte transazioni Stripe), aumenta la
+Per un'installazione molto attiva, aumenta la
 frequenza di Postgres a ogni 6 o 12 ore.
 
 ## 9. Dead man's switch
@@ -308,7 +308,7 @@ Se funziona, in un disastro reale sei di nuovo online in ~1 ora.
 
 | Asset | Frequenza | Motivazione |
 |---|---|---|
-| Postgres | giornaliero (SaaS eventualmente 6–12 h) | Alto valore dei dati, dimensione ridotta |
+| Postgres | giornaliero (con molta attività 6–12 h) | Alto valore dei dati, dimensione ridotta |
 | Bucket S3 (immagini) | settimanale | Grande volume di dati, cambiamento lento |
 | `.env` | a ogni backup del DB | Un restore senza `.env` è doloroso (incluso nella directory del dump) |
 | Test di restore completo | trimestrale | Convalida l'integrità del backup |

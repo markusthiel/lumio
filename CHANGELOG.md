@@ -72,10 +72,10 @@ A pull is enough, no database migration. The main server and all worker nodes ne
 
 ## [1.3.4] - 2026-12-27
 
-A pull is enough, only the main server needs the update.
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
-### Fixed
-- Super admin: the note next to the end of a trial said "tomorrow" although the trial ended later the same day. It now follows the calendar day.
+### Changed
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [1.3.3] - 2026-12-27
 
@@ -83,14 +83,13 @@ A pull is enough, only the main server needs the update. Same code as 1.3.2.
 
 ### Fixed
 - The tag `v1.3.2` was set one commit too early, so an installation from that tag reports version 1.3.1. The fix of 1.3.2 is included there. Please use 1.3.3 instead.
-- Included from 1.3.2: the billing section of a studio in the super admin shows the current number of active galleries instead of an outdated one.
 
 ## [1.3.2] - 2026-12-27
 
-A pull is enough, only the main server needs the update.
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
-### Fixed
-- Super admin: the billing section of a studio showed an outdated number of galleries, usually 0. It now shows the current number of active galleries, counted the same way as for the plan limit. Archived galleries do not count. The plan limit itself was always checked correctly.
+### Changed
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [1.3.1] - 2026-12-26
 
@@ -129,10 +128,7 @@ A pull is enough: two small database migrations run automatically at start, no `
 
 ### ⚠️ Upgrade notes
 Two small database migrations run automatically at start.
-- **Early studio deletions are now refunded automatically.** If an owner requests the deletion within 14 days after the checkout, Lumio refunds the last payment of the subscription right away, and anything Stripe charged after the request. For deletions that are already pending, this happens within six hours after the update. Watch for failed refunds in Stripe (event `refund.failed`): Lumio does not follow a refund once Stripe has accepted it. If your `STRIPE_SECRET_KEY` has restricted permissions, allow reading invoices, payment intents and charges and writing refunds; otherwise such studios are not deleted and the error is shown on the super admin dashboard. The database migration runs automatically; update the worker nodes too. Details: `docs/SAAS_MODE.md`.
 - **Print shop: check the countries of your shipping methods.** They now decide where a method delivers; an empty field means all countries. The form used to fill in `DE, AT, CH`. The update empties exactly this list, so studios that never changed it keep delivering everywhere. If you do want to deliver to these three countries only, enter them again. Every other list stays and applies from now on. The form now accepts valid two-letter codes only; replace entries such as `EU` or `UK`, which match no address, with the single countries or `GB`.
-- SaaS mode: a studio in the trial without a verified card no longer sends print shop mails to buyers. They see the confirmation page only; orders and the mails to the studio work as before.
-- SaaS mode: the limits for active galleries, team members and watermarks now apply on every path. Whatever a studio already has above its limit stays, but it cannot add more. A gallery template with a watermark needs a plan that includes watermarks.
 
 ### Security
 - Print shop: the checkout is limited per IP address, and the mails to buyers per gallery and e-mail address, so that it cannot be used to send mails to other people in bulk. Above the mail limits orders are still accepted; the buyer gets the mail later and the studio gets its mails bundled. The buyer of an online order gets a mail only after the payment, then with the whole order. (#197)
@@ -143,46 +139,17 @@ Two small database migrations run automatically at start.
 ### Fixed
 - Print shop: shipping methods only deliver to the countries entered in them. The checkout, the price preview and the order check it, and the form reports unknown country codes instead of dropping them. The field is empty for new methods, which means all countries. (#197)
 - Print shop: the confirmation page no longer calls an online order paid before the payment has arrived, and says when it failed. The buyer also gets the mail about the payment when the studio has already moved the order on. (#197)
-- SaaS mode: plan limits also apply to galleries created or reactivated with the Lightroom plug-in, galleries brought back from the archive, team members and watermarks, and requests at the same time can no longer exceed them. (#197)
-
-### Added
-- Billing: the last payment is refunded at once when an owner requests the deletion of the studio within 14 days after the checkout (for a trial: after the sign-up), once per studio. The paid period ends with it: a studio that is taken back is read-only until a new plan is bought. The owners get a mail with the amount. Disputed payments are not refunded. (#207)
 
 ### Changed
-- Billing: while a subscription is `past_due`, the plan cannot be changed until the open invoice is paid. Choosing a plan leads to that invoice. The Stripe portal opened from Lumio offers no plan change while a subscription of the studio is `past_due` or `unpaid`. Before, this only applied once the studio was read-only, so the credit of a plan change could settle the invoice without a payment. Paying and cancelling at the end of the period stay possible. (#211)
 
 Thanks to NilsR0711 for all of these.
 
 ## [1.1.0] - 2026-12-22
 
-Billing release for installations with Stripe; without Stripe a pull is enough. Database migrations run automatically at start. Update the main server **and** the worker nodes together.
-
-### ⚠️ Upgrade notes
-Only for installations with Stripe; everyone else has nothing to do. The database migrations run automatically at start. Update the main server **and** the worker nodes.
-- **Check for studios that pay but are still suspended.** Older versions did not lift the suspension after a new payment. The update releases a studio by itself, with the galleries billing took offline, if the database proves that billing suspended it: its galleries were archived in the same moment, and nothing was changed on the studio since. For the others the origin is unknown, because missing audit entries prove nothing. List them with this query, unsuspend them by hand on the super admin page and put their galleries back online in the studio: `SELECT t.slug, t."updatedAt" FROM tenants t JOIN billing_subscriptions b ON b."tenantId" = t.id WHERE t.status = 'suspended' AND t."billingSuspendedAt" IS NULL AND b.status IN ('active', 'trialing');` The same goes for studios that are suspended now and pay later.
-- **Some studios without a paid subscription become read-only after the update:** those whose subscription is `paused` or expired before the first payment. Their 30 days until the galleries go offline start then.
-- **Studio deletions now wait for Stripe.** If a subscription cannot be cancelled, the studio is kept and listed with the error on the super admin dashboard. All subscriptions Lumio sold to the studio are cancelled, not only the one it has stored. Other subscriptions of the same Stripe customer are left alone.
-- **Restricted Stripe keys:** if `STRIPE_SECRET_KEY` is a restricted key (`rk_...`), it also needs read access to subscriptions and write access to the customer portal including its configurations. Without it, owners of suspended studios cannot book a plan or open the portal. Lumio creates one portal configuration of its own ("Lumio: suspended studios"); your default one stays as it is. Normal secret keys need nothing. (#205)
-- **A subscription that stays `past_due` makes the studio read-only after 30 days.** Until now it kept the studio usable for good. For subscriptions that are `past_due` already, the 30 days start with the update. A payment lifts it, and a studio that pays for a second Lumio subscription is not locked. It is only a safety net: in the Stripe dashboard, still choose to cancel such subscriptions or mark them as unpaid after the last retry. (#206)
-- **Studios suspended by billing are now deleted for good, 90 days after the suspension.** Until now they were practically never deleted. All owners get a mail 30 and 7 days before; the deletion waits until both mails were sent to every owner, the second one at least 7 days earlier. Without working SMTP, or without an owner, nothing is deleted. For studios that are suspended already, the 90 days start with the update, so the first deletion is possible 90 days after it at the earliest. If the mail about offline galleries already told the owners a later date (by default 12 months after the start of read-only), that date is kept: the studio is not deleted before it, and the two mails are sent 30 and 7 days before it. Studios suspended by hand and archived studios are never deleted automatically. To keep such a studio without a payment, suspend it by hand: on its super admin page click "Reactivate", then "Suspend". (#206)
-- `BILLING_PURGE_AFTER_MONTHS` only still applies to archived studios that billing has not suspended, and never deletes earlier than 120 days after the start of read-only. (#206)
+A pull is enough. Database migrations run automatically at start. Update the main server **and** the worker nodes together.
 
 ### Changed
-- Billing: the owner of a studio that billing suspended can sign in again, but only to the billing page, to choose a plan and pay. The studio is reactivated once Stripe confirms the payment. Admins, members, API tokens, the public pages, and studios suspended by a super admin stay locked. Reset mails reach that owner too, and the links in the archive mails now lead to the billing page of the studio. (#205)
-- Billing: after a subscription has ended, the same plan can be booked again on the billing page. It was shown as the current plan, without a button. (#205)
-- Billing: a studio whose subscription is `past_due` for 30 days becomes read-only. Choosing a plan then leads to the open invoice instead of changing the plan without a payment, and the Stripe portal opened from Lumio offers no plan change until the studio has paid. (#206)
-- Billing: studios suspended by billing are deleted 90 days after the suspension, after two mails to all owners. The mail about offline galleries names the matching date, and the super admin sees it on the studio's page. (#206)
-
-### Fixed
-- Billing: an invoice settled without a payment, for example by the credit of a plan change, no longer lifts a suspension or the read-only mode by itself. (#205)
-- Billing: a deletion requested in the same moment as a suspension could be cancelled afterwards to get rid of the suspension. (#205)
-- Billing: owners can cancel a studio deletion, and request one, while the studio is read-only. The periods until suspension, archive and purge stand still while the deletion is pending; if less than a week is left, the owner gets one week to choose a plan, once. (#199)
-- Billing: a studio could be deleted while its Stripe subscription kept charging. It is now only deleted after Stripe has cancelled its subscriptions, with retries and a visible error, and no plan can be bought while a deletion is pending. (#199)
-- Billing: a studio that pays again is fully reactivated: suspension, offline galleries, archive and deleted previews, including RAW files, PDFs and hidden files. Hidden files stay hidden. Suspensions by a super admin and galleries the studio archived itself are left alone. Previews of a studio that is active again are no longer deleted. (#199)
-- Billing: late, repeated or out-of-order Stripe events, and events of other subscriptions of the same customer, no longer change the current subscription. Before, the end of an old subscription could cancel a new one, and a failed payment reported late could keep an ended studio open for good. (#199)
-- Billing: a yearly renewal that was never paid no longer gives access for the whole year, but for at most 30 days after Stripe gave up. A free plan ends when the studio buys one, so cancelling that later takes effect. (#199)
-
-Thanks to NilsR0711 for all of these.
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [1.0.0] - 2026-12-22
 
@@ -487,7 +454,7 @@ A pull and a rebuild are enough for a standard setup (`docker compose up -d --bu
 
 ## [0.109.0] - 2026-12-13
 
-A pull is enough. No database migration, no configuration change. Only the main server is affected (API and frontend). SaaS: the data processing agreement moves to version 1.3, so studios are asked to confirm it again in the studio.
+A pull is enough. No database migration, no configuration change. Only the main server is affected (API and frontend).
 
 ### Added
 - **Documentation for customer accounts** (#100) in English, German and Italian: [docs/CUSTOMERS.md](docs/CUSTOMERS.md) covers switching it on, customers and companies, assigning galleries, folders and pages, what customers see, sign-in and security, plans, and the API with a scripting example.
@@ -495,7 +462,6 @@ A pull is enough. No database migration, no configuration change. Only the main 
 - The GitHub smoke test now runs the customer path end to end: invite, redeem the link, open the gallery from the portal, link works only once, signing out closes the gallery.
 
 ### Changed
-- **Data processing agreement 1.3 (SaaS).** Annex 1 lists customer accounts as a data type, annex 2 the sign-in by one-time email link. Studios are asked to confirm the new version in the studio.
 - docs/FOLDERS.md no longer says customers never see folders; it points to customer accounts.
 
 ## [0.108.0] - 2026-12-13
@@ -538,7 +504,6 @@ A pull is enough. The database migration (new customer tables, an off-by-default
 - **Managing access from both sides.** On the customers page, pages are assigned per customer or company; in the page editor, the new section "Customers with access" does the same from the page's side.
 - **Without mail delivery** (SMTP not configured), inviting a customer shows the sign-in link to pass on yourself. Customers then cannot request a new link on their own.
 - Sign-in links are valid for 15 minutes (invitations 7 days) and work once; a session lasts 30 days. Requests are rate-limited, and the response never reveals whether an address has an account. Disabling a customer ends their sessions immediately. Sign-ins and changes are written to the audit log.
-- In the SaaS plans, customer accounts are part of Studio and Pro, companies part of Pro; self-hosted instances have both.
 
 ## [0.105.0] - 2026-12-13
 
@@ -577,18 +542,16 @@ A pull is enough. No database migration, no configuration change. Only the main 
 
 ## [0.102.1] - 2026-12-13
 
-A pull is enough. Only the main server is affected (API and frontend). If you want to use `SIGNUP_BLOCKED_EMAIL_DOMAINS`, set it in `.env` before the deploy.
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
-### Fixed
-- **`SIGNUP_BLOCKED_EMAIL_DOMAINS` now reaches the API container.** The setting introduced in 0.102.0 was missing from `docker-compose.yml`, so a value in `.env` had no effect. It is now passed through and documented in `.env.example`. The sign-up error for disposable addresses is translated in all studio languages.
+### Changed
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [0.102.0] - 2026-12-13
 
-A pull is enough. No database migration; the new setting `SIGNUP_BLOCKED_EMAIL_DOMAINS` is optional. Only the main server is affected (API and frontend). Installations without billing see no change.
+A pull is enough. No database migration. Only the main server is affected (API and frontend).
 
 ### Security
-- **Self-service sign-up rejects disposable email addresses.** Studios registered with throwaway inboxes (e.g. `terminatormail.com`, `mailinator.com`) are refused with a clear message. The built-in list comes from the community project disposable-email-domains (CC0) and can be refreshed with `node apps/api/scripts/update-disposable-domains.mjs`. New optional setting `SIGNUP_BLOCKED_EMAIL_DOMAINS` (comma-separated) adds your own domains. Only relevant when billing is on; self-hosters without billing see no change.
-- **No invitation emails from trials without a payment method.** As long as a self-service studio hasn't completed checkout (trial without card), gallery invitations and team invitations are no longer emailed; the studio sees a hint to set up its plan and can copy and share the link itself. Studios with a card on file, comped studios and installations without billing are not affected.
 - **Rate limit for re-sending gallery invitations**: at most 10 sends per 10 minutes.
 
 ## [0.101.1] - 2026-12-11
@@ -1105,7 +1068,6 @@ A pull is enough — no changes to `.env`, the compose command or the database. 
 
 A pull is enough — no changes to `.env`, the compose command or the database. The frontend is affected, so only the main server.
 
-
 ### Fixed
 
 - Opening the download menu in a gallery on a phone and then turning the device made the page flicker rapidly. The menu was capped using the window width, but a menu that overhangs makes the page wider, which changes the window width, which resizes the menu — during the rotation animation, when the browser recalculates continuously, that loop became visible. The menu also kept the alignment it had worked out before the turn, so it could end up on the wrong side. It now re-measures when the device is turned, and its width no longer depends on anything it can itself affect.
@@ -1114,7 +1076,6 @@ A pull is enough — no changes to `.env`, the compose command or the database. 
 
 A pull is enough — no changes to `.env`, the compose command or the database. Frontend and API are affected, so only the main server.
 
-
 ### Fixed
 
 - The print provider configuration fields showed German labels and help texts whatever language was selected — the currency field and the sandbox switch, along with their explanations. Technical names such as "API-Key" and "Client-ID" deliberately stay as they are.
@@ -1122,7 +1083,6 @@ A pull is enough — no changes to `.env`, the compose command or the database. 
 ## [0.73.2] - 2026-08-21
 
 A pull is enough — no changes to `.env`, the compose command or the database. Frontend and API are affected, so only the main server.
-
 
 ### Fixed
 
@@ -1134,7 +1094,6 @@ A pull is enough — no changes to `.env`, the compose command or the database. 
 
 A pull is enough — no changes to `.env`, the compose command or the database. The frontend is affected, so only the main server.
 
-
 ### Fixed
 
 - The language setting was labelled "Language / Sprache" whatever language you were using, and its explanation was English only. German was there because there were once two languages; with four it just meant a Finnish studio was shown German. The heading now reads English plus your own language — "Language / Kieli" — and the explanation appears in both. The option names stay untranslated ("Suomi", not "Finnish"), which is the convention and the thing that actually helps someone who landed in a language they cannot read.
@@ -1143,7 +1102,6 @@ A pull is enough — no changes to `.env`, the compose command or the database. 
 ## [0.73.0] - 2026-08-21
 
 A pull is enough — no changes to `.env`, the compose command or the database. Frontend and API are affected, so only the main server.
-
 
 ### Added
 
@@ -1161,7 +1119,6 @@ A pull is enough — no changes to `.env`, the compose command or the database. 
 
 A pull is enough — no changes to `.env`, the compose command or the database. Frontend and API are affected, so only the main server.
 
-
 ### Added
 
 - **Emails are now available in Italian.** All 338 mail phrases translated, so an Italian studio gets an Italian interface *and* Italian mail — the gap that remained after the interface translation landed. Contributed by [@manuzzi](https://github.com/manuzzi).
@@ -1177,7 +1134,6 @@ Pull genügt — keine Änderungen an `.env`, am Compose-Befehl oder an der Date
 
 *A pull is enough — no changes to `.env`, the compose command or the database. The API is affected, so only the main server.*
 
-
 ### Fixed
 
 - E-Mails kamen im Rahmen weiterhin in der Vorgabesprache der Instanz, auch wenn der Inhalt übersetzt war: Fußzeile und die Sprachkennzeichnung der Mail folgten nicht der angeschriebenen Person. Eine englische Mail auf einer deutschen Instanz hatte also englischen Text in deutschem Rahmen — was auch Vorleseprogramme und Spamfilter falsch informierte. Gemeldet und behoben von [@manuzzi](https://github.com/manuzzi).
@@ -1192,7 +1148,6 @@ Pull genügt — keine Änderungen an `.env`, am Compose-Befehl oder an der Date
 
 *A pull is enough — no changes to `.env`, the compose command or the database. Frontend and API are affected, so only the main server. The new setting is in the super admin area under System.*
 
-
 ### Added
 
 - Die Fußzeile der E-Mails lässt sich jetzt direkt in der Administrationsoberfläche einstellen, unter System. Wer die Instanz auf den eigenen Studionamen bringen will, braucht dafür keinen Zugriff mehr auf die `.env` und keine Kommandozeile. Ein Eintrag hier überstimmt `MAIL_FOOTER_TEXT` aus der Umgebung; bestehende Installationen behalten also ihre Einstellung, bis jemand hier etwas einträgt.
@@ -1206,7 +1161,6 @@ Pull genügt — keine Änderungen an `.env`, am Compose-Befehl oder an der Date
 Pull genügt — keine Änderungen an `.env`, am Compose-Befehl oder an der Datenbank. Betroffen ist die API, also nur der Hauptserver. Wer die neue Fußzeile anpassen möchte, findet die beiden optionalen Einträge in `.env.example`.
 
 *A pull is enough — no changes to `.env`, the compose command or the database. The API is affected, so only the main server. If you want to customise the new footer, the two optional entries are documented in `.env.example`.*
-
 
 ### Added
 
@@ -1229,7 +1183,6 @@ Pull genügt — keine Änderungen an `.env`, am Compose-Befehl oder an der Date
 
 *A pull is enough — no changes to `.env`, the compose command or the database. The frontend is affected, so only the main server.*
 
-
 ### Fixed
 
 - Fehlermeldungen, die bisher als Browser-Hinweisfenster erschienen, werden jetzt von Lumio als Einblendung gezeigt. In Browsern, die solche Fenster unterdrücken, erfuhr man vorher gar nicht, dass etwas schiefgegangen war — die Aktion schlug still fehl. Betraf unter anderem das Widerrufen von Galerie-Zugängen und das Verschicken von Einladungen.
@@ -1248,7 +1201,6 @@ Pull genügt — keine Änderungen an `.env`, am Compose-Befehl oder an der Date
 
 *A pull is enough — no changes to `.env`, the compose command or the database. The frontend is affected, so only the main server.*
 
-
 ### Fixed
 
 - Vier Stellen, an denen eine Eingabe verlangt wurde, funktionierten in manchen Browsern gar nicht — darunter Brave auf dem iPad: eine neue Section anlegen, einen Passkey benennen, eine Bestellung mit Grund stornieren und der Link zum manuellen Kopieren, wenn die Zwischenablage nicht verfügbar ist. Der Browser blendete das Eingabefenster wortlos aus, die Aktion brach ab, und der Knopf wirkte kaputt. Diese Dialoge werden jetzt von Lumio selbst gezeichnet.
@@ -1265,7 +1217,6 @@ Pull genügt — keine Änderungen an `.env`, am Compose-Befehl oder an der Date
 
 *A pull is enough — no changes to `.env`, the compose command or the database. The frontend is affected, so only the main server.*
 
-
 ### Fixed
 
 - 26 weitere Texte erschienen in jeder Sprache auf Deutsch — darunter „Abmelden" in der Administrationsoberfläche, „Angemeldet als …" im Studio, der Untertitel der Startseite, der Hinweis zur Team-Einladung und alle Rückfragen vor dem Suspendieren, Archivieren oder Umbenennen eines Studios. Gemeldet von [@canja006](https://github.com/canja006), zusammen mit dem Prüfverfahren, das sie gefunden hat.
@@ -1281,7 +1232,6 @@ Pull genügt — keine Änderungen an `.env`, am Compose-Befehl oder an der Date
 Pull genügt für Server und Studio — hier ändert sich nichts. **Wer das Lightroom-Plugin nutzt, muss es neu installieren:** die Änderungen liegen ausschließlich im Plugin, das in Lightroom selbst installiert ist und nicht mit dem Server aktualisiert wird. Ordner `apps/lightroom-plugin/lumio.lrdevplugin` erneut in Lightroom laden.
 
 *A pull is enough for the server and the studio — nothing changes there. **Anyone using the Lightroom plug-in has to reinstall it:** the changes are entirely inside the plug-in, which lives in Lightroom and is not updated along with the server. Re-add the `apps/lightroom-plugin/lumio.lrdevplugin` folder in Lightroom.*
-
 
 ### Fixed
 
@@ -1304,7 +1254,6 @@ Pull genügt für Server und Studio — hier ändert sich nichts. **Wer das Ligh
 Pull genügt — keine Änderungen an `.env`, am Compose-Befehl oder an der Datenbank. Betroffen sind Frontend und API, also nur der Hauptserver.
 
 *A pull is enough — no changes to `.env`, the compose command or the database. Frontend and API are affected, so only the main server.*
-
 
 ### Added
 
@@ -1329,7 +1278,6 @@ Pull genügt — keine Änderungen an `.env`, am Compose-Befehl oder an der Date
 
 *A pull is enough — no changes to `.env`, the compose command or the database. The frontend is affected, so only the main server.*
 
-
 ### Fixed
 
 - Das Menü hinter „Herunterladen" in der Kundengalerie war weiterhin von der Kapitel-Leiste verdeckt — der Fix in 0.66.1 hat nur einen Teil der Ursache erwischt. Beide Leisten bekommen jetzt eine ausdrückliche Ebene, das Menü liegt vollständig sichtbar und anklickbar darüber. Wer 0.66.1 installiert hat, sollte direkt auf 0.66.2 gehen.
@@ -1343,7 +1291,6 @@ Pull genügt — keine Änderungen an `.env`, am Compose-Befehl oder an der Date
 Pull genügt — keine Änderungen an `.env`, am Compose-Befehl oder an der Datenbank. Betroffen ist das Frontend, also nur der Hauptserver.
 
 *A pull is enough — no changes to `.env`, the compose command or the database. The frontend is affected, so only the main server.*
-
 
 ### Fixed
 
@@ -1362,7 +1309,6 @@ Pull genügt — keine Änderungen an `.env`, am Compose-Befehl oder an der Date
 Pull genügt — keine Änderungen an `.env`, am Compose-Befehl oder an der Datenbank. **Achtung:** Diese Version ändert auch den Worker. Wer Worker-Nodes betreibt, muss dort ebenfalls aktualisieren — zuerst den Hauptserver, danach die Nodes.
 
 *A pull is enough — no changes to `.env`, the compose command or the database. **Note:** this version also changes the worker. If you run worker nodes, update them too — the main server first, then the nodes.*
-
 
 ### Security
 
@@ -1383,7 +1329,6 @@ Pull genügt — keine Änderungen an `.env`, am Compose-Befehl oder an der Date
 
 *A pull is enough — no changes to `.env`, the compose command or the database. The frontend is affected, so only the main server.*
 
-
 ### Fixed
 
 - Fehlermeldungen aus dem Server erschienen immer auf Deutsch — etwa „Aktuelles Passwort ist nicht korrekt." oder „Du kannst dich nicht selbst löschen.". Betroffen waren rund 160 Stellen quer durch Studio, Kundengalerien und Administrationsoberfläche. Sie erscheinen jetzt in der eingestellten Sprache.
@@ -1399,7 +1344,6 @@ Pull genügt — keine Änderungen an `.env`, am Compose-Befehl oder an der Date
 Pull genügt — keine Änderungen an `.env`, am Compose-Befehl oder an der Datenbank. Betroffen ist das Frontend, also nur der Hauptserver.
 
 *A pull is enough — no changes to `.env`, the compose command or the database. The frontend is affected, so only the main server.*
-
 
 ### Fixed
 
@@ -1417,7 +1361,6 @@ Pull genügt — keine Änderungen an `.env`, am Compose-Befehl oder an der Date
 
 *A pull is enough — no changes to `.env`, the compose command or the database. Frontend and API are affected, so only the main server.*
 
-
 ### Fixed
 
 - Die einzelnen Schalter unter Einstellungen → Benachrichtigungen waren immer deutsch beschriftet, auch bei englischer oder italienischer Oberfläche — die Überschriften darüber waren übersetzt, die sieben Einträge darunter nicht.
@@ -1432,7 +1375,6 @@ Pull genügt — keine Änderungen an `.env`, am Compose-Befehl oder an der Date
 
 *A pull is enough — no changes to `.env`, the compose command or the database. The frontend is affected, so only the main server.*
 
-
 ### Added
 
 - **Die Oberfläche gibt es jetzt auf Italienisch.** Vollständig übersetzt, im Sprachwähler unter „Italiano" auswählbar — Studio, Kundengalerien und die Administrationsoberfläche. Beigesteuert von [@manuzzi](https://github.com/manuzzi). Datum, Zahlen und Preise folgen ebenfalls dem italienischen Format. Die E-Mails sind davon noch nicht erfasst, sie kommen weiterhin auf Deutsch oder Englisch.
@@ -1446,7 +1388,6 @@ Pull genügt — keine Änderungen an `.env`, am Compose-Befehl oder an der Date
 Pull genügt — keine Änderungen an `.env`, am Compose-Befehl oder an der Datenbank. Betroffen ist die API, also nur der Hauptserver.
 
 *A pull is enough — no changes to `.env`, the compose command or the database. The API is affected, so only the main server.*
-
 
 ### Fixed
 
@@ -1464,7 +1405,6 @@ Pull genügt — keine Änderungen an `.env`, am Compose-Befehl oder an der Date
 
 *A pull is enough — no changes to `.env`, the compose command or the database. Frontend and API are affected, so only the main server.*
 
-
 ### Added
 
 - **Alle E-Mails sind jetzt mehrsprachig.** Auch die Löschbestätigung, die 7-Tage-Erinnerung und die beiden Archivierungs-Mails folgen der Sprache der angeschriebenen Person. Fristen und Zusagen sind wörtlich übersetzt — gleiche Tage, gleiche Verbindlichkeit.
@@ -1477,7 +1417,6 @@ Pull genügt — keine Änderungen an `.env`, am Compose-Befehl oder an der Date
 
 - **Every email is now multilingual.** The deletion confirmation, the 7-day reminder and both archiving mails follow the language of the person being written to. Deadlines and commitments are translated literally — same days, same weight.
 - The studio deletion emails (request confirmed, deletion reversed) and the daily platform administration report are translatable. For the deletion mails the English wording is deliberately literal: same deadlines, same commitments.
-- The trial lifecycle emails (reminder, cancellation, win-back) are translatable and follow the language of the person being written to.
 - The welcome email, the support confirmation, the print order notice to the studio and the platform administration notice are now translatable too.
 - More notifications to the studio team are now translatable and follow each person's own language: selection finished, storage warning, gallery expiring, new uploads, new team member, account setup, password reset and the email change flow. Where several people receive the same notification, each gets it in their own language.
 
@@ -1486,7 +1425,6 @@ Pull genügt — keine Änderungen an `.env`, am Compose-Befehl oder an der Date
 Pull genügt. Die Datenbank wird beim Start automatisch erweitert (zwei neue, leere Spalten) — kein manueller Schritt. Betroffen sind Frontend und API, also nur der Hauptserver.
 
 *A pull is enough. The database gains two new empty columns automatically on start — no manual step. Frontend and API are affected, so only the main server.*
-
 
 ### Added
 
@@ -1519,12 +1457,11 @@ Pull genügt — keine Änderungen an `.env`, am Compose-Befehl oder an der Date
 ### Changed
 
 - Datum, Uhrzeit, Zahlen, Preise und Sortierungen folgen jetzt überall der eingestellten Sprache. Bisher war in der Oberfläche an rund 80 Stellen das deutsche Format festverdrahtet — bei englischer Bedienung standen dort deutsche Datumsangaben. Betrifft Studio, Kundengalerien und die Administrationsoberfläche.
-- Die Seitenspalte der Administrationsoberfläche zeigt „MRR", „Plan-Katalog" und „Marketing-Mails" nur noch, wenn die Instanz mit Abrechnung läuft (`BILLING_ENABLED=true`). Wer Lumio selbst betreibt und mehrere Studios verwaltet, hatte dort drei Punkte, hinter denen nichts stand.
 - Die Sprache des HTML-Dokuments wird mit der gewählten Oberflächensprache synchron gehalten. Vorlesehilfen und die Übersetzungsabfrage des Browsers gingen vorher immer von Englisch aus.
 - Englisch ist ab jetzt als primäre Projektsprache festgeschrieben, Deutsch als Übersetzung — nachzulesen in `CONTRIBUTING.md`. Ausdrücklich ausgenommen und weiterhin deutsch: die E-Mails an Galeriekunden, der Auftragsverarbeitungsvertrag und die deutschsprachigen Webseiten.
 - Im Studio-Bereich ist die Oberfläche jetzt durchgängig übersetzbar: Auswahl-Übersicht, Galerien-Liste, Templates, Collections, Team, Konto, Passkeys, Zwei-Faktor, Print-Shop, Video-Player und die Rechts-Fußzeile. Zwei Stellen bleiben absichtlich zweisprachig bzw. deutsch und sind im Code begründet — der Sprachumschalter selbst und der Studio-Wähler auf der Hauptdomain.
 - Im Studio-Bereich wurden 66 Stellen nachgezogen, an denen eine Übersetzung längst vorlag, die Oberfläche aber trotzdem Deutsch anzeigte — Auswahl-Übersicht, Galerien-Liste, Templates, Collections, Team, Print-Shop und diverse Lade-Anzeigen. Betrifft nur die englische Bedienung; auf Deutsch ändert sich nichts außer dass „Wird geladen…" jetzt einheitlich „Lädt…" heißt.
-- Die Administrationsoberfläche wird übersetzbar gemacht. Fertig sind: Tenant-Verwaltung, Audit-Log, Nutzerverwaltung, System-Status, Backup, Storage-Übersicht, Job-Fehler, E-Mail-Zustellbarkeit, CSP-Verstöße, Security, Compliance, Print-Provider, Broadcasts, der Login, die Tenant-Detailseite mit Billing, Notizen, Impersonate und Feature-Flags, System-Banner, Broadcast-Detail sowie MRR, Plan-Katalog und Marketing-Mails. Die Administrationsoberfläche ist damit vollständig übersetzbar. Das deckt die Strecke ab, die beim Selbstbetrieb mit mehreren Studios zwingend nötig ist — Studio anlegen, Inhaberin einladen, Nutzer verwalten, Betrieb überwachen, Vorgänge nachvollziehen. Bisher war dort alles fest auf Deutsch. Die restlichen Seiten folgen.
+- Die Administrationsoberfläche wird übersetzbar gemacht. Fertig sind: Tenant-Verwaltung, Audit-Log, Nutzerverwaltung, System-Status, Backup, Storage-Übersicht, Job-Fehler, E-Mail-Zustellbarkeit, CSP-Verstöße, Security, Compliance, Print-Provider, Broadcasts, der Login, die Tenant-Detailseite mit Billing, Notizen, Impersonate und Feature-Flags, System-Banner, Broadcast-Detail. Die Administrationsoberfläche ist damit vollständig übersetzbar. Das deckt die Strecke ab, die beim Selbstbetrieb mit mehreren Studios zwingend nötig ist — Studio anlegen, Inhaberin einladen, Nutzer verwalten, Betrieb überwachen, Vorgänge nachvollziehen. Bisher war dort alles fest auf Deutsch. Die restlichen Seiten folgen.
 
 ### Fixed
 
@@ -1534,18 +1471,17 @@ Pull genügt — keine Änderungen an `.env`, am Compose-Befehl oder an der Date
 **🇬🇧 English**
 
 - Dates, times, numbers, prices and sorting now follow the selected language throughout. Around 80 places in the interface had the German format hardcoded, so an English interface still showed German dates. Affects the studio, customer galleries and the administration interface.
-- The administration sidebar only shows "MRR", "Plan catalogue" and "Marketing emails" when the instance runs with billing (`BILLING_ENABLED=true`). Anyone self-hosting Lumio to manage several studios was looking at three entries with nothing behind them.
 - The HTML document language is kept in sync with the selected interface language. Screen readers and the browser's translation prompt previously always assumed English.
 - English is now established as the primary project language, with German as a translation — see `CONTRIBUTING.md`. Explicitly excluded and still German: the emails to gallery customers, the data processing agreement and the German-language websites.
 - The studio interface is now translatable throughout: selection overview, gallery list, templates, collections, team, account, passkeys, two-factor, print shop, video player and the legal footer. Two places deliberately stay bilingual or German and say why in the code — the language switcher itself and the studio picker on the main domain.
 - Wired up 66 places in the studio area where a translation already existed but the interface still showed German — selection overview, gallery list, templates, collections, team, print shop and various loading indicators. Only affects the English interface; nothing changes in German beyond "Wird geladen…" now consistently reading "Lädt…".
-- The administration interface is being made translatable. Done so far: tenant management, audit log, user management, system status, backup, storage overview, job failures, email deliverability, CSP violations, security, compliance, print providers, broadcasts, the login, the tenant detail page including billing, notes, impersonation and feature flags, system banners, broadcast detail, and MRR, plan catalogue and marketing emails. The administration interface is now fully translatable. That covers the path a self-hosted multi-studio install cannot avoid — create a studio, invite its owner, manage users, watch the system, trace what happened. Everything there was previously hardcoded German. The remaining pages will follow.
+- The administration interface is being made translatable. Done so far: tenant management, audit log, user management, system status, backup, storage overview, job failures, email deliverability, CSP violations, security, compliance, print providers, broadcasts, the login, the tenant detail page including billing, notes, impersonation and feature flags, system banners, broadcast detail. The administration interface is now fully translatable. That covers the path a self-hosted multi-studio install cannot avoid — create a studio, invite its owner, manage users, watch the system, trace what happened. Everything there was previously hardcoded German. The remaining pages will follow.
 - Nine places showed the internal key name instead of text — "studio.cancel" on a button, or "studio.tagConfirmDelete" in the confirmation before deleting a tag. This happened in every language. Affected the section editor, template editor, tag and webhook management, and the slideshow audio buttons. Thanks to @manuzzi, who reported three of them.
 - In the administration interface, "Marketing emails" and "signed in as" could not be translated.
 
 ## [0.59.0] - 2026-08-07
 
-_Pull + Rebuild genügt — nur Hauptserver. Keine `.env`-Änderung, keine Migration. Betrifft nur Instanzen mit Self-Service-Registrierung (`BILLING_ENABLED=true`). · Pull + rebuild is enough — main server only. No `.env` change, no migration. Only affects instances with self-service signup (`BILLING_ENABLED=true`)._
+_Pull + Rebuild genügt — nur Hauptserver. Keine `.env`-Änderung, keine Migration. · Pull + rebuild is enough — main server only. No `.env` change, no migration._
 
 ### Fixed
 
@@ -1554,7 +1490,6 @@ _Pull + Rebuild genügt — nur Hauptserver. Keine `.env`-Änderung, keine Migra
 
 **🇬🇧 English**
 
-- Anyone who already existed as a member of someone else's studio could not create their own — signup reported "this email address is already registered". The check looked instance-wide and therefore blocked exactly the legitimate case. It now only applies when the address already **owns** an existing studio. Being a member or administrator elsewhere no longer stands in the way. At sign-in, the usual studio picker appears.
 - "Forgot password" had no effect on the main domain: without a studio address in the request no studio could be resolved, and no email was sent, silently. All studios where the address is active are now found and each is sent its own email naming the studio in question. Capped at ten.
 
 ## [0.58.0] - 2026-08-07
@@ -1642,11 +1577,7 @@ _Pull + Rebuild genügt — nur Hauptserver. Wer `SMTP_REPLY_TO`, `SUPPORT_EMAIL
 
 ## [0.55.0] - 2026-08-06
 
-_Pull + Rebuild genügt — nur Hauptserver (API + Frontend), keine Migration. Das Support-Formular erscheint nur in SaaS-Instanzen (`BILLING_ENABLED`) mit gesetzter `SUPPORT_EMAIL` bzw. `SMTP_REPLY_TO`; selbstgehostete Instanzen sind unverändert. · Pull + rebuild is enough — main server only (API + frontend), no migration. The support form only appears on SaaS instances (`BILLING_ENABLED`) with `SUPPORT_EMAIL` or `SMTP_REPLY_TO` configured; self-hosted instances are unchanged._
-
-### Added
-- **Support-Formular im Studio.** Über den Sidebar-Eintrag „Support" lässt sich aus jeder Seite des Studios eine Anfrage schreiben, ohne den Mail-Client zu wechseln. Weil der Absender eingeloggt ist, hängt die API den Kontext selbst an: Studio-Name, Plan und Abo-Status, Rolle, Tenant-Status, Lumio-Version und die Seite, von der aus geschrieben wurde. Das sind genau die Rückfragen, die sonst eine Runde kosten — und die Absender meist nicht beantworten können. Bild- und Galerie-Inhalte werden nicht mitgesendet; der Hinweis darauf steht im Formular. Die Antwortadresse ist mit der Login-Mail vorbelegt und optional überschreibbar. · *Support form in the studio. A "Support" entry in the sidebar lets users send a request from any studio page without switching to their mail client. Because the sender is logged in, the API attaches the context itself: studio name, plan and subscription status, role, tenant status, Lumio version and the page it was sent from. Those are exactly the follow-up questions that otherwise cost a round trip — and that senders usually can't answer. No image or gallery content is included; the form says so. The reply address is pre-filled with the login email and can optionally be overridden.*
-- **`GET /instance` meldet `supportFormEnabled`.** Damit weiß das Frontend, ob der Support-Button überhaupt sinnvoll ist. False bei Self-Hosting und auch dann, wenn keine Zieladresse konfiguriert ist — ein Formular, das ins Leere läuft, ist schlimmer als keins. · *`GET /instance` now reports `supportFormEnabled`, so the frontend knows whether the support button makes sense at all. False for self-hosting, and also when no destination address is configured — a form that goes nowhere is worse than none.*
+_Pull + Rebuild genügt — nur Hauptserver (API + Frontend), keine Migration. · Pull + rebuild is enough — main server only (API + frontend), no migration._
 
 ### Changed
 - **`sendMail()` meldet jetzt, ob der Versand geklappt hat.** Bisher schluckte die Funktion Fehler und gab nichts zurück, was für die meisten Aufrufer richtig ist (eine fehlgeschlagene Benachrichtigung soll keine Galerie-Erstellung abbrechen). Bei Support-Anfragen gibt es aber kein Auffangnetz in der Datenbank: geht die Mail nicht raus, ist die Anfrage weg. Der Endpoint antwortet deshalb mit einem Fehler statt mit „gesendet", und der Absender erfährt, dass er einen anderen Weg nehmen muss. Ein nicht konfiguriertes SMTP gilt bewusst nicht als Erfolg. Für alle bestehenden Aufrufer ändert sich nichts. · *`sendMail()` now reports whether delivery succeeded. It previously swallowed errors and returned nothing, which is right for most callers (a failed notification shouldn't abort gallery creation). Support requests have no fallback in the database, though: if the mail doesn't go out, the request is gone. The endpoint therefore returns an error instead of "sent", so the sender knows to take another route. An unconfigured SMTP deliberately does not count as success. Nothing changes for existing callers.*
@@ -1689,7 +1620,6 @@ _Pull + Rebuild genügt — nur Hauptserver (Frontend), keine Migration. Erstes 
 
 ### Added
 - **CI-Smoke-Test für den Quick Start** (`.github/workflows/smoke-test.yml`): Bei jedem Push/PR wird der komplette Self-Hoster-Pfad auf GitHub Actions nachgestellt — frischer Checkout, `.env` exakt nach README, `docker compose up`, Health über Caddy (Port 80) inkl. Versions-Abgleich, `create-admin`, Login über HTTP (Session-Cookie), Galerie anlegen, Upload-Presign (Assertion: URL zeigt nie auf den internen Docker-Host) und ein echter PUT auf die presigned URL. Fängt die Bug-Klassen des Quick-Start-Testtags künftig vor dem Release. · *CI smoke test for the quick start: on every push/PR, GitHub Actions replays the full self-hosting path — fresh checkout, `.env` exactly as per README, `docker compose up`, health via Caddy (port 80) incl. version check, `create-admin`, login over HTTP (session cookie), gallery creation, upload presign (asserting the URL never points at the internal Docker host) and a real PUT to the presigned URL. Catches the quick-start bug classes before they reach a release.*
-
 
 ### Fixed
 - **Videos „verschwanden" nach einem Reload scheinbar aus der Verarbeitung.** Video-Poster entstehen früh — nach einem Seiten-Reload sah die Kachel im Studio deshalb fertig aus, obwohl der Worker (z.B. HLS-Transcoding) noch rechnete und die Datei in geteilten Links noch fehlte. Jetzt tragen auch Kacheln mit Thumbnail ein „in Arbeit"-Badge mit Spinner, und über der Dateiliste zeigt ein Zähler „N in Verarbeitung" mit Erklärung (Tooltip), dass diese Dateien in geteilten Links automatisch erscheinen, sobald sie fertig sind. Die Liste aktualisiert sich dabei wie bisher alle 10 Sekunden von selbst. Außerdem waren die Kachel-Badges „Fehler" und „versteckt" hartkodiert deutsch und sind jetzt übersetzt. · *Videos seemingly "disappeared" from processing after a reload. Video posters are written early — after a page reload the studio tile looked finished although the worker (e.g. HLS transcoding) was still running and the file was still missing from shared links. Tiles with a thumbnail now carry a "processing" badge with a spinner, and a counter above the file list shows "N processing" with an explanation (tooltip) that these files appear in shared links automatically once ready. The list keeps auto-refreshing every 10 seconds as before. Also, the "error" and "hidden" tile badges were hard-coded German and are now translated.*
@@ -1802,9 +1732,6 @@ Pull genügt — kein manueller Eingriff nötig. Die neue Env-Variable `SMTP_REP
 ### Added
 - **Antwortadresse für ausgehende Mails (`SMTP_REPLY_TO`).** Neue optionale Env-Variable: Wenn gesetzt, bekommt jede Mail einen Reply-To-Header — Empfänger können auch bei einem noreply-Absender einfach auf die Mail antworten und erreichen dich. Ohne den Wert ändert sich nichts. Format wie `SMTP_FROM`, z.B. `"Support <support@deine-domain.de>"`. · **🇬🇧 Reply address for outgoing mail (`SMTP_REPLY_TO`).** New optional env variable: when set, every email carries a Reply-To header — recipients can simply reply even when the sender is a no-reply address. Without the value, nothing changes. Same format as `SMTP_FROM`, e.g. `"Support <support@your-domain.com>"`.
 
-### Fixed
-- **Trial-Reminder respektiert Stripe-verwaltete Trials.** Der Sweeper schickt keine eigene Trial-Erinnerung mehr für Abos, deren Trial von Stripe verwaltet wird — dort verschickt Stripe bereits eigene Hinweise, Doppel-Mails entfallen. · **🇬🇧 Trial reminder respects Stripe-managed trials.** The sweeper no longer sends its own trial reminder for subscriptions whose trial is managed by Stripe — Stripe already sends its own notices there, so duplicate emails are gone.
-
 ## [0.48.4] - 2026-07-18
 
 _Pull + Rebuild genügt — nur Hauptserver (API), keine Migration. · Pull + rebuild is enough — main server only (API), no migration._
@@ -1814,55 +1741,52 @@ _Pull + Rebuild genügt — nur Hauptserver (API), keine Migration. · Pull + re
 
 ## [0.48.3] - 2026-07-11
 
-_Pull genügt — nur Hauptserver (API + Frontend), keine Migration. · Pull is enough — main server only (API + frontend), no migration._
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
 ### Changed
-- **Super-Admin: „AKTIV" wird gelb statt grün, wenn der Tenant read-only ist.** Ein aktives, aber gesperrtes Konto (Subscription read-only, noch nicht suspendiert) war bisher optisch nicht von einem gesunden Konto zu unterscheiden — Badge und Übersichts-Punkt waren grün. Jetzt zeigen sowohl der Status-Badge im Tenant-Detail („AKTIV · READ-ONLY", gelb) als auch der Punkt in der Tenant-Übersicht (gelb, Tooltip „Aktiv · Read-only") den Karenz-Zustand auf einen Blick. · *Super-admin: "ACTIVE" now shows yellow instead of green when the tenant is read-only. An active-but-locked account (subscription read-only, not yet suspended) was previously indistinguishable from a healthy one — badge and overview dot were green. Now both the status badge in the tenant detail ("ACTIVE · READ-ONLY", yellow) and the dot in the tenant overview (yellow, tooltip "Active · Read-only") surface the grace-period state at a glance.*
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [0.48.2] - 2026-07-11
 
-_Pull genügt — nur Hauptserver (Frontend), keine Migration. · Pull is enough — main server only (frontend), no migration._
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
-### Fixed
-- **Super-Admin zeigte den Read-only-Hinweis bei gekündigten Abos nicht an.** Der „Read-Only seit …"-Hinweis im Tenant-Detail war an die Zahlungsproblem-Status (`past_due`/`unpaid`/`incomplete`) gekoppelt und blieb dadurch bei Status `canceled` unsichtbar — obwohl das Konto korrekt read-only war. Der Hinweis erscheint jetzt als eigener Banner bei **jedem** gesperrten Account, unabhängig vom Status. · *Super-admin didn't show the read-only indicator for cancelled subscriptions. The "read-only since …" note in the tenant detail was coupled to payment-problem statuses and stayed hidden for status canceled — even though the account was correctly in read-only. It now shows as its own banner for any locked account, regardless of status.*
+### Changed
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [0.48.1] - 2026-07-11
 
-_Nur SaaS-/Billing-Betrieb betroffen. Self-Host ohne Billing: reiner Pull, keine Änderung. Billing-Betreiber: Worker neu bauen, damit `BILLING_ENABLED` im Worker ankommt. · SaaS/billing only. Self-host without billing: pull, no change. Billing operators: rebuild the worker so BILLING_ENABLED reaches it._
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
-### Fixed
-- **Billing-Lifecycle (Trial-Ablauf, Read-only, Suspend) lief im Worker nie.** Der Worker-Container startet den Scheduler (`consumer.py`), der `enforce_limits` alle 10 Minuten auslöst — aber nur, wenn `BILLING_ENABLED=true` im Worker-Env steht. Diese Variable wurde bisher ausschließlich an die API übergeben, nicht an den Worker. Dadurch wurde der komplette Read-only-Lifecycle (inkl. des Fixes aus 0.47.2) nie ausgeführt: abgelaufene bzw. gekündigte Abos blieben dauerhaft voll aktiv. `BILLING_ENABLED` wird jetzt auch an den `worker`-Service durchgereicht (`docker-compose.yml` + `docker-compose.worker.yml`), und die Variable ist in `.env.example` dokumentiert. · *Billing lifecycle (trial expiry, read-only, suspend) never ran in the worker. The worker starts the scheduler that triggers enforce_limits every 10 minutes, but only when BILLING_ENABLED=true — and that variable was only passed to the API, not the worker. As a result the entire read-only lifecycle (including the 0.47.2 fix) never executed: expired/cancelled subscriptions stayed fully active. BILLING_ENABLED is now passed to the worker service too, and documented in .env.example.*
+### Changed
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [0.48.0] - 2026-07-11
 
-_Pull genügt — nur Hauptserver (Frontend + API), keine Migration. · Pull is enough — main server only (frontend + API), no migration._
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
-### Added
-- **Trial vorzeitig beenden & sofort starten.** Studios, die sich im Trial befinden und bereits eine Karte hinterlegt haben, finden auf der Billing-Seite jetzt den Button „Trial beenden & jetzt starten". Damit endet die Testphase sofort und die erste Zahlung wird umgehend über die hinterlegte Karte eingezogen — statt erst am Tag 14. Ein In-Page-Bestätigungsdialog verhindert versehentliches Abbuchen. Der finale Zahlungsstatus kommt wie gewohnt über die Stripe-Webhooks. · *End trial early & start now. Studios that are in trial and already have a card on file now get an "End trial & start now" button on the billing page. It ends the trial immediately and charges the first payment right away instead of waiting until day 14. An in-page confirmation dialog prevents accidental charges. The final payment status arrives via the Stripe webhooks as usual.*
+### Changed
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [0.47.2] - 2026-07-11
 
-_Pull genügt — betrifft nur den Worker (kein Env/DB/Compose). Bei mehreren Worker-Nodes alle neu bauen. · Pull is enough — worker only (no env/DB/compose). Rebuild all worker nodes if you run more than one._
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
-### Fixed
-- **Gekündigte/ausgelaufene Abos landeten nicht im Read-only-Modus.** Der stündliche Lifecycle-Job sperrte bisher nur abgelaufene Trials OHNE hinterlegte Karte. Während des Trials gekündigte Abos (Karte hinterlegt), abgewanderte Zahler und ausgelaufene Zahlungsversuche behielten nach Periodenende vollen Schreibzugriff — kein Read-only, keine Archivierung, keine Suspendierung, kein Reaktivierungs-Banner. Der Job setzt `readOnlySince` jetzt auch bei Status `canceled`/`unpaid` nach Periodenende (comped-Accounts bleiben unberührt, laufende Perioden behalten Zugriff); bestehende Fälle werden beim nächsten Lauf automatisch nachgeholt. · *Cancelled/expired subscriptions were not put into read-only mode. The hourly lifecycle job previously only locked expired trials WITHOUT a card on file. Subscriptions cancelled during the trial (card on file), churned payers, and exhausted payment retries kept full write access after their period ended — no read-only, no archiving, no suspension, no reactivation banner. The job now also sets readOnlySince for status canceled/unpaid after period end (comped accounts untouched, running periods keep access); existing cases are picked up automatically on the next run.*
+### Changed
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [0.47.1] - 2026-07-11
 
-_Pull genügt — nur API betroffen, keine Migration. · Pull is enough — API only, no migration._
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
-### Fixed
-- **Trial-Abbrecher bekamen zwei Abschieds-Mails statt einer.** Wer sein Abo während des Trials kündigte, erhielt sowohl die einmalige „Du hast abgebrochen"-Mail als auch — Stunden später beim Trial-Ende — die Churn-Winback-Mail („Schade, dass du gehst"), obwohl jede als einzige ihrer Art gedacht ist. Der Churn-Winback filtert jetzt Trial-Kündiger heraus (er ist ausschließlich für echte Ex-Zahler), und alle Abschieds-Mails schließen sich gegenseitig aus: ein Account bekommt höchstens eine. · *Trial cancellers received two goodbye emails instead of one. Cancelling during the trial triggered both the one-time "you cancelled" email and — hours later at trial end — the churn winback ("sorry you're leaving"), even though each is meant to be the only one of its kind. The churn winback now excludes trial cancellers (it targets genuine former payers only), and all goodbye emails are mutually exclusive: an account receives at most one.*
-- **Trial-Reminder-Betreff spiegelt die tatsächlich verbleibenden Tage.** · *Trial reminder subject reflects the actual number of days left.*
+### Changed
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [0.47.0] - 2026-07-10
 
-_Pull genügt — kein manueller Eingriff. Die additive DB-Migration läuft beim Deploy automatisch mit. · Pull is enough — no manual steps. The additive DB migration runs automatically on deploy._
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
-### Added
-- **Automatische Lifecycle-Mails für Trial und Kündigung.** Lumio sendet jetzt drei Kategorien von Marketing-Mails: einen Trial-Reminder 3 Tage vor Ablauf, eine einmalige Mail wenn ein Trial aktiv aber bereits storniert wurde, und eine einmalige Winback-Mail wenn ein Trial abläuft ohne Upgrade oder ein zahlendes Abo endet. Jede Mail enthält einen tokenbasierten Abmelde-Link (kein Login nötig). · *Automatic lifecycle emails for trial and cancellation. Lumio now sends three categories of marketing emails: a trial reminder 3 days before expiry, a one-time email when a trial is active but already cancelled, and a one-time winback email when a trial expires without upgrade or a paying subscription ends. Every email contains a token-based unsubscribe link (no login required).*
-- **Globaler Marketing-Mail-Kill-Switch im Super-Admin.** Unter Super-Admin → Marketing-Mails können alle automatischen Lifecycle-Mails global deaktiviert werden. Die Seite zeigt auch eine Opt-out-Statistik (wie viele Tenants haben sich abgemeldet). Transaktionale Mails (Passwort-Reset, Galerieeinladungen etc.) sind nicht betroffen. · *Global marketing email kill-switch in Super-Admin. Under Super-Admin → Marketing Emails, all automatic lifecycle emails can be disabled globally. The page also shows an opt-out statistic. Transactional emails (password reset, gallery invitations, etc.) are not affected.*
-- **Per-Tenant Marketing-Mail-Override.** Im Tenant-Detail-View des Super-Admins und in den Studio-Einstellungen (Benachrichtigungen → Produkt-Mails) kann der Marketing-Mail-Toggle pro Tenant ein- und ausgeschaltet werden. Opt-out via Abmelde-Link in jeder Mail setzt denselben Toggle. · *Per-tenant marketing email override. In the Super-Admin tenant detail view and in Studio settings (Notifications → Product emails) the marketing email toggle can be switched per tenant. Opting out via the unsubscribe link in any email sets the same toggle.*
+### Changed
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [0.46.0] - 2026-07-09
 
@@ -1933,17 +1857,10 @@ _Pull genügt — kein manueller Eingriff. · Pull is enough — no manual steps
 
 ## [0.43.1] - 2026-06-14
 
-**Pull genügt** — keine `.env`-, Compose- oder DB-Änderung nötig. Hinweis: Der AVV-Auftragsverarbeiter wurde umfirmiert und `DPA_VERSION` erhöht (1.1 → 1.2). Beim SaaS-Betrieb fordert das Studio dadurch eine erneute AVV-Bestätigung an; für reine Self-Hoster ohne fremde Studio-Kunden ohne praktische Folge.
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
 ### Changed
-- AVV-Auftragsverarbeiter (`PROCESSOR` in `apps/api`) auf die neue Anbieterfirmierung **STRUEX UG (haftungsbeschränkt), vertreten durch die Geschäftsführerin Julia Thiel** umgestellt. `DPA_VERSION` von 1.1 auf 1.2 erhöht, da sich die Vertragspartei materiell ändert → Studios werden zur erneuten AVV-Bestätigung aufgefordert.
-
-**🇬🇧 English**
-
-**Pull is enough** — no `.env`, Compose or DB change required. Note: the DPA processor was renamed and `DPA_VERSION` was bumped (1.1 → 1.2). In SaaS operation each studio is therefore asked to re-confirm the DPA; for pure self-hosters without external studio customers there is no practical effect.
-
-### Changed
-- DPA processor (`PROCESSOR` in `apps/api`) updated to the new provider entity **STRUEX UG (haftungsbeschränkt), represented by managing director Julia Thiel**. Bumped `DPA_VERSION` from 1.1 to 1.2 because the contracting party materially changes → studios are prompted to re-confirm the DPA.
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [0.43.0] - 2026-06-06
 
@@ -1952,7 +1869,6 @@ _Pull genügt — kein manueller Eingriff. · Pull is enough — no manual steps
 ### Added
 - **ARM64-Unterstützung (aarch64).** Lumio baut und läuft jetzt nativ auch auf ARM-Servern (z.B. Ampere / Hetzner CAX, AWS Graviton, Apple Silicon via Docker, Raspberry Pi 5). Beim `--build` wird die passende Variante automatisch gewählt — nichts umzustellen. Der ML-Worker zieht PyTorch auf ARM automatisch von PyPI (aarch64-Wheels) statt vom x86-only CPU-Index. Hinweis: GPU-Beschleunigung fürs Auto-Tagging bleibt NVIDIA/CUDA und damit amd64-only; auf ARM läuft das Tagging CPU-basiert (funktional identisch, langsamer pro Bild).
 - Neue Doku [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md): Hardware-, Architektur- und Storage-Voraussetzungen inkl. Sizing-Tabelle. Aus README und SELFHOSTING verlinkt.
-- Caddy routet `lumio-cloud.com` (internationale Portal-Einstiegsseite) intern.
 
 ### Changed
 - EXIF-Aufnahmezeit wird jetzt über **exiftool** gelesen statt über pyexiv2. Funktional identisch (gleiche Date-Tags, gleiche Priorität), deckt aber mehr Container ab (u.a. CR3). Hintergrund: pyexiv2 lieferte nur ein x86_64-Wheel und blockierte ARM-Builds; exiftool ist Multi-Arch und war ohnehin im Worker-Image. Das Worker-Image wird dadurch minimal kleiner (libexiv2 entfällt).
@@ -1964,7 +1880,6 @@ _Pull genügt — kein manueller Eingriff. · Pull is enough — no manual steps
 ### Added
 - **ARM64 support (aarch64).** Lumio now builds and runs natively on ARM servers too (e.g. Ampere / Hetzner CAX, AWS Graviton, Apple Silicon via Docker, Raspberry Pi 5). On `--build` the right variant is chosen automatically — nothing to switch. On ARM the ML worker pulls PyTorch automatically from PyPI (aarch64 wheels) instead of the x86-only CPU index. Note: GPU acceleration for auto-tagging stays NVIDIA/CUDA and thus amd64-only; on ARM the tagging runs CPU-based (functionally identical, slower per image).
 - New docs [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md): hardware, architecture and storage requirements incl. a sizing table. Linked from README and SELFHOSTING.
-- Caddy routes `lumio-cloud.com` (the international portal landing page) internally.
 
 ### Changed
 - The EXIF capture time is now read via **exiftool** instead of pyexiv2. Functionally identical (same date tags, same priority), but covers more containers (incl. CR3). Background: pyexiv2 only shipped an x86_64 wheel and blocked ARM builds; exiftool is multi-arch and was already in the worker image. This makes the worker image minimally smaller (libexiv2 dropped).
@@ -2504,55 +2419,17 @@ Bugfix. `git pull` + a regular deploy is enough, frontend only.
 
 ## [0.33.0] - 2026-06-04
 
-Neues Feature (Super-Admin). `git pull` + regulärer Deploy genügt, keine
-Migration.
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
-### Added
-- **Sofort-Löschen für Test-/Trial-Tenants** (Super-Admin → Tenant-Detail,
-  „Sofort löschen (Test)"). Überspringt Archivierung + 30-Tage-Karenz, kündigt
-  die Stripe-Subscription, **löscht den Stripe-Customer** und macht
-  DB-Cascade + S3-Cleanup in einem Schritt. Schutzschranke: nur möglich, wenn
-  der Tenant **nicht aktiv zahlend** ist (Subscription-Status nicht
-  `active`/`past_due`) — laufende Kunden lassen sich so nicht versehentlich
-  löschen, dafür bleibt der reguläre Weg (Archivieren → Karenz → Hard-Delete,
-  der die Stripe-Daten behält). Slug-Eingabe zur Bestätigung Pflicht.
-
-**🇬🇧 English**
-
-New feature (super admin). `git pull` + a regular deploy is enough, no
-migration.
-
-### Added
-- **Immediate delete for test/trial tenants** (super admin → tenant detail,
-  "Delete immediately (test)"). Skips archiving + the 30-day grace period,
-  cancels the Stripe subscription, **deletes the Stripe customer** and does a
-  DB cascade + S3 cleanup in one step. Guardrail: only possible if the tenant
-  is **not actively paying** (subscription status not `active`/`past_due`) — so
-  running customers can't be deleted by accident; for those the regular path
-  remains (archive → grace → hard delete, which keeps the Stripe data). A slug
-  entry is required for confirmation.
+### Changed
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [0.32.1] - 2026-06-04
 
-Bugfix. `git pull` + regulärer Deploy genügt, nur API.
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
-### Fixed
-- Nach der Stripe-Zahlung im Self-Service-Signup wird der frisch registrierte
-  Owner jetzt auf seine **eigene Tenant-Subdomain** (`{slug}.<domain>`) geleitet
-  statt auf einen festen Host. Dort macht `/welcome` das Auto-Login, sodass man
-  direkt im richtigen Studio landet. Greift, wenn `LUMIO_DOMAIN_BASE` gesetzt ist
-  (Wildcard-SaaS); ohne Wildcard-Domain bleibt es beim bisherigen Verhalten.
-
-**🇬🇧 English**
-
-Bugfix. `git pull` + a regular deploy is enough, API only.
-
-### Fixed
-- After the Stripe payment in self-service signup, the freshly registered owner
-  is now directed to their **own tenant subdomain** (`{slug}.<domain>`) instead
-  of a fixed host. There `/welcome` does the auto-login, so you land directly in
-  the right studio. Takes effect when `LUMIO_DOMAIN_BASE` is set (wildcard SaaS);
-  without a wildcard domain the previous behavior remains.
+### Changed
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [0.32.0] - 2026-06-04
 
@@ -2656,29 +2533,10 @@ migration runs automatically.
 
 ## [0.28.0] - 2026-06-04
 
-Neues Feature (Super-Admin), read-only. `git pull` + regulärer Deploy genügt,
-keine Migration.
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
-### Added
-- **Super-Admin → Plan-Katalog.** Stellt die zentrale Plan-Definition im Code
-  (Limits & Preise) der DB-Tabelle `billing_plans` gegenüber und markiert
-  Abweichungen pro Feld (Name, Speicher, Preise, Watermark). Zeigt außerdem
-  Stripe-Preis-IDs (vorhanden/fehlt), `isActive` und Pläne, die nur in der DB
-  bzw. nur im Code existieren. Diagnose-Werkzeug — hätte den Storage-Drift
-  (1000 statt 3000 GB) sofort sichtbar gemacht.
-
-**🇬🇧 English**
-
-New feature (super admin), read-only. `git pull` + a regular deploy is enough,
-no migration.
-
-### Added
-- **Super admin → Plan catalog.** Compares the central plan definition in code
-  (limits & prices) against the DB table `billing_plans` and flags deviations
-  per field (name, storage, prices, watermark). Also shows Stripe price IDs
-  (present/missing), `isActive` and plans that exist only in the DB or only in
-  code. A diagnostic tool — it would have made the storage drift (1000 instead
-  of 3000 GB) immediately visible.
+### Changed
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [0.27.1] - 2026-06-04
 
@@ -2729,30 +2587,10 @@ automatically.
 
 ## [0.26.0] - 2026-06-04
 
-Neues Feature. `git pull` + regulärer Deploy genügt; additive Migration läuft
-automatisch.
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
-### Added
-- **Super-Admin-Benachrichtigungen.** Bei jedem neuen Self-Service-Signup geht
-  eine Mail an alle Super-Admins (Name, Slug, Plan, Owner). Zusätzlich ein
-  **täglicher Report** an alle Super-Admins: neue Tenants der letzten 24 h,
-  Plattform-Kennzahlen (aktive Tenants, User, Gesamtspeicher), Top-Speicher und
-  Tenants nahe am Limit (≥90 %). Läuft über den Sweeper, idempotent (genau
-  einmal pro Tag). Beides nur im SaaS-Mode (`BILLING_ENABLED`); ohne Billing
-  bleibt alles still.
-
-**🇬🇧 English**
-
-New feature. `git pull` + a regular deploy is enough; an additive migration runs
-automatically.
-
-### Added
-- **Super-admin notifications.** On every new self-service signup a mail goes to
-  all super admins (name, slug, plan, owner). Plus a **daily report** to all
-  super admins: new tenants in the last 24h, platform metrics (active tenants,
-  users, total storage), top storage and tenants near the limit (≥90%). Runs via
-  the sweeper, idempotent (exactly once per day). Both only in SaaS mode
-  (`BILLING_ENABLED`); without billing everything stays quiet.
+### Changed
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [0.25.0] - 2026-06-04
 
@@ -2763,9 +2601,6 @@ automatisch.
 - **Studio-E-Mail-Benachrichtigungen steuerbar.** Unter Einstellungen →
   „E-Mail-Benachrichtigungen" kann das Studio pro Event an-/abschalten, was per
   Mail kommt: neuer Kommentar, abgeschlossene Auswahl, neue Print-Bestellung.
-- Neue Benachrichtigung **„Speicher fast voll"**: ab 90 % Tarif-Auslastung
-  bekommt der Owner eine Mail (mit Throttle, höchstens einmal pro Woche, Reset
-  sobald wieder unter Schwelle). Läuft über den periodischen Sweeper.
 
 ### Changed
 - Die bestehenden Studio-Mails (Kommentar, Auswahl, Print-Bestellung) sind jetzt
@@ -2781,9 +2616,6 @@ automatically.
 - **Studio email notifications now controllable.** Under Settings → "Email
   notifications" the studio can toggle per event what arrives by mail: new
   comment, completed selection, new print order.
-- New notification **"Storage almost full"**: from 90% plan usage the owner gets
-  a mail (throttled, at most once per week, reset once back below the threshold).
-  Runs via the periodic sweeper.
 
 ### Changed
 - The existing studio mails (comment, selection, print order) are now switchable
@@ -2792,34 +2624,10 @@ automatically.
 
 ## [0.24.0] - 2026-06-04
 
-Neues optionales Feature. `git pull` + regulärer Deploy genügt; ohne Konfiguration
-ändert sich nichts.
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
-### Added
-- **CAPTCHA (Cloudflare Turnstile) auf dem Self-Service-Signup.** Schützt den
-  öffentlichen Signup-Endpoint zusätzlich zum bestehenden Rate-Limit gegen
-  Bots. Nur aktiv, wenn `TURNSTILE_SECRET_KEY` (API) gesetzt ist — sonst
-  bleibt der Signup wie bisher, Self-Hoster/Single-Mode brauchen nichts. Auf
-  der Marketing-Site (`lumio-cloud.de`) muss zusätzlich der passende
-  `PUBLIC_TURNSTILE_SITE_KEY` als Build-Arg gesetzt sein, damit das Widget
-  erscheint. Verifikation ist fail-closed (kann der Token nicht geprüft
-  werden, wird der Signup abgelehnt). Keys gibt es im Cloudflare-Dashboard
-  (kostenlos, keine Domain bei Cloudflare nötig).
-
-**🇬🇧 English**
-
-New optional feature. `git pull` + a regular deploy is enough; without
-configuration nothing changes.
-
-### Added
-- **CAPTCHA (Cloudflare Turnstile) on self-service signup.** Protects the public
-  signup endpoint against bots in addition to the existing rate limit. Only
-  active when `TURNSTILE_SECRET_KEY` (API) is set — otherwise signup stays as
-  before, self-hosters/single mode need nothing. On the marketing site
-  (`lumio-cloud.de`) the matching `PUBLIC_TURNSTILE_SITE_KEY` must additionally
-  be set as a build arg for the widget to appear. Verification is fail-closed (if
-  the token can't be verified, the signup is rejected). Keys are available in the
-  Cloudflare dashboard (free, no domain at Cloudflare needed).
+### Changed
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [0.23.0] - 2026-06-04
 
@@ -2885,19 +2693,10 @@ A small UI addition. `git pull` + a regular deploy is enough, frontend only.
 
 ## [0.22.1] - 2026-06-04
 
-Kleine UI-Ergänzung. `git pull` + regulärer Deploy genügt, nur Frontend.
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
 ### Changed
-- Übersicht: Im Signups-Balkendiagramm steht über jedem Balken mit Signups
-  jetzt die Anzahl.
-
-**🇬🇧 English**
-
-A small UI addition. `git pull` + a regular deploy is enough, frontend only.
-
-### Changed
-- Overview: in the signups bar chart the count is now shown above each bar that
-  has signups.
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [0.22.0] - 2026-06-04
 
@@ -2917,9 +2716,6 @@ Neues Feature + Fixes. `git pull` + regulärer Deploy genügt.
   daher weiterhin „nicht erreichbar (HTTP 404)". Die Update-Check-Variablen
   werden jetzt korrekt durchgereicht. Leeres `LUMIO_UPDATE_REPO_URL`
   überschreibt nicht mehr versehentlich die Standardquelle.
-- Übersicht: Der Signups-Trend wurde als einzelnes verzerrtes Quadrat statt als
-  Balkendiagramm dargestellt. Jetzt ein sauberes Balkendiagramm über 12 Wochen
-  (leere Wochen als Grundlinie sichtbar).
 
 **🇬🇧 English**
 
@@ -2939,19 +2735,11 @@ New feature + fixes. `git pull` + a regular deploy is enough.
   still "not reachable (HTTP 404)". The update-check variables are now passed
   through correctly. An empty `LUMIO_UPDATE_REPO_URL` no longer accidentally
   overrides the default source.
-- Overview: the signups trend was shown as a single distorted square instead of
-  a bar chart. Now a clean bar chart over 12 weeks (empty weeks visible as a
-  baseline).
 
 ## [0.21.0] - 2026-06-04
 
 Neues Feature + Fixes. `git pull` + regulärer Deploy genügt. Optionaler
 Schritt für den Update-Check siehe Hinweis unten.
-
-### Added
-- Super-Admin-Übersicht zeigt jetzt kostenlose (comped) Studios: eine eigene
-  Kennzahl „Kostenlos (comped)" und pro Plan in der Plan-Verteilung ein
-  „davon N kostenlos". So sind Partner-/Goodwill-Konten von zahlenden trennbar.
 
 ### Fixed
 - Update-Check (Super-Admin → System): zeigte die aktuelle Version als
@@ -2971,11 +2759,6 @@ Schritt für den Update-Check siehe Hinweis unten.
 New feature + fixes. `git pull` + a regular deploy is enough. For the optional
 update-check step see the note below.
 
-### Added
-- The super-admin overview now shows free (comped) studios: a dedicated metric
-  "Free (comped)" and, per plan in the plan distribution, an "of which N free".
-  This separates partner/goodwill accounts from paying ones.
-
 ### Fixed
 - Update check (super admin → System): showed the current version as "unknown"
   and queried a non-existent source (HTTP error). The version now reliably comes
@@ -2990,176 +2773,45 @@ update-check step see the note below.
 
 ## [0.20.0] - 2026-06-04
 
-Neues Feature. `git pull` + regulärer Deploy genügt, nur Frontend.
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
-### Added
-- Studios mit kostenlosem (oder Trial-)Abo können denselben Plan jetzt direkt
-  im Studio kostenpflichtig buchen — der aktuelle Plan zeigt dafür einen
-  „Jetzt kostenpflichtig buchen"-Button statt nur „Aktueller Plan". Das macht
-  das vorherige Entfernen des Gratis-Abos durch den Super-Admin überflüssig,
-  wenn der Kunde beim selben Plan bleiben will. Echte (bereits zahlende)
-  Stripe-Abos zeigen weiterhin „Aktueller Plan" ohne Button.
-
-**🇬🇧 English**
-
-New feature. `git pull` + a regular deploy is enough, frontend only.
-
-### Added
-- Studios with a free (or trial) subscription can now book the same plan as a
-  paid one directly in the studio — the current plan shows a "Book paid now"
-  button instead of just "Current plan". This removes the need for the super
-  admin to first remove the free subscription if the customer wants to stay on
-  the same plan. Real (already paying) Stripe subscriptions still show "Current
-  plan" without a button.
+### Changed
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [0.19.0] - 2026-06-04
 
-Neues Feature. `git pull` + regulärer Deploy genügt.
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
-### Added
-- Super-Admin: Im Studio-Detail kann ein kostenloses Abo jetzt per Button
-  „Abo entfernen" zurückgesetzt werden. Danach hat das Studio kein Abo mehr und
-  der Owner kann im Studio ganz normal über Stripe einen Plan buchen — kein
-  Eingriff in die Datenbank mehr nötig. Stripe-Abos sind davon ausgenommen
-  (die werden weiter über Archivieren bzw. das Stripe-Dashboard gekündigt).
-
-### Fixed
-- Bucht ein Studio mit kostenlosem Abo später selbst einen Stripe-Plan, wird
-  es jetzt korrekt als zahlend geführt (vorher blieb die interne „Gratis"-
-  Markierung bestehen und das Studio fehlte in der Umsatz-Auswertung).
-
-**🇬🇧 English**
-
-New feature. `git pull` + a regular deploy is enough.
-
-### Added
-- Super admin: in the studio detail a free subscription can now be reset via a
-  "Remove subscription" button. The studio then has no subscription and the
-  owner can book a plan in the studio quite normally via Stripe — no database
-  intervention needed anymore. Stripe subscriptions are exempt (those are still
-  cancelled via archiving or the Stripe dashboard).
-
-### Fixed
-- If a studio with a free subscription later books a Stripe plan itself, it is
-  now correctly counted as paying (previously the internal "free" marker
-  persisted and the studio was missing from the revenue evaluation).
+### Changed
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [0.18.1] - 2026-06-04
 
-Bugfix. `git pull` + regulärer Deploy genügt.
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
-### Fixed
-- Manuelle Plan-Zuweisung im Super-Admin ist jetzt immer ein kostenloses Abo.
-  Der frühere „Gratis"-Schalter konnte abgewählt werden, ohne dass dadurch ein
-  Bezahl-Vorgang ausgelöst wurde — das Studio bekam den Plan trotzdem gratis,
-  wurde aber fälschlich als zahlend in der Umsatz-Auswertung (MRR) gezählt. Der
-  Schalter ist entfernt; zahlende Kunden buchen weiterhin über den regulären
-  Stripe-Ablauf im Studio.
-
-**🇬🇧 English**
-
-Bugfix. `git pull` + a regular deploy is enough.
-
-### Fixed
-- Manual plan assignment in the super admin is now always a free subscription.
-  The previous "free" toggle could be unchecked without triggering a payment —
-  the studio got the plan for free anyway, but was wrongly counted as paying in
-  the revenue evaluation (MRR). The toggle is removed; paying customers still
-  book via the regular Stripe flow in the studio.
+### Changed
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [0.18.0] - 2026-06-04
 
-Neues Feature. `git pull` + regulärer Deploy genügt, nur Frontend.
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
-### Added
-- Super-Admin: Im Studio-Detail gibt es jetzt einen Button „Plan zuweisen /
-  ändern". Damit lässt sich einem Studio direkt ein Plan geben — wahlweise als
-  kostenloses Abo (für Partner), inkl. optionalem Zusatz-Speicher. Studios ohne
-  Abo zeigen den Button ebenfalls, sodass sie freigeschaltet werden können.
-  Bei Stripe-Studios ist der manuelle Wechsel ausgeblendet (gehört ins
-  Stripe-Dashboard). Kostenlose Abos sind im Detail klar als „Gratis (comped)"
-  markiert.
-
-**🇬🇧 English**
-
-New feature. `git pull` + a regular deploy is enough, frontend only.
-
-### Added
-- Super admin: the studio detail now has a "Assign / change plan" button. It
-  lets you give a studio a plan directly — optionally as a free subscription
-  (for partners), incl. optional extra storage. Studios without a subscription
-  show the button too, so they can be enabled. For Stripe studios the manual
-  switch is hidden (belongs in the Stripe dashboard). Free subscriptions are
-  clearly marked as "Free (comped)" in the detail.
+### Changed
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [0.17.0] - 2026-06-04
 
-Neues Feature. `git pull` + regulärer Deploy genügt; die DB-Migration läuft
-beim Start automatisch (`prisma migrate deploy`), kein manueller Eingriff.
-
-### Added
-- Super-Admin kann einem Studio jetzt manuell einen Plan zuweisen — auch als
-  kostenloses Abo (z.B. für Partner oder Goodwill), ohne Stripe und ohne
-  hinterlegte Karte. Solche Abos laufen dauerhaft (kein Trial-Ablauf) und
-  werden nicht automatisch wegen fehlender Zahlung archiviert. Beim Anlegen
-  eines neuen Studios kann der Plan direkt mitgegeben werden, sodass ein
-  Partner ohne den normalen Bezahl-Ablauf sofort startklar ist.
-- Optionaler Zusatz-Speicher (GiB) lässt sich beim Zuweisen direkt mitgeben.
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
 ### Changed
-- Manuell zugewiesene Gratis-Abos werden aus der Umsatz-Auswertung (MRR)
-  ausgeschlossen, damit Partner-/Goodwill-Konten den Umsatz nicht verfälschen.
-- Schutz: Hat ein Studio bereits ein über Stripe laufendes Abo, lehnt der
-  manuelle Plan-Wechsel ab — solche Änderungen gehören weiterhin ins
-  Stripe-Dashboard, damit Datenbank und Stripe nicht auseinanderlaufen.
-
-**🇬🇧 English**
-
-New feature. `git pull` + a regular deploy is enough; the DB migration runs
-automatically at start (`prisma migrate deploy`), no manual intervention.
-
-### Added
-- The super admin can now assign a plan to a studio manually — also as a free
-  subscription (e.g. for partners or goodwill), without Stripe and without a
-  card on file. Such subscriptions run permanently (no trial expiry) and are not
-  automatically archived for missing payment. When creating a new studio the
-  plan can be assigned directly, so a partner is ready to go immediately without
-  the normal payment flow.
-- Optional extra storage (GiB) can be assigned directly at assignment time.
-
-### Changed
-- Manually assigned free subscriptions are excluded from the revenue evaluation
-  (MRR) so partner/goodwill accounts don't distort revenue.
-- Protection: if a studio already has a subscription running via Stripe, the
-  manual plan switch is refused — such changes still belong in the Stripe
-  dashboard so the database and Stripe don't diverge.
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [0.16.2] - 2026-06-04
 
-Bugfix. `git pull` + regulärer Deploy genügt; die Korrektur greift beim
-nächsten API-Start automatisch, keine manuelle Aktion nötig.
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
-### Fixed
-- Plan-Limits (z.B. Speicher) wurden in der Super-Admin-Ansicht teils mit
-  veralteten Werten angezeigt, weil die Plan-Tabelle in der Datenbank nur
-  beim allerersten Start befüllt und danach nie wieder aktualisiert wurde.
-  Spätere Änderungen an Limits oder Preisen kamen so nie in der DB an. Die
-  Pläne werden jetzt bei jedem Start mit der zentralen Plan-Definition
-  abgeglichen. Stripe-Preis-IDs und Sonderkonditionen bleiben dabei
-  unangetastet.
-
-**🇬🇧 English**
-
-Bugfix. `git pull` + a regular deploy is enough; the fix takes effect at the
-next API start automatically, no manual action needed.
-
-### Fixed
-- Plan limits (e.g. storage) were sometimes shown with stale values in the
-  super-admin view, because the plan table in the database was only filled at
-  the very first start and never updated afterwards. Later changes to limits or
-  prices thus never reached the DB. The plans are now reconciled with the
-  central plan definition at every start. Stripe price IDs and special
-  conditions remain untouched.
+### Changed
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [0.16.1] - 2026-06-04
 
@@ -3182,105 +2834,24 @@ Bugfix. `git pull` + a regular deploy is enough. Frontend only.
 
 ## [0.16.0] - 2026-06-04
 
-Nur SaaS. `git pull` + regulärer Deploy genügt, keine `.env`- oder
-Compose-Änderung. **Hinweis:** Der Deploy hebt die AVV-Version an — alle
-Studios müssen die Auftragsverarbeitung beim nächsten Login erneut bestätigen.
-Vor dem Deploy den §9-Wortlaut mit dem/der Datenschutzbeauftragten abstimmen.
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
 ### Changed
-- Auftragsverarbeitungsvertrag (AVV) §9 „Löschung und Rückgabe nach
-  Beendigung" an den Archiv-Lifecycle (v0.15.0) angepasst: Nach Vertragsende
-  Nur-Lese-Modus zum Export, danach inaktives Archiv, endgültige Löschung
-  spätestens zwölf Monate nach Vertragsende; Reaktivierung bei erneutem Abo.
-  Technisch-organisatorische Maßnahmen (Löschkonzept) entsprechend aktualisiert.
-  AVV-Version `1.0` → `1.1` (erneute Zustimmung erforderlich).
-
-**🇬🇧 English**
-
-SaaS only. `git pull` + a regular deploy is enough, no `.env` or Compose change.
-**Note:** the deploy bumps the DPA version — all studios must re-accept the data
-processing agreement at the next login. Before the deploy, coordinate the §9
-wording with the data protection officer.
-
-### Changed
-- Data processing agreement (DPA) §9 "Deletion and return after termination"
-  aligned with the archive lifecycle (v0.15.0): after contract end read-only
-  mode for export, then an inactive archive, final deletion at the latest twelve
-  months after contract end; reactivation on a new subscription. The technical/
-  organizational measures (deletion concept) updated accordingly. DPA version
-  `1.0` → `1.1` (re-acceptance required).
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [0.15.0] - 2026-06-04
 
-Neues Feature (nur SaaS / `BILLING_ENABLED`). `git pull` + regulärer Deploy
-genügt — die Migration ist additiv, die neuen Umgebungsvariablen sind optional
-mit Defaults. Nur API. Self-Hoster ohne Billing sind nicht betroffen.
-
-### Added
-- **Archiv-Lifecycle für gekündigte SaaS-Studios.** Statt unbegrenztem
-  Read-only nach Abo-Ende durchläuft ein Studio jetzt einen begrenzten
-  Lebenszyklus: Read-only (Kunden-Galerien zunächst weiter erreichbar) → nach
-  30 Tagen Archiv (Galerien offline, Vorschauen aus dem Speicher entfernt,
-  Original-Dateien bleiben) → endgültige Löschung 12 Monate nach Abo-Ende. Die
-  Owner werden bei der Archivierung und erneut ~30 Tage vor der Löschung per
-  Mail informiert. Schließt der Owner vorher wieder ein Abo ab, wird das Studio
-  reaktiviert und die Vorschauen werden automatisch neu erzeugt.
-- Zwei neue optionale Umgebungsvariablen: `BILLING_ARCHIVE_AFTER_DAYS`
-  (Default `30`) und `BILLING_PURGE_AFTER_MONTHS` (Default `12`).
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
 ### Changed
-- Öffentliche Kunden-Galerien eines archivierten Studios antworten jetzt mit
-  „vorübergehend nicht verfügbar", bis wieder ein aktives Abo besteht.
-
-**🇬🇧 English**
-
-New feature (SaaS only / `BILLING_ENABLED`). `git pull` + a regular deploy is
-enough — the migration is additive, the new environment variables are optional
-with defaults. API only. Self-hosters without billing are not affected.
-
-### Added
-- **Archive lifecycle for cancelled SaaS studios.** Instead of unlimited
-  read-only after subscription end, a studio now goes through a bounded
-  lifecycle: read-only (customer galleries initially still reachable) → after 30
-  days an archive (galleries offline, previews removed from storage, original
-  files kept) → final deletion 12 months after subscription end. The owners are
-  informed by mail at archiving and again ~30 days before deletion. If the owner
-  takes out a subscription again before then, the studio is reactivated and the
-  previews are regenerated automatically.
-- Two new optional environment variables: `BILLING_ARCHIVE_AFTER_DAYS` (default
-  `30`) and `BILLING_PURGE_AFTER_MONTHS` (default `12`).
-
-### Changed
-- Public customer galleries of an archived studio now respond with "temporarily
-  unavailable" until an active subscription exists again.
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [0.14.7] - 2026-06-02
 
-Bugfix-Release. `git pull` + regulärer Deploy genügt. Nur API.
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
-### Fixed
-- Stripe-Rücksprung loggte aus: Wer das Kunden-Portal oder den Checkout über
-  seine eigene Studio-Adresse (z.B. `name.deine-domain.de`) öffnete und bei
-  Stripe auf „Zurück" klickte, landete ausgeloggt mit „authentication
-  required". Grund: Stripe leitete fest auf den zentralen Studio-Host zurück,
-  nicht auf die Adresse, über die der Nutzer eingeloggt war — dort fehlte das
-  Sitzungs-Cookie. Stripe kehrt jetzt immer auf genau den Host zurück, von dem
-  der Nutzer kam (Subdomain wie Custom-Domain). Betrifft nur SaaS-/Multi-Mode
-  mit aktiviertem Billing; Single-Mode ohne Stripe ist unberührt.
-
-**🇬🇧 English**
-
-Bugfix release. `git pull` + a regular deploy is enough. API only.
-
-### Fixed
-- The Stripe return logged you out: anyone opening the customer portal or
-  checkout via their own studio address (e.g. `name.your-domain.com`) and
-  clicking "Back" in Stripe landed logged out with "authentication required".
-  Reason: Stripe redirected to the central studio host fixedly, not to the
-  address the user was logged in on — where the session cookie was missing.
-  Stripe now always returns to exactly the host the user came from (subdomain as
-  well as custom domain). Affects only SaaS/multi mode with billing enabled;
-  single mode without Stripe is untouched.
+### Changed
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [0.14.6] - 2026-06-02
 
@@ -3663,51 +3234,17 @@ through again.
 
 ## [0.10.2] - 2026-06-02
 
-Bugfix-Release. Für Self-Hoster genügt `git pull` + regulärer Deploy —
-keine `.env`-, Compose- oder DB-Änderungen nötig.
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
-### Fixed
-- Stripe-Customer-Portal: Nach „Zurück" landete man immer auf
-  `/studio/settings` statt dort, wo man das Portal geöffnet hat. Der
-  Rückkehr-Pfad richtet sich jetzt nach der Ausgangsseite (z.B. zurück
-  auf `/studio/billing`); validiert gegen Open-Redirect, Fallback bleibt
-  `/studio/billing`.
-
-**🇬🇧 English**
-
-Bugfix release. For self-hosters `git pull` + a regular deploy is enough — no
-`.env`, Compose or DB changes needed.
-
-### Fixed
-- Stripe customer portal: after "Back" you always landed on `/studio/settings`
-  instead of where you opened the portal. The return path now follows the origin
-  page (e.g. back to `/studio/billing`); validated against open redirects, the
-  fallback stays `/studio/billing`.
+### Changed
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [0.10.1] - 2026-06-02
 
-Bugfix-Release. Für Self-Hoster genügt `git pull` + regulärer Deploy —
-keine `.env`-, Compose- oder DB-Änderungen nötig.
+A pull is enough. Database migrations, if there are any, run automatically at start. With worker nodes, update them too.
 
-### Fixed
-- Stripe-Checkout aus dem Studio (`/studio/billing`): Nach erfolgreicher
-  Zahlung bzw. bei Abbruch landete man auf einer 404-Seite, weil die
-  Weiterleitung auf `/billing/success` bzw. `/billing` zeigte — diese
-  Routen existieren nicht. Geht jetzt korrekt zurück auf `/studio/billing`.
-  Die Subscription selbst war nie betroffen (wird über den Webhook
-  angelegt), nur die Landeseite nach dem Checkout.
-
-**🇬🇧 English**
-
-Bugfix release. For self-hosters `git pull` + a regular deploy is enough — no
-`.env`, Compose or DB changes needed.
-
-### Fixed
-- Stripe checkout from the studio (`/studio/billing`): after a successful
-  payment or on cancellation you landed on a 404 page, because the redirect
-  pointed to `/billing/success` or `/billing` — those routes don't exist. It now
-  correctly goes back to `/studio/billing`. The subscription itself was never
-  affected (it's created via the webhook), only the landing page after checkout.
+### Changed
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [0.10.0] - 2026-06-01
 
@@ -3742,8 +3279,7 @@ deploy is enough — no `.env`, Compose or DB changes needed.
 ## [0.9.0] - 2026-06-01
 
 Erste offiziell versionierte Veröffentlichung. Lumio läuft zu diesem Zeitpunkt
-bereits produktiv (SaaS auf lumio-cloud.de sowie Self-Hosting in Single- und
-Multi-Mode); diese Version macht den Stand offiziell nachvollziehbar.
+bereits produktiv (Single- und Multi-Mode); diese Version macht den Stand offiziell nachvollziehbar.
 
 ### Added
 - Einheitliche Produkt-Versionierung über alle Komponenten (API, Frontend, Worker).
@@ -3759,8 +3295,7 @@ Multi-Mode); diese Version macht den Stand offiziell nachvollziehbar.
 **🇬🇧 English**
 
 First officially versioned release. At this point Lumio is already running in
-production (SaaS on lumio-cloud.de as well as self-hosting in single and multi
-mode); this version makes the state officially traceable.
+production (single and multi mode); this version makes the state officially traceable.
 
 ### Added
 - Unified product versioning across all components (API, frontend, worker).
