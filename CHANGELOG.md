@@ -33,50 +33,37 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 A pull is enough. The main server and all worker nodes need the update, the main server first.
 
-### Added
-- Billing: owners can book extra storage on the billing page, and give it back. A storage pack is added to the running subscription and charged right away for the rest of the period. Booked packs count towards the MRR and move along when the plan changes between monthly and yearly.
-
-### Fixed
-- Plan limits: the message about a reached limit is now shown in the language of the studio, and a full storage has its own notice instead of "almost full". Guests with an upload link no longer see hints about the plan or payments of the studio.
-
 ### Changed
-- Plans: Solo and Studio have no limit on active galleries any more. Studio includes 3 team members instead of 1, Pro 10 instead of 3.
-- Plans: a storage pack adds 200 GB instead of 50 GB, at the same price.
-
-The new limits apply to existing studios as soon as the API restarts. Installations without billing see no change.
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [1.7.0] - 2027-01-01
 
 A pull is enough, the database migrates automatically on start. Only the main server needs the update.
 
-### Added
-- Billing: owners get an email when a payment fails, and a reminder a week before the studio becomes read-only, with the amount, the date and a link to the billing page. Nothing is sent if the payment has gone through in the meantime or is being processed. If Stripe sends its own emails about failed payments, switch them off there. Installations without billing see no change.
+### Changed
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [1.6.0] - 2027-01-01
 
 A pull is enough, no database migration. Only the main server needs the update.
 
-### Added
-- Billing: the new optional setting `STRIPE_TAX_BEHAVIOR=inclusive` makes the plan prices include VAT. The default stays `exclusive` (VAT is added). `npm run stripe-bootstrap -- --migrate` creates the new prices and moves running subscriptions to them without charging anything; `--dry-run` only shows what would happen. See `docs/SAAS_MODE.md`, step 4. The billing page says whether the prices include VAT.
-
 ### Changed
-- Hosted service: the processor in the data processing agreement is now **STRUEX, owner Julia Thiel** (a sole proprietorship). Because the contracting party changes, the agreement has a new version (1.4) and studios are asked to confirm it again. No effect on self-hosted installations.
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [1.5.1] - 2027-01-01
 
 A pull is enough, the database migrates automatically on start. Only the main server needs the update. There is no version 1.5.0.
 
-### Added
-- Billing: owners of a yearly subscription get an email 30 days before it renews, with the date, the amount and how to cancel. It is not a marketing email and cannot be switched off. The billing page shows when the subscription renews and says that subscriptions renew automatically. Installations without billing see no change.
+### Changed
+- Internal changes to the hosted service. No effect on self-hosted installations.
 
 ## [1.4.0] - 2027-01-01
 
 A pull is enough, no database migration. The main server and all worker nodes need the update, the main server first.
 
 ### Added
-- **The audit log records far more.** New are billing (trial ended early, plan changes, checkouts, payments received and failed, changes of the subscription, read-only and suspension), two-factor sign-in switched on or off, studio settings, gallery passwords, sections and collaborators, tags, folders, collections, templates, print shop products and shipping, comments, ZIP downloads by visitors, uploads and upload links. Uploads, selections and sorting appear at most once every 15 minutes per person and gallery. Only the names of changed fields are stored, never their content such as passwords, comments or names of folders and tags.
+- **The audit log records far more.** New are two-factor sign-in switched on or off, studio settings, gallery passwords, sections and collaborators, tags, folders, collections, templates, print shop products and shipping, comments, ZIP downloads by visitors, uploads and upload links. Uploads, selections and sorting appear at most once every 15 minutes per person and gallery. Only the names of changed fields are stored, never their content such as passwords, comments or names of folders and tags.
 - Data protection: what visitors do in a gallery (downloads, comments, selections, uploads, print orders) is logged without their IP address and deleted after 90 days.
-- For payments and subscription changes the log says whether a person caused them or Stripe did it by itself (`trigger`: `request` or `automatic`).
 - Entries made while a super admin was signed in as the user, or with an API token, are marked as such.
 
 ### Changed
