@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [1.6.0] - 2027-01-01
+
+A pull is enough, no database migration. Only the main server needs the update.
+
 ### Added
 - Billing: the new optional setting `STRIPE_TAX_BEHAVIOR=inclusive` makes the plan prices include VAT. The default stays `exclusive` (VAT is added). `npm run stripe-bootstrap -- --migrate` creates the new prices and moves running subscriptions to them without charging anything; `--dry-run` only shows what would happen. See `docs/SAAS_MODE.md`, step 4. The billing page says whether the prices include VAT.
 
