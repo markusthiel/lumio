@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [1.5.1] - 2027-01-01
+
+A pull is enough, the database migrates automatically on start. Only the main server needs the update. There is no version 1.5.0.
+
 ### Added
 - Billing: owners of a yearly subscription get an email 30 days before it renews, with the date, the amount and how to cancel. It is not a marketing email and cannot be switched off. The billing page shows when the subscription renews and says that subscriptions renew automatically. Installations without billing see no change.
 
