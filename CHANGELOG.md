@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [1.7.0] - 2027-01-01
+
+A pull is enough, the database migrates automatically on start. Only the main server needs the update.
+
 ### Added
 - Billing: owners get an email when a payment fails, and a reminder a week before the studio becomes read-only, with the amount, the date and a link to the billing page. Nothing is sent if the payment has gone through in the meantime or is being processed. If Stripe sends its own emails about failed payments, switch them off there. Installations without billing see no change.
 
