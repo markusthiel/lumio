@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [1.8.2] - 2027-01-01
+
+A pull is enough, no database migration. Only the main server needs the update.
+
 ### Fixed
 - Internal changes to the hosted service. No effect on self-hosted installations.
 
