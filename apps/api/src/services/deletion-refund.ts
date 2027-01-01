@@ -2,8 +2,9 @@
  * Lumio API — refund for an early studio deletion
  *
  * An owner who asks for the deletion of the studio within REFUND_WINDOW_DAYS
- * after the checkout gets the last payment of the subscription back, and
- * everything Stripe charged for it after the request.
+ * after the checkout gets the last payment of the subscription back, with
+ * what was booked on top of it since (storage packs), and everything Stripe
+ * charged for it after the request.
  *
  * findPaymentsToRefund only reads. refundPayments moves money: its caller
  * must have made sure first that the paid period ends with it (see
@@ -81,8 +82,8 @@ export interface PaymentToRefund {
  * The payments to refund for a deletion requested at requestedAt. For each
  * subscription Lumio sold to this studio at most 14 days before (Stripe's
  * `created`: for a trial that is the sign-up, not the end of the trial): the
- * last invoice before the request that was paid with money, and every later
- * one. Those should not exist, because the request cancels the subscription,
+ * last invoice before the request that was paid with money, the one before it
+ * as well if it was only for something on top, and every later one. Those should not exist, because the request cancels the subscription,
  * but Stripe goes on charging while the cancellation fails.
  */
 export async function findPaymentsToRefund(studio: {
@@ -100,16 +101,20 @@ export async function findPaymentsToRefund(studio: {
   for (const sub of await lumioSubscriptions(stripe, studio)) {
     if (!isInWindow(sub.created * 1000, studio.requestedAt)) continue;
     if (studio.onlySubscriptions && !studio.onlySubscriptions.includes(sub.id)) continue;
-    let last: Stripe.Invoice | null = null;
+    const before: Stripe.Invoice[] = [];
     // Unpaid ones too: credit in them was not used for anything.
     for await (const invoice of stripe.invoices.list({ subscription: sub.id, limit: 100 })) {
       invoiceIds.add(invoice.id!);
       if (invoice.status !== "paid" || invoice.amount_paid <= 0) continue;
       if (invoice.created * 1000 > studio.requestedAt.getTime()) {
         invoices.push({ subscriptionId: sub.id, invoice });
-      } else if (!last || invoice.created > last.created) last = invoice;
+      } else before.push(invoice);
     }
-    if (last) invoices.push({ subscriptionId: sub.id, invoice: last });
+    before.sort((a, b) => b.created - a.created);
+    for (const invoice of before) {
+      invoices.push({ subscriptionId: sub.id, invoice });
+      if (!isOnTop(invoice)) break;
+    }
   }
   if (invoices.length === 0) return [];
 
@@ -172,6 +177,19 @@ export async function requireKnownSubscriptions(ids: string[]): Promise<void> {
       throw new Error(`Stripe does not know ${id}: is the key of another account?`);
     }
   }
+}
+
+/** An invoice within a paid period, for example for storage packs: only
+ *  prorated amounts. The period itself was paid with an earlier one. */
+function isOnTop(invoice: Stripe.Invoice): boolean {
+  const lines = invoice.lines?.data ?? [];
+  return (
+    lines.length > 0 &&
+    lines.every(
+      ({ parent }) =>
+        (parent?.subscription_item_details ?? parent?.invoice_item_details)?.proration === true
+    )
+  );
 }
 
 function isInWindow(checkoutMs: number, requestedAt: Date): boolean {

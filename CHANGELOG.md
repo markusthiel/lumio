@@ -29,6 +29,9 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Fixed
+- Internal changes to the hosted service. No effect on self-hosted installations.
+
 ## [1.8.1] - 2027-01-01
 
 A pull is enough, no database migration. Only the main server needs the update.

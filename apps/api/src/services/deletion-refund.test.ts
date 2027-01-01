@@ -404,6 +404,22 @@ describe("which payment is refunded", () => {
     expect(created()).toEqual([["ch_2", 9000]]);
   });
 
+  it("refunds the plan as well if storage packs were booked after it", async () => {
+    const line = (proration: boolean, kind = "subscription_item_details") => ({
+      parent: { [kind]: { proration } },
+    });
+    subscription("sub_1");
+    paidInvoice("1", "sub_1", 1000, { lines: { data: [line(false)] } });
+    paidInvoice("2", "sub_1", 1900, { created: CHECKOUT + 1, lines: { data: [line(true), line(false)] } });
+    paidInvoice("3", "sub_1", 900, { created: CHECKOUT + 2, lines: { data: [line(true)] } });
+    paidInvoice("4", "sub_1", 450, {
+      created: CHECKOUT + DAY,
+      lines: { data: [line(true, "invoice_item_details"), line(true)] },
+    });
+    await run();
+    expect(created()).toEqual([["ch_2", 1900], ["ch_3", 900], ["ch_4", 450]]);
+  });
+
   it("refunds nothing for invoices of 0, also not for open ones", async () => {
     subscription("sub_1");
     paidInvoice("1", "sub_1", 0);

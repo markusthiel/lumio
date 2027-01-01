@@ -412,6 +412,12 @@ export default function BillingPage() {
           onChanged={load}
         />
       )}
+      {storageAddon && !billingOnly && (!sub?.hasStripeId || sub.status === "trialing") && (
+        <Card className="p-5">
+          <h3 className="text-ui-md font-medium">{t("billing.packTitle")}</h3>
+          <p className="text-ui-sm text-ink-secondary mt-1">{t("apiError.noPaidPlan")}</p>
+        </Card>
+      )}
 
       {/* Aktive Galerien */}
       <Card className="p-5">
