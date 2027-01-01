@@ -29,6 +29,9 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Changed
+- Hosted service: the processor in the data processing agreement is now **STRUEX, owner Julia Thiel** (a sole proprietorship). Because the contracting party changes, the agreement has a new version (1.4) and studios are asked to confirm it again. No effect on self-hosted installations.
+
 ## [1.5.1] - 2027-01-01
 
 A pull is enough, the database migrates automatically on start. Only the main server needs the update. There is no version 1.5.0.

@@ -16,11 +16,11 @@
  */
 
 /** Aktuelle Vertragsversion. Bei materiellen Aenderungen erhoehen. */
-export const DPA_VERSION = "1.3";
+export const DPA_VERSION = "1.4";
 
 /** Angaben zum Auftragsverarbeiter (Lumio). Bei Bedarf hier pflegen. */
 export const PROCESSOR = {
-  name: "STRUEX UG (haftungsbeschränkt), vertreten durch die Geschäftsführerin Julia Thiel",
+  name: "STRUEX, Inhaberin Julia Thiel",
   address: "Hohenstaufenstraße 24a, 69412 Eberbach",
   platform: "lumio-cloud.de",
 };
