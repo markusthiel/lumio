@@ -1348,6 +1348,9 @@ model BillingSubscription {
   currentPeriodEnd   DateTime?
   cancelAtPeriodEnd  Boolean  @default(false)
   trialEndsAt        DateTime?
+  // The period end that the mail before the renewal was about, see
+  // services/renewal-reminder.ts. Yearly subscriptions only.
+  renewalReminderFor DateTime?
   
   // Aktuelle Nutzung (wird vom Worker periodisch geupdatet)
   storageBytesUsed   BigInt   @default(0)

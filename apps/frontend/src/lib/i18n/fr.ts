@@ -1652,6 +1652,10 @@ export const fr = {
   },
 
   billing: {
+    autoRenewNote:
+      "Les abonnements se renouvellent automatiquement pour un mois ou un an jusqu'à leur résiliation. Avant le renouvellement d'un abonnement annuel, vous recevez un e-mail.",
+    renewsOn:
+      "Se renouvelle automatiquement le {date}",
     suspendedTitle: "Votre studio est suspendu",
     suspendedInfo:
       "Un paiement est manquant, votre studio et ses galeries sont donc hors ligne. Choisissez un forfait pour le réactiver. Vos fichiers originaux sont toujours là.",
@@ -2237,6 +2241,7 @@ export const fr = {
     actBillingPaymentFailed: "Échec du paiement",
     actBillingSubscriptionUpdated: "Abonnement modifié",
     actBillingSubscriptionEnded: "Abonnement terminé",
+    actBillingRenewalReminderSent: "Rappel de renouvellement envoyé",
     actBillingReadOnly: "Studio en lecture seule",
     actBillingSuspended: "Studio suspendu pour paiement",
     actTenantReactivatedByBilling: "Studio réactivé après paiement",

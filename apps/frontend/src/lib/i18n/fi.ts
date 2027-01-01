@@ -1653,6 +1653,10 @@ export const fi = {
   },
 
   billing: {
+    autoRenewNote:
+      "Tilaukset uusiutuvat automaattisesti kuukaudeksi tai vuodeksi, kunnes irtisanot ne. Ennen vuositilauksen uusiutumista saat sähköpostin.",
+    renewsOn:
+      "Uusiutuu automaattisesti {date}",
     suspendedTitle: "Studiosi on suljettu",
     suspendedInfo:
       "Maksu puuttuu, joten studiosi ja sen galleriat eivät ole verkossa. Aktivoi studio uudelleen valitsemalla paketti. Alkuperäiset tiedostosi ovat tallessa.",
@@ -2239,6 +2243,7 @@ export const fi = {
     actBillingPaymentFailed: "Maksu epäonnistui",
     actBillingSubscriptionUpdated: "Tilaus muuttunut",
     actBillingSubscriptionEnded: "Tilaus päättynyt",
+    actBillingRenewalReminderSent: "Muistutus tilauksen uusiutumisesta",
     actBillingReadOnly: "Studio vain luku -tilassa",
     actBillingSuspended: "Studio jäädytetty maksun vuoksi",
     actTenantReactivatedByBilling: "Studio aktivoitu maksun jälkeen",

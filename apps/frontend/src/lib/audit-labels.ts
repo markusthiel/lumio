@@ -49,6 +49,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "billing.payment_failed": "audit.actBillingPaymentFailed",
   "billing.subscription_updated": "audit.actBillingSubscriptionUpdated",
   "billing.subscription_ended": "audit.actBillingSubscriptionEnded",
+  "billing.renewal_reminder_sent": "audit.actBillingRenewalReminderSent",
   "billing.read_only": "audit.actBillingReadOnly",
   "billing.suspended": "audit.actBillingSuspended",
   "tenant.reactivated_by_billing": "audit.actTenantReactivatedByBilling",

@@ -1666,6 +1666,10 @@ export const de: LocaleDict = {
   },
 
   billing: {
+    autoRenewNote:
+      "Abos verlängern sich automatisch um einen Monat bzw. ein Jahr, bis du kündigst. Vor der Verlängerung eines Jahresabos bekommst du eine E-Mail.",
+    renewsOn:
+      "Verlängert sich automatisch am {date}",
     suspendedTitle: "Dein Studio ist gesperrt",
     suspendedInfo:
       "Es fehlt eine Zahlung, deshalb sind dein Studio und seine Galerien offline. Wähle einen Plan, um es zu reaktivieren. Deine Originaldateien sind noch da.",
@@ -2252,6 +2256,7 @@ export const de: LocaleDict = {
     actBillingPaymentFailed: "Zahlung fehlgeschlagen",
     actBillingSubscriptionUpdated: "Abo geändert",
     actBillingSubscriptionEnded: "Abo beendet",
+    actBillingRenewalReminderSent: "Erinnerung an Abo-Verlängerung",
     actBillingReadOnly: "Studio schreibgeschützt",
     actBillingSuspended: "Studio wegen Zahlung gesperrt",
     actTenantReactivatedByBilling: "Studio nach Zahlung reaktiviert",

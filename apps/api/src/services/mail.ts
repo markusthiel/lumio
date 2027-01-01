@@ -2228,6 +2228,132 @@ export function tmplBillingArchived(opts: {
   };
 }
 
+const renewalReminderPhrases = {
+  subject: {
+    de: "Dein Lumio-Abo verlängert sich am {date}",
+    en: "Your Lumio subscription renews on {date}",
+    it: "Il tuo abbonamento Lumio si rinnova il {date}",
+    fi: "Lumio-tilauksesi uusiutuu {date}",
+    fr: "Votre abonnement Lumio se renouvelle le {date}",
+  },
+  preheader: {
+    de: "Was abgebucht wird und wie du kündigen kannst.",
+    en: "What will be charged and how to cancel.",
+    it: "Cosa verrà addebitato e come disdire.",
+    fi: "Mitä veloitetaan ja miten voit irtisanoa.",
+    fr: "Ce qui sera prélevé et comment résilier.",
+  },
+  greetingNamed: {
+    de: "Hallo {name},",
+    en: "Hello {name},",
+    it: "Ciao {name},",
+    fi: "Hei {name},",
+    fr: "Bonjour {name},",
+  },
+  greetingPlain: {
+    de: "Hallo,",
+    en: "Hello,",
+    it: "Ciao,",
+    fi: "Hei,",
+    fr: "Bonjour,",
+  },
+  body: {
+    de: "dein Jahresabo für das Studio „{studio}“ (Plan {plan}) verlängert sich am {date} automatisch um ein weiteres Jahr.",
+    en: "your yearly subscription for the studio “{studio}” (plan {plan}) renews automatically for another year on {date}.",
+    it: "il tuo abbonamento annuale per lo studio «{studio}» (piano {plan}) si rinnova automaticamente per un altro anno il {date}.",
+    fi: "studion ”{studio}” vuositilauksesi (paketti {plan}) uusiutuu automaattisesti vuodeksi {date}.",
+    fr: "votre abonnement annuel pour le studio « {studio} » (formule {plan}) se renouvelle automatiquement pour un an le {date}.",
+  },
+  amount: {
+    de: "Dann buchen wir {amount} über deine hinterlegte Zahlungsmethode ab.",
+    en: "We will then charge {amount} to your saved payment method.",
+    it: "Addebiteremo quindi {amount} sul metodo di pagamento salvato.",
+    fi: "Veloitamme silloin {amount} tallennetulta maksutavaltasi.",
+    fr: "Nous prélèverons alors {amount} sur votre moyen de paiement enregistré.",
+  },
+  noAmount: {
+    de: "Den Betrag buchen wir dann über deine hinterlegte Zahlungsmethode ab.",
+    en: "We will then charge the price to your saved payment method.",
+    it: "Addebiteremo quindi l'importo sul metodo di pagamento salvato.",
+    fi: "Veloitamme hinnan silloin tallennetulta maksutavaltasi.",
+    fr: "Nous prélèverons alors le montant sur votre moyen de paiement enregistré.",
+  },
+  stay: {
+    de: "Möchtest du Lumio weiter nutzen, musst du nichts tun.",
+    en: "If you want to keep using Lumio, you do not need to do anything.",
+    it: "Se vuoi continuare a usare Lumio, non devi fare nulla.",
+    fi: "Jos haluat jatkaa Lumion käyttöä, sinun ei tarvitse tehdä mitään.",
+    fr: "Si vous souhaitez continuer à utiliser Lumio, vous n'avez rien à faire.",
+  },
+  cancel: {
+    de: "Wenn nicht, kündige bitte vor dem {date} im Studio unter „Plan & Speicher“. Dort kannst du auch den Plan oder die Zahlungsmethode ändern.",
+    en: "If not, please cancel before {date} on the billing page of your studio. You can also change your plan or payment method there.",
+    it: "In caso contrario, disdici prima del {date} nella pagina di fatturazione del tuo studio. Lì puoi anche cambiare piano o metodo di pagamento.",
+    fi: "Jos et, irtisano tilaus ennen päivää {date} studiosi laskutussivulla. Siellä voit myös vaihtaa paketin tai maksutavan.",
+    fr: "Sinon, résiliez avant le {date} sur la page de facturation de votre studio. Vous pouvez aussi y changer de formule ou de moyen de paiement.",
+  },
+  button: {
+    de: "Abo verwalten",
+    en: "Manage subscription",
+    it: "Gestisci abbonamento",
+    fi: "Hallitse tilausta",
+    fr: "Gérer l'abonnement",
+  },
+} satisfies Record<string, Phrase>;
+
+/** Before a yearly subscription renews (services/renewal-reminder.ts). */
+export function tmplRenewalReminder(opts: {
+  displayName: string | null;
+  studioName: string;
+  planName: string;
+  renewsAt: Date;
+  /** What will be charged, tax included; null if Stripe did not say. */
+  charge: { cents: number; currency: string } | null;
+  billingUrl: string;
+  locale?: MailLocale;
+}): { subject: string; text: string; html: string } {
+  const l = opts.locale ?? instanceMailLocale();
+  const P = renewalReminderPhrases;
+  const greeting = opts.displayName
+    ? phrase(P.greetingNamed, l, { name: opts.displayName })
+    : phrase(P.greetingPlain, l);
+  const vars = {
+    studio: opts.studioName,
+    plan: opts.planName,
+    date: opts.renewsAt.toLocaleDateString(localeTag(l), {
+      day: "2-digit",
+      month: "long",
+      year: "numeric",
+    }),
+  };
+  const charge = opts.charge
+    ? phrase(P.amount, l, {
+        amount: new Intl.NumberFormat(localeTag(l), {
+          style: "currency",
+          currency: opts.charge.currency,
+        }).format(opts.charge.cents / 100),
+      })
+    : phrase(P.noAmount, l);
+  const body = `${phrase(P.body, l, vars)} ${charge}`;
+  const choice = `${phrase(P.stay, l)} ${phrase(P.cancel, l, vars)}`;
+  return {
+    subject: phrase(P.subject, l, vars),
+    text:
+      `${greeting}\n\n${body}\n\n${choice}\n\n` +
+      `${phrase(P.button, l)}: ${opts.billingUrl}\n\n` +
+      `${phrase(common.signature, l)}`,
+    html: renderMailLayout({
+      locale: l,
+      preheader: phrase(P.preheader, l),
+      bodyHtml:
+        mailHeading(greeting) +
+        mailParagraph(body) +
+        mailParagraph(choice) +
+        mailButton(opts.billingUrl, phrase(P.button, l)),
+    }),
+  };
+}
+
 /** Reminder ~30 Tage vor der endgültigen Löschung eines archivierten Studios. */
 const billingPurgeReminderPhrases = {
   subject: {

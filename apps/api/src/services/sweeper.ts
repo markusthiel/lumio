@@ -63,6 +63,7 @@ import { sendSuperAdminDigest } from "./notifier.js";
 import { checkBackupAlerts } from "./backup-alert.js";
 import { logger } from "../logger.js";
 import { config } from "../config.js";
+import { sendRenewalReminders } from "./renewal-reminder.js";
 import { unsubscribeUrl } from "./marketing-token.js";
 import {
   clearStaleArchives,
@@ -137,6 +138,8 @@ async function runOnce() {
           purgeDueArchives(),
           // Studios suspended by billing: two mails, then the deletion.
           sendSuspensionPurgeReminders().then(purgeSuspendedStudios),
+          // Yearly subscriptions: a mail before the next charge.
+          sendRenewalReminders(),
           // Marketing / Lifecycle-Mails (Trial, Winback)
           sendTrialReminders(),
           sendTrialCancelledMails(),

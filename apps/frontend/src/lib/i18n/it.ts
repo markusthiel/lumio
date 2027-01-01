@@ -1661,6 +1661,10 @@ export const it: LocaleDict = {
   },
 
   billing: {
+    autoRenewNote:
+      "Gli abbonamenti si rinnovano automaticamente per un altro mese o anno finché non disdici. Prima del rinnovo di un abbonamento annuale ricevi un'e-mail.",
+    renewsOn:
+      "Si rinnova automaticamente il {date}",
     suspendedTitle: "Il tuo studio è sospeso",
     suspendedInfo:
       "Manca un pagamento, quindi il tuo studio e le sue gallerie sono offline. Scegli un piano per riattivarlo. I tuoi file originali ci sono ancora.",
@@ -2247,6 +2251,7 @@ export const it: LocaleDict = {
     actBillingPaymentFailed: "Pagamento non riuscito",
     actBillingSubscriptionUpdated: "Abbonamento modificato",
     actBillingSubscriptionEnded: "Abbonamento terminato",
+    actBillingRenewalReminderSent: "Promemoria di rinnovo inviato",
     actBillingReadOnly: "Studio in sola lettura",
     actBillingSuspended: "Studio sospeso per pagamento",
     actTenantReactivatedByBilling: "Studio riattivato dopo il pagamento",

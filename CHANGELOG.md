@@ -29,6 +29,9 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Added
+- Billing: owners of a yearly subscription get an email 30 days before it renews, with the date, the amount and how to cancel. It is not a marketing email and cannot be switched off. The billing page shows when the subscription renews and says that subscriptions renew automatically. Installations without billing see no change.
+
 ## [1.4.0] - 2027-01-01
 
 A pull is enough, no database migration. The main server and all worker nodes need the update, the main server first.

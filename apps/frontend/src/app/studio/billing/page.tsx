@@ -310,6 +310,16 @@ export default function BillingPage() {
               {ct("Plan", usage.plan.slug ?? "", "Desc", usage.plan.description)}
             </div>
             <StatusBadge status={usage.subscriptionStatus} />
+            {sub?.status === "active" &&
+              sub.hasStripeId &&
+              !sub.cancelAtPeriodEnd &&
+              sub.currentPeriodEnd && (
+                <div className="text-ui-xs text-ink-tertiary mt-2">
+                  {t("billing.renewsOn", {
+                    date: new Date(sub.currentPeriodEnd).toLocaleDateString(fmt.bcp47),
+                  })}
+                </div>
+              )}
           </div>
           {usage.trialEndsAt && (
             <div className="flex flex-col items-end gap-2 text-right">
@@ -556,6 +566,8 @@ export default function BillingPage() {
           </div>
         )}
       </Card>
+
+      <p className="text-ui-xs text-ink-tertiary">{t("billing.autoRenewNote")}</p>
 
       {/* Stripe Customer Portal — Karte, Rechnungen, Cancel */}
       {sub?.hasStripeId && (
