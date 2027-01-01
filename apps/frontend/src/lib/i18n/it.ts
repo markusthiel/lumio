@@ -57,6 +57,10 @@ export const it: LocaleDict = {
 
 
   apiError: {
+    storageLimitExceeded: "Il tuo spazio non è sufficiente. Aggiungi spazio nella pagina del piano, cambia piano o elimina vecchi file.",
+    activeGalleriesLimit: "Hai raggiunto il limite di gallerie attive. Archivia una vecchia galleria o cambia piano.",
+    featureRequiresPlan: "Il tuo piano non include questa funzione, oppure il limite è stato raggiunto. Puoi cambiare piano nella pagina del piano.",
+    studioUploadsClosed: "Questo studio al momento non può ricevere file. Ti preghiamo di avvisarlo.",
     noPaidPlan: "Lo spazio aggiuntivo è disponibile con un piano a pagamento. Durante la prova, avvia prima il tuo abbonamento.",
     storageInUse: "Il tuo studio occupa più spazio di quanto ne resterebbe. Elimina prima dei file.",
     paymentDeclined: "Il pagamento non è riuscito e non è stato ordinato nulla. Controlla il metodo di pagamento nel portale Stripe e riprova.",
@@ -3294,6 +3298,8 @@ export const it: LocaleDict = {
   },
 
   storageBanner: {
+    fullTitle: "Spazio esaurito",
+    fullMsg: "I nuovi caricamenti sono bloccati, le tue gallerie restano online. Aggiungi spazio, cambia piano o elimina vecchi file.",
     readonlyTitle: "Account in modalità di sola lettura",
     readonlyMsg: "A causa di un pagamento in sospeso, i caricamenti e le modifiche sono disattivati. Aggiorna la tua carta.",
     dangerTitle: "Spazio di archiviazione quasi pieno",

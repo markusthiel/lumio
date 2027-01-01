@@ -32,6 +32,9 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 ### Added
 - Billing: owners can book extra storage on the billing page, and give it back. A storage pack is added to the running subscription and charged right away for the rest of the period. Booked packs count towards the MRR and move along when the plan changes between monthly and yearly.
 
+### Fixed
+- Plan limits: the message about a reached limit is now shown in the language of the studio, and a full storage has its own notice instead of "almost full". Guests with an upload link no longer see hints about the plan or payments of the studio.
+
 ### Changed
 - Plans: Solo and Studio have no limit on active galleries any more. Studio includes 3 team members instead of 1, Pro 10 instead of 3.
 - Plans: a storage pack adds 200 GB instead of 50 GB, at the same price.

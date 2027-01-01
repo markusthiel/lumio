@@ -60,6 +60,10 @@ export const en = {
 
 
   apiError: {
+    storageLimitExceeded: "Your storage is not enough for this. Add storage under “Plan & storage”, change your plan or delete old files.",
+    activeGalleriesLimit: "You have reached the limit of active galleries. Archive an old gallery or change your plan under “Plan & storage”.",
+    featureRequiresPlan: "Your plan does not include this, or its limit is reached. You can change your plan under “Plan & storage”.",
+    studioUploadsClosed: "This studio cannot accept files right now. Please let them know.",
     noPaidPlan: "Additional storage can be booked with a paid plan. During the trial, start your subscription first.",
     storageInUse: "Your studio uses more storage than would be left. Delete files first.",
     paymentDeclined: "The payment did not go through and nothing was booked. Check your payment method in the Stripe portal and try again.",
@@ -3284,6 +3288,8 @@ export const en = {
   },
 
   storageBanner: {
+    fullTitle: "Storage full",
+    fullMsg: "New uploads are blocked, your galleries stay online. Add storage, change your plan or delete old files.",
     readonlyTitle: "Account in read-only mode",
     readonlyMsg: "Due to a pending payment, uploads and changes are disabled. Please update your card.",
     dangerTitle: "Storage almost full",

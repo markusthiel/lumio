@@ -1005,7 +1005,11 @@ export async function registerUploadLinkRoutes(app: FastifyInstance) {
           additionalBytes
         );
         if (!check.ok) {
-          return reply.status(402).send(check);
+          // For a guest: nothing about the plan or the payments of the studio.
+          return reply.status(402).send({
+            error: "studio_uploads_closed",
+            message: "Dieses Studio kann gerade keine Dateien annehmen. Bitte sag dort Bescheid.",
+          });
         }
       }
 

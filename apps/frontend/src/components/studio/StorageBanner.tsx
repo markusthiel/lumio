@@ -45,6 +45,14 @@ export function StorageBanner() {
         const pct =
           Number((usedBytes * 1000n) / (limitBytes || 1n)) / 10;
 
+        if (pct >= 100) {
+          setState({
+            kind: "danger",
+            title: t("storageBanner.fullTitle"),
+            message: t("storageBanner.fullMsg"),
+          });
+          return;
+        }
         if (pct >= 95) {
           setState({
             kind: "danger",

@@ -60,6 +60,10 @@ export const fr = {
 
 
   apiError: {
+    storageLimitExceeded: "Votre stockage ne suffit pas. Ajoutez du stockage sur la page du forfait, changez de forfait ou supprimez d'anciens fichiers.",
+    activeGalleriesLimit: "Vous avez atteint la limite de galeries actives. Archivez une ancienne galerie ou changez de forfait.",
+    featureRequiresPlan: "Votre forfait n'inclut pas cette fonction, ou sa limite est atteinte. Vous pouvez changer de forfait sur la page du forfait.",
+    studioUploadsClosed: "Ce studio ne peut pas recevoir de fichiers pour le moment. Merci de le prévenir.",
     noPaidPlan: "Le stockage supplémentaire est disponible avec un forfait payant. Pendant l'essai, démarrez d'abord votre abonnement.",
     storageInUse: "Votre studio utilise plus de stockage qu'il n'en resterait. Supprimez d'abord des fichiers.",
     paymentDeclined: "Le paiement n'a pas abouti et rien n'a été commandé. Vérifiez votre moyen de paiement dans le portail Stripe et réessayez.",
@@ -3284,6 +3288,8 @@ export const fr = {
   },
 
   storageBanner: {
+    fullTitle: "Stockage plein",
+    fullMsg: "Les nouveaux imports sont bloqués, vos galeries restent en ligne. Ajoutez du stockage, changez de forfait ou supprimez d'anciens fichiers.",
     readonlyTitle: "Compte en mode lecture seule",
     readonlyMsg: "En raison d'un paiement en attente, les imports et les modifications sont désactivés. Veuillez mettre à jour votre carte.",
     dangerTitle: "Stockage presque plein",

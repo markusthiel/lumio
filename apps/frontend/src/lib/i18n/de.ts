@@ -59,6 +59,10 @@ export const de: LocaleDict = {
 
 
   apiError: {
+    storageLimitExceeded: "Dafür reicht dein Speicher nicht mehr. Buche unter „Plan & Speicher“ Speicher dazu, wechsle den Plan oder lösche alte Dateien.",
+    activeGalleriesLimit: "Du hast das Limit an aktiven Galerien erreicht. Archiviere eine alte Galerie oder wechsle unter „Plan & Speicher“ den Plan.",
+    featureRequiresPlan: "Das ist in deinem Plan nicht enthalten, oder sein Limit ist erreicht. Unter „Plan & Speicher“ kannst du den Plan wechseln.",
+    studioUploadsClosed: "Dieses Studio kann gerade keine Dateien annehmen. Bitte sag dort Bescheid.",
     noPaidPlan: "Zusätzlicher Speicher ist mit einem bezahlten Plan buchbar. In der Testphase geht das erst nach dem Start deines Abos.",
     storageInUse: "Dein Studio belegt mehr Speicher, als danach übrig wäre. Lösche zuerst Dateien.",
     paymentDeclined: "Die Zahlung hat nicht geklappt, es wurde nichts gebucht. Prüfe deine Zahlungsart im Stripe-Portal und versuche es noch einmal.",
@@ -3299,6 +3303,8 @@ export const de: LocaleDict = {
   },
 
   storageBanner: {
+    fullTitle: "Speicher voll",
+    fullMsg: "Neue Uploads sind gesperrt, deine Galerien bleiben online. Buche Speicher dazu, wechsle den Plan oder lösche alte Dateien.",
     readonlyTitle: "Konto im Read-only-Modus",
     readonlyMsg: "Wegen ausstehender Zahlung sind Uploads und Änderungen deaktiviert. Bitte Karte aktualisieren.",
     dangerTitle: "Speicher fast voll",

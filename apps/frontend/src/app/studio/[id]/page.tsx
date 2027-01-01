@@ -896,7 +896,7 @@ export default function GalleryDetailPage() {
       if (err instanceof ApiError && err.status === 402) {
         setLimitDialog({
           title: t("studio.limitTitle"),
-          message: err.message || t("studio.limitMessageDefault"),
+          message: errText(err, t("studio.limitMessageDefault")),
         });
       } else if (err instanceof ApiError && err.status === 413) {
         // Backstop: sollte dank Browser-Vorabcheck kaum noch auftreten

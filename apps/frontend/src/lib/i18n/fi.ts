@@ -60,6 +60,10 @@ export const fi = {
 
 
   apiError: {
+    storageLimitExceeded: "Tallennustilasi ei riitä tähän. Lisää tallennustilaa paketin sivulla, vaihda pakettia tai poista vanhoja tiedostoja.",
+    activeGalleriesLimit: "Aktiivisten gallerioiden raja on täynnä. Arkistoi vanha galleria tai vaihda pakettia.",
+    featureRequiresPlan: "Pakettisi ei sisällä tätä, tai sen raja on täynnä. Voit vaihtaa pakettia paketin sivulla.",
+    studioUploadsClosed: "Tämä studio ei voi juuri nyt vastaanottaa tiedostoja. Ilmoitathan siitä studiolle.",
     noPaidPlan: "Lisätallennustilan voi tilata maksullisen paketin kanssa. Aloita kokeilujakson aikana ensin tilauksesi.",
     storageInUse: "Studiosi käyttää enemmän tallennustilaa kuin jäljelle jäisi. Poista ensin tiedostoja.",
     paymentDeclined: "Maksu ei onnistunut, eikä mitään tilattu. Tarkista maksutapasi Stripe-portaalissa ja yritä uudelleen.",
@@ -3286,6 +3290,8 @@ export const fi = {
   },
 
   storageBanner: {
+    fullTitle: "Tallennustila täynnä",
+    fullMsg: "Uudet lataukset on estetty, galleriasi pysyvät verkossa. Lisää tallennustilaa, vaihda pakettia tai poista vanhoja tiedostoja.",
     readonlyTitle: "Tili on vain luku -tilassa",
     readonlyMsg: "Avoimen maksun vuoksi lähetykset ja muutokset on estetty. Päivitä korttitietosi.",
     dangerTitle: "Tallennustila on lähes täynnä",
