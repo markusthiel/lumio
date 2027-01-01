@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [1.8.0] - 2027-01-01
+
+A pull is enough. The main server and all worker nodes need the update, the main server first.
+
 ### Added
 - Billing: owners can book extra storage on the billing page, and give it back. A storage pack is added to the running subscription and charged right away for the rest of the period. Booked packs count towards the MRR and move along when the plan changes between monthly and yearly.
 
