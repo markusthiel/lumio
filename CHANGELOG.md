@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+## [1.4.0] - 2027-01-01
+
+A pull is enough, no database migration. The main server and all worker nodes need the update, the main server first.
+
 ### Added
 - **The audit log records far more.** New are billing (trial ended early, plan changes, checkouts, payments received and failed, changes of the subscription, read-only and suspension), two-factor sign-in switched on or off, studio settings, gallery passwords, sections and collaborators, tags, folders, collections, templates, print shop products and shipping, comments, ZIP downloads by visitors, uploads and upload links. Uploads, selections and sorting appear at most once every 15 minutes per person and gallery. Only the names of changed fields are stored, never their content such as passwords, comments or names of folders and tags.
 - Data protection: what visitors do in a gallery (downloads, comments, selections, uploads, print orders) is logged without their IP address and deleted after 90 days.
