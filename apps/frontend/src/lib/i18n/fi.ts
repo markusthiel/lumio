@@ -2246,6 +2246,7 @@ export const fi = {
     actBillingSubscriptionUpdated: "Tilaus muuttunut",
     actBillingSubscriptionEnded: "Tilaus päättynyt",
     actBillingRenewalReminderSent: "Muistutus tilauksen uusiutumisesta",
+    actBillingPaymentFailedMailSent: "Viesti epäonnistuneesta maksusta lähetetty",
     actBillingReadOnly: "Studio vain luku -tilassa",
     actBillingSuspended: "Studio jäädytetty maksun vuoksi",
     actTenantReactivatedByBilling: "Studio aktivoitu maksun jälkeen",

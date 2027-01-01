@@ -1351,6 +1351,10 @@ model BillingSubscription {
   // The period end that the mail before the renewal was about, see
   // services/renewal-reminder.ts. Yearly subscriptions only.
   renewalReminderFor DateTime?
+  // Mails about a failed payment, see services/payment-failed-mail.ts. Times
+  // before pastDueSince belong to an earlier failure.
+  paymentFailedMailedAt         DateTime?
+  paymentFailedReminderMailedAt DateTime?
   
   // Aktuelle Nutzung (wird vom Worker periodisch geupdatet)
   storageBytesUsed   BigInt   @default(0)

@@ -63,6 +63,7 @@ import { sendSuperAdminDigest } from "./notifier.js";
 import { checkBackupAlerts } from "./backup-alert.js";
 import { logger } from "../logger.js";
 import { config } from "../config.js";
+import { sendPaymentFailedMails } from "./payment-failed-mail.js";
 import { sendRenewalReminders } from "./renewal-reminder.js";
 import { unsubscribeUrl } from "./marketing-token.js";
 import {
@@ -140,6 +141,8 @@ async function runOnce() {
           sendSuspensionPurgeReminders().then(purgeSuspendedStudios),
           // Yearly subscriptions: a mail before the next charge.
           sendRenewalReminders(),
+          // A payment failed: a mail, and another before the studio is locked.
+          sendPaymentFailedMails(),
           // Marketing / Lifecycle-Mails (Trial, Winback)
           sendTrialReminders(),
           sendTrialCancelledMails(),

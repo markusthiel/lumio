@@ -2259,6 +2259,7 @@ export const de: LocaleDict = {
     actBillingSubscriptionUpdated: "Abo geändert",
     actBillingSubscriptionEnded: "Abo beendet",
     actBillingRenewalReminderSent: "Erinnerung an Abo-Verlängerung",
+    actBillingPaymentFailedMailSent: "Mail zu fehlgeschlagener Zahlung",
     actBillingReadOnly: "Studio schreibgeschützt",
     actBillingSuspended: "Studio wegen Zahlung gesperrt",
     actTenantReactivatedByBilling: "Studio nach Zahlung reaktiviert",

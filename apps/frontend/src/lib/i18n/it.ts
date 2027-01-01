@@ -2254,6 +2254,7 @@ export const it: LocaleDict = {
     actBillingSubscriptionUpdated: "Abbonamento modificato",
     actBillingSubscriptionEnded: "Abbonamento terminato",
     actBillingRenewalReminderSent: "Promemoria di rinnovo inviato",
+    actBillingPaymentFailedMailSent: "E-mail sul pagamento non riuscito inviata",
     actBillingReadOnly: "Studio in sola lettura",
     actBillingSuspended: "Studio sospeso per pagamento",
     actTenantReactivatedByBilling: "Studio riattivato dopo il pagamento",

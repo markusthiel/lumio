@@ -2228,6 +2228,130 @@ export function tmplBillingArchived(opts: {
   };
 }
 
+const paymentFailedPhrases = {
+  subject: {
+    de: "Deine Zahlung für Lumio hat nicht geklappt",
+    en: "Your payment for Lumio did not go through",
+    it: "Il tuo pagamento per Lumio non è andato a buon fine",
+    fi: "Lumio-maksusi ei onnistunut",
+    fr: "Votre paiement pour Lumio n'a pas abouti",
+  },
+  subjectReminder: {
+    de: "Erinnerung: Deine Zahlung für Lumio ist noch offen",
+    en: "Reminder: your payment for Lumio is still open",
+    it: "Promemoria: il tuo pagamento per Lumio è ancora in sospeso",
+    fi: "Muistutus: Lumio-maksusi on yhä avoinna",
+    fr: "Rappel : votre paiement pour Lumio est toujours en attente",
+  },
+  preheader: {
+    de: "Bitte prüfe deine Zahlungsmethode bis zum {date}.",
+    en: "Please check your payment method by {date}.",
+    it: "Controlla il tuo metodo di pagamento entro il {date}.",
+    fi: "Tarkista maksutapasi viimeistään {date}.",
+    fr: "Vérifiez votre moyen de paiement avant le {date}.",
+  },
+  greetingNamed: {
+    de: "Hallo {name},",
+    en: "Hello {name},",
+    it: "Ciao {name},",
+    fi: "Hei {name},",
+    fr: "Bonjour {name},",
+  },
+  greetingPlain: {
+    de: "Hallo,",
+    en: "Hello,",
+    it: "Ciao,",
+    fi: "Hei,",
+    fr: "Bonjour,",
+  },
+  body: {
+    de: "wir konnten {amount} für dein Studio „{studio}“ leider nicht abbuchen. Meist ist die Karte abgelaufen oder die Bank hat die Zahlung abgelehnt.",
+    en: "unfortunately we could not charge {amount} for your studio “{studio}”. Usually the card has expired or the bank declined the payment.",
+    it: "purtroppo non siamo riusciti ad addebitare {amount} per il tuo studio «{studio}». Di solito la carta è scaduta o la banca ha rifiutato il pagamento.",
+    fi: "emme valitettavasti voineet veloittaa summaa {amount} studiostasi ”{studio}”. Yleensä kortti on vanhentunut tai pankki on hylännyt maksun.",
+    fr: "nous n'avons malheureusement pas pu prélever {amount} pour votre studio « {studio} ». Le plus souvent, la carte a expiré ou la banque a refusé le paiement.",
+  },
+  bodyReminder: {
+    de: "{amount} für dein Studio „{studio}“ sind noch offen. Die Abbuchung hat bisher nicht geklappt.",
+    en: "{amount} for your studio “{studio}” is still open. So far we have not been able to charge it.",
+    it: "{amount} per il tuo studio «{studio}» risultano ancora da pagare. Finora l'addebito non è riuscito.",
+    fi: "Studiosi ”{studio}” maksu {amount} on yhä avoinna. Veloitus ei ole toistaiseksi onnistunut.",
+    fr: "{amount} pour votre studio « {studio} » restent à payer. Le prélèvement n'a pas abouti jusqu'à présent.",
+  },
+  what: {
+    de: "Dein Studio läuft erst einmal normal weiter. Bitte prüfe deine Zahlungsmethode bis zum {date}, danach wird es schreibgeschützt: Du kannst dann nichts mehr hochladen oder ändern.",
+    en: "Your studio keeps working as usual for now. Please check your payment method by {date}. After that it becomes read-only: you can no longer upload or change anything.",
+    it: "Per ora il tuo studio continua a funzionare normalmente. Controlla il tuo metodo di pagamento entro il {date}. Dopo quella data sarà in sola lettura: non potrai più caricare o modificare nulla.",
+    fi: "Studiosi toimii toistaiseksi normaalisti. Tarkista maksutapasi viimeistään {date}. Sen jälkeen studio on vain luku -tilassa: et voi enää ladata tai muuttaa mitään.",
+    fr: "Pour l'instant, votre studio continue de fonctionner normalement. Vérifiez votre moyen de paiement avant le {date}. Ensuite, il passera en lecture seule : vous ne pourrez plus rien envoyer ni modifier.",
+  },
+  paid: {
+    de: "Hast du inzwischen bezahlt, ist alles erledigt.",
+    en: "If you have paid in the meantime, there is nothing left to do.",
+    it: "Se nel frattempo hai già pagato, non devi fare altro.",
+    fi: "Jos olet jo maksanut, sinun ei tarvitse tehdä mitään.",
+    fr: "Si vous avez payé entre-temps, vous n'avez plus rien à faire.",
+  },
+  button: {
+    de: "Zahlungsmethode prüfen",
+    en: "Check payment method",
+    it: "Controlla il metodo di pagamento",
+    fi: "Tarkista maksutapa",
+    fr: "Vérifier le moyen de paiement",
+  },
+} satisfies Record<string, Phrase>;
+
+/** A payment failed, and the reminder a week before the studio becomes
+ *  read-only (services/payment-failed-mail.ts). */
+export function tmplPaymentFailed(opts: {
+  displayName: string | null;
+  studioName: string;
+  reminder: boolean;
+  open: { cents: number; currency: string };
+  /** Until then the studio works as usual. */
+  until: Date;
+  billingUrl: string;
+  locale?: MailLocale;
+}): { subject: string; text: string; html: string } {
+  const l = opts.locale ?? instanceMailLocale();
+  const P = paymentFailedPhrases;
+  const greeting = opts.displayName
+    ? phrase(P.greetingNamed, l, { name: opts.displayName })
+    : phrase(P.greetingPlain, l);
+  const vars = {
+    studio: opts.studioName,
+    amount: new Intl.NumberFormat(localeTag(l), {
+      style: "currency",
+      currency: opts.open.currency,
+    }).format(opts.open.cents / 100),
+    date: opts.until.toLocaleDateString(localeTag(l), {
+      day: "2-digit",
+      month: "long",
+      year: "numeric",
+    }),
+  };
+  const body = phrase(opts.reminder ? P.bodyReminder : P.body, l, vars);
+  const what = phrase(P.what, l, vars);
+  const paid = phrase(P.paid, l);
+  return {
+    subject: phrase(opts.reminder ? P.subjectReminder : P.subject, l),
+    text:
+      `${greeting}\n\n${body}\n\n${what}\n\n` +
+      `${phrase(P.button, l)}: ${opts.billingUrl}\n\n${paid}\n\n` +
+      `${phrase(common.signature, l)}`,
+    html: renderMailLayout({
+      locale: l,
+      preheader: phrase(P.preheader, l, vars),
+      bodyHtml:
+        mailHeading(greeting) +
+        mailParagraph(body) +
+        mailParagraph(what) +
+        mailButton(opts.billingUrl, phrase(P.button, l)) +
+        mailParagraph(paid),
+    }),
+  };
+}
+
 const renewalReminderPhrases = {
   subject: {
     de: "Dein Lumio-Abo verlängert sich am {date}",

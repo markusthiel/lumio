@@ -2244,6 +2244,7 @@ export const en = {
     actBillingSubscriptionUpdated: "Subscription changed",
     actBillingSubscriptionEnded: "Subscription ended",
     actBillingRenewalReminderSent: "Renewal reminder sent",
+    actBillingPaymentFailedMailSent: "Mail about failed payment sent",
     actBillingReadOnly: "Studio set to read-only",
     actBillingSuspended: "Studio suspended for payment",
     actTenantReactivatedByBilling: "Studio reactivated after payment",
