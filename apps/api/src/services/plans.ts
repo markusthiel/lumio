@@ -77,7 +77,7 @@ export const PLANS: Record<PlanSlug, PlanLimits> = {
     name: "Solo",
     description: "Für Hobby- und Nebenberufs-Fotografen",
     storageGib: 500,
-    activeGalleries: 10,
+    activeGalleries: 25,
     brandings: 0,
     customDomains: 0,
     teamMembers: 1,
@@ -117,11 +117,13 @@ export const PLANS: Record<PlanSlug, PlanLimits> = {
   },
 };
 
-/** Storage Add-On: pro 50 GB extra +9 EUR/Monat. Wird in Sprint 2 als
- *  separater Stripe-Subscription-Item gebucht. Yearly identisch zum
- *  monatlichen Preis * 10 (= 90 EUR/Jahr für 50 GB). */
+/** Storage Add-On: pro 200 GB extra +9 EUR/Monat, als eigenes Item der
+ *  Stripe-Subscription. Yearly identisch zum monatlichen Preis * 10
+ *  (= 90 EUR/Jahr für 200 GB). Der Worker rechnet die Packs in GiB um:
+ *  STORAGE_PACK_GIB in apps/worker/tasks/billing.py muss gleich sein
+ *  (plans.test.ts prüft das). */
 export const STORAGE_ADDON = {
-  gibPerUnit: 50,
+  gibPerUnit: 200,
   priceMonthlyCents: 900,
   priceYearlyCents: 9000,
 };
@@ -154,8 +156,8 @@ export function getPlan(slug: string | null | undefined): PlanLimits {
 }
 
 /** Effektives Storage-Limit in Bytes, inklusive eventuellem
- *  Add-On-Speicher. addonGib ist die Anzahl der gekauften 50-GiB-Packs
- *  × 50, kommt aus der Subscription. */
+ *  Add-On-Speicher. addonGib ist der zugekaufte Speicher in GiB (Packs ×
+ *  STORAGE_ADDON.gibPerUnit), kommt aus der Subscription. */
 export function effectiveStorageBytes(plan: PlanLimits, addonGib: number): bigint {
   const total = plan.storageGib + Math.max(0, addonGib);
   return BigInt(total) * 1024n * 1024n * 1024n;

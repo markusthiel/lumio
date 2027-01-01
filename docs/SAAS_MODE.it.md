@@ -34,10 +34,11 @@ Piani (definizioni aggiornate in `apps/api/src/services/plans.ts`):
 
 | Piano | Archiviazione | Prezzo/mese | Prezzo/anno |
 |---|---|---|---|
-| Trial | 50 GB | €0 (14 giorni) | – |
-| Solo | 50 GB | €19 | €190 (2 mesi gratis) |
-| Studio | 250 GB | €39 | €390 |
-| Pro | 1 TB | (vedi plans.ts) | (vedi plans.ts) |
+| Trial | 100 GB | €0 (14 giorni) | – |
+| Start | 150 GB | €9 | €90 (2 mesi gratis) |
+| Solo | 500 GB | €19 | €190 (2 mesi gratis) |
+| Studio | 1 TB | €39 | €390 |
+| Pro | 3 TB | €89 | €890 |
 
 Più un **pacchetto di archiviazione** opzionale come componente aggiuntivo
 per ogni piano.

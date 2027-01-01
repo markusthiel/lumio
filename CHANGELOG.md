@@ -29,6 +29,10 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Changed
+- Plans: Solo now includes 25 active galleries instead of 10. Applies to existing studios as soon as the API restarts.
+- Plans: a storage pack now adds 200 GB instead of 50 GB, at the same price. Applies to new bookings; a pack that is already booked through Stripe gets the larger size with the next change of the subscription, e.g. its renewal. Installations without billing see no change.
+
 ## [1.7.0] - 2027-01-01
 
 A pull is enough, the database migrates automatically on start. Only the main server needs the update.

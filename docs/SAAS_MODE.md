@@ -24,10 +24,11 @@ Plans (current definitions in `apps/api/src/services/plans.ts`):
 
 | Plan | Storage | Price/month | Price/year |
 |---|---|---|---|
-| Trial | 50 GB | €0 (14 days) | – |
-| Solo | 50 GB | €19 | €190 (2 months free) |
-| Studio | 250 GB | €39 | €390 |
-| Pro | 1 TB | (see plans.ts) | (see plans.ts) |
+| Trial | 100 GB | €0 (14 days) | – |
+| Start | 150 GB | €9 | €90 (2 months free) |
+| Solo | 500 GB | €19 | €190 (2 months free) |
+| Studio | 1 TB | €39 | €390 |
+| Pro | 3 TB | €89 | €890 |
 
 Plus an optional **storage pack** as an add-on for every plan.
 

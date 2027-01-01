@@ -424,11 +424,11 @@ The actually implemented plans (source: `apps/api/src/services/plans.ts`):
 | Plan   | Storage | Active galleries | Branding profiles | Custom domain | Team  | Watermark | Price/month |
 | ------ | -------- | --------------- | ---------------- | ------------- | ----- | --------- | ----------- |
 | Start  | 150 GB   | 5               | –                | no          | 1     | no      | €9         |
-| Solo   | 500 GB   | 10              | –                | no          | 1     | no      | €19        |
+| Solo   | 500 GB   | 25              | –                | no          | 1     | no      | €19        |
 | Studio | 1,000 GB | 50              | 1                | 1             | 1     | yes      | €39         |
 | Pro    | 3,000 GB | unlimited      | 5                | unlimited    | up to 3 | yes      | €89         |
 
-Plus a **14-day trial** (100 GB, 10 galleries, full access) and a **storage add-on** (+50 GB for +€9/month). Annual payment is ~17% cheaper (2 months free).
+Plus a **14-day trial** (100 GB, 10 galleries, full access) and a **storage add-on** (+200 GB for +€9/month). Annual payment is ~17% cheaper (2 months free).
 
 ### 8.2 Stripe integration
 

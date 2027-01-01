@@ -68,6 +68,10 @@ PAYMENT_FAILED_GRACE_DAYS = 30
 # read-only after this time.
 PAST_DUE_LIMIT_DAYS = 30
 
+# Storage of one storage pack in GiB. The same as STORAGE_ADDON.gibPerUnit in
+# apps/api/src/services/plans.ts (checked by plans.test.ts there).
+STORAGE_PACK_GIB = 200
+
 
 # =============================================================================
 # Helpers
@@ -527,7 +531,7 @@ def _sync_subscription(
 
     storage_addon_gib = 0
     if storage_item:
-        storage_addon_gib = (storage_item.get("quantity") or 0) * 50
+        storage_addon_gib = (storage_item.get("quantity") or 0) * STORAGE_PACK_GIB
 
     billing_interval = (
         "yearly" if price_id == plan["stripePriceIdYearly"] else "monthly"
