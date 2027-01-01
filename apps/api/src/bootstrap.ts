@@ -8,6 +8,7 @@
 import { prisma } from "./db.js";
 import { config } from "./config.js";
 import { logger } from "./logger.js";
+import { dpaProcessor } from "./services/dpa.js";
 import { PLANS, type PlanSlug } from "./services/plans.js";
 import { isPlatformHost, subdomainLabel } from "./lib/reserved-host.js";
 
@@ -16,6 +17,11 @@ export async function bootstrap(): Promise<void> {
   await warnCollidingCustomDomains();
   if (config.BILLING_ENABLED) {
     await seedDefaultPlans();
+    if (!dpaProcessor()) {
+      logger.error(
+        "bootstrap: DPA_PROCESSOR_NAME and DPA_PROCESSOR_ADDRESS are not set, studios cannot open or confirm the data processing agreement"
+      );
+    }
   }
 }
 

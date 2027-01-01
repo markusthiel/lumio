@@ -60,6 +60,7 @@ export const fr = {
 
 
   apiError: {
+    dpaNotConfigured: "Le contrat de sous-traitance n'est pas disponible pour le moment. Veuillez contacter le support.",
     storageLimitExceeded: "Votre stockage ne suffit pas. Ajoutez du stockage sur la page du forfait, changez de forfait ou supprimez d'anciens fichiers.",
     activeGalleriesLimit: "Vous avez atteint la limite de galeries actives. Archivez une ancienne galerie ou changez de forfait.",
     featureRequiresPlan: "Votre forfait n'inclut pas cette fonction, ou sa limite est atteinte. Vous pouvez changer de forfait sur la page du forfait.",

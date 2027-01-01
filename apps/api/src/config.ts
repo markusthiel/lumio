@@ -218,6 +218,11 @@ const envSchema = z.object({
   // Whether the prices of the plans include VAT (inclusive) or Stripe adds it
   // (exclusive). After a change run the stripe-bootstrap script with
   // --migrate: the tax behaviour of an existing Stripe price is fixed.
+  /** The operator as the processor in the data processing agreement. Only
+   *  used with BILLING_ENABLED; without both there is no agreement. */
+  DPA_PROCESSOR_NAME: z.string().trim().optional(),
+  DPA_PROCESSOR_ADDRESS: z.string().trim().optional(),
+
   STRIPE_TAX_BEHAVIOR: z.preprocess(
     (v) => (v === "" ? undefined : v),
     z.enum(["inclusive", "exclusive"]).default("exclusive")

@@ -8,22 +8,35 @@
  * elektronische Format ausdruecklich.
  *
  * Nur die Stammdaten des Verantwortlichen und das Abschlussdatum sind
- * variabel; Auftragsverarbeiter, TOM und Subprozessoren sind fix.
+ * variabel, dazu der Auftragsverarbeiter aus der .env; TOM und Subprozessoren sind fix.
  *
  * WICHTIG: Aendert sich der Vertragstext rechtlich relevant, muss
  * DPA_VERSION erhoeht werden — dann fordert das Studio eine erneute
  * Bestaetigung an.
  */
 
+import { config } from "../config.js";
+
 /** Aktuelle Vertragsversion. Bei materiellen Aenderungen erhoehen. */
 export const DPA_VERSION = "1.4";
 
-/** Angaben zum Auftragsverarbeiter (Lumio). Bei Bedarf hier pflegen. */
-export const PROCESSOR = {
-  name: "STRUEX, Inhaberin Julia Thiel",
-  address: "Hohenstaufenstraße 24a, 69412 Eberbach",
-  platform: "lumio-cloud.de",
-};
+export interface DpaProcessor {
+  name: string;
+  address: string;
+  platform: string;
+}
+
+/** Angaben zum Auftragsverarbeiter aus der .env. null, wenn sie fehlen:
+ *  dann gibt es keinen Vertrag statt eines Vertrags ohne Gegenpartei. */
+export function dpaProcessor(): DpaProcessor | null {
+  const { DPA_PROCESSOR_NAME: name, DPA_PROCESSOR_ADDRESS: address } = config;
+  if (!name || !address) return null;
+  return {
+    name,
+    address,
+    platform: config.LUMIO_DOMAIN_BASE || new URL(config.PUBLIC_URL).host,
+  };
+}
 
 export interface DpaTenantData {
   legalName: string | null;
@@ -70,6 +83,7 @@ function fmtDate(d: Date): string {
 }
 
 export function renderDpaHtml(
+  processor: DpaProcessor,
   tenant: DpaTenantData,
   acceptance?: DpaAcceptanceData | null
 ): string {
@@ -156,8 +170,8 @@ export function renderDpaHtml(
   <p>${controller}, ${address}${vat} &nbsp;<em>(nachfolgend „Verantwortlicher")</em><br>
   <span class="muted">— der Studio-Kunde, der Lumio nutzt —</span></p>
   <p><strong>und</strong></p>
-  <p>${esc(PROCESSOR.name)}, ${esc(PROCESSOR.address)}, Betreiber der Plattform
-  <strong>${esc(PROCESSOR.platform)}</strong> &nbsp;<em>(nachfolgend „Auftragsverarbeiter")</em><br>
+  <p>${esc(processor.name)}, ${esc(processor.address)}, Betreiber der Plattform
+  <strong>${esc(processor.platform)}</strong> &nbsp;<em>(nachfolgend „Auftragsverarbeiter")</em><br>
   <span class="muted">— der Anbieter der Lumio-Cloud-Plattform —</span></p>
   <p class="muted">— Verantwortlicher und Auftragsverarbeiter nachfolgend einzeln auch „Partei" und gemeinsam „Parteien" —</p>
   <p>Dieser Vertrag konkretisiert die datenschutzrechtlichen Pflichten der Parteien aus dem zugrunde liegenden Nutzungsvertrag über die Lumio-Cloud-Plattform (nachfolgend „Hauptvertrag"). Er gilt für alle Tätigkeiten, bei denen der Auftragsverarbeiter im Auftrag des Verantwortlichen personenbezogene Daten verarbeitet.</p>

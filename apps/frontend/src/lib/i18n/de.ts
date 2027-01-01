@@ -59,6 +59,7 @@ export const de: LocaleDict = {
 
 
   apiError: {
+    dpaNotConfigured: "Der AV-Vertrag ist gerade nicht verfügbar. Bitte melde dich beim Support.",
     storageLimitExceeded: "Dafür reicht dein Speicher nicht mehr. Buche unter „Plan & Speicher“ Speicher dazu, wechsle den Plan oder lösche alte Dateien.",
     activeGalleriesLimit: "Du hast das Limit an aktiven Galerien erreicht. Archiviere eine alte Galerie oder wechsle unter „Plan & Speicher“ den Plan.",
     featureRequiresPlan: "Das ist in deinem Plan nicht enthalten, oder sein Limit ist erreicht. Unter „Plan & Speicher“ kannst du den Plan wechseln.",

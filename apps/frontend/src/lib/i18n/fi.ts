@@ -60,6 +60,7 @@ export const fi = {
 
 
   apiError: {
+    dpaNotConfigured: "Tietojenkäsittelysopimus ei ole juuri nyt saatavilla. Ota yhteyttä tukeen.",
     storageLimitExceeded: "Tallennustilasi ei riitä tähän. Lisää tallennustilaa paketin sivulla, vaihda pakettia tai poista vanhoja tiedostoja.",
     activeGalleriesLimit: "Aktiivisten gallerioiden raja on täynnä. Arkistoi vanha galleria tai vaihda pakettia.",
     featureRequiresPlan: "Pakettisi ei sisällä tätä, tai sen raja on täynnä. Voit vaihtaa pakettia paketin sivulla.",

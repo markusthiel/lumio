@@ -29,6 +29,9 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Changed
+- Internal changes to the hosted service. No effect on self-hosted installations.
+
 ## [1.8.0] - 2027-01-01
 
 A pull is enough. The main server and all worker nodes need the update, the main server first.

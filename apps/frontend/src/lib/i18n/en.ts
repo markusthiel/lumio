@@ -60,6 +60,7 @@ export const en = {
 
 
   apiError: {
+    dpaNotConfigured: "The data processing agreement is not available right now. Please contact support.",
     storageLimitExceeded: "Your storage is not enough for this. Add storage under “Plan & storage”, change your plan or delete old files.",
     activeGalleriesLimit: "You have reached the limit of active galleries. Archive an old gallery or change your plan under “Plan & storage”.",
     featureRequiresPlan: "Your plan does not include this, or its limit is reached. You can change your plan under “Plan & storage”.",

@@ -57,6 +57,7 @@ export const it: LocaleDict = {
 
 
   apiError: {
+    dpaNotConfigured: "Il contratto di trattamento dei dati al momento non è disponibile. Contatta il supporto.",
     storageLimitExceeded: "Il tuo spazio non è sufficiente. Aggiungi spazio nella pagina del piano, cambia piano o elimina vecchi file.",
     activeGalleriesLimit: "Hai raggiunto il limite di gallerie attive. Archivia una vecchia galleria o cambia piano.",
     featureRequiresPlan: "Il tuo piano non include questa funzione, oppure il limite è stato raggiunto. Puoi cambiare piano nella pagina del piano.",

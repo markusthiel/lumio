@@ -14,8 +14,14 @@ import { prisma } from "../db.js";
 import {
   DPA_VERSION,
   dpaCompanyComplete,
+  dpaProcessor,
   renderDpaHtml,
 } from "../services/dpa.js";
+
+const NOT_CONFIGURED = {
+  error: "dpa_not_configured",
+  message: "Der AV-Vertrag ist gerade nicht verfügbar. Bitte melde dich beim Support.",
+};
 
 // Felder, die für AVV-Stammdaten + Rendering gebraucht werden.
 const companySelect = {
@@ -112,6 +118,7 @@ export async function registerDpaRoutes(app: FastifyInstance) {
       // Ohne vollständige Stammdaten kein gültiger AVV.
       return reply.status(400).send({ error: "company_incomplete" });
     }
+    if (!dpaProcessor()) return reply.status(503).send(NOT_CONFIGURED);
 
     const created = await prisma.dpaAcceptance.create({
       data: {
@@ -132,6 +139,8 @@ export async function registerDpaRoutes(app: FastifyInstance) {
   // ---------------------------------------------------------------------------
   app.get("/dpa/document", async (req, reply) => {
     req.requireAuth();
+    const processor = dpaProcessor();
+    if (!processor) return reply.status(503).send(NOT_CONFIGURED);
     const tenant = await prisma.tenant.findUnique({
       where: { id: req.tenantId },
       select: companySelect,
@@ -144,7 +153,7 @@ export async function registerDpaRoutes(app: FastifyInstance) {
       select: { version: true, acceptedAt: true, acceptedByName: true },
     });
 
-    const html = renderDpaHtml(tenant, latest ?? null);
+    const html = renderDpaHtml(processor, tenant, latest ?? null);
     reply.header("Content-Type", "text/html; charset=utf-8");
     return reply.send(html);
   });
