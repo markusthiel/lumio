@@ -92,6 +92,15 @@ Im Stripe Dashboard → Products solltest du jetzt drei Lumio-Produkte sehen.
 
 Das Script ist **idempotent** – mehrfaches Ausführen ist sicher und aktualisiert nur was sich geändert hat.
 
+**Umsatzsteuer:** Standardmäßig schlägt Stripe die Umsatzsteuer auf die Preise auf. Mit `STRIPE_TAX_BEHAVIOR=inclusive` in der `.env` ist sie im Preis enthalten. Bei bestehenden Preisen lässt Stripe das nicht ändern, deshalb legt das Script neue an. Hast du schon Kunden, ziehe ihre Abos im selben Lauf um. Betrag, Abrechnungstag und Testphasen bleiben, und es wird nichts abgebucht. Der erste Befehl zeigt nur, was passieren würde:
+
+```bash
+docker compose exec api npm run stripe-bootstrap -- --migrate --dry-run
+docker compose exec api npm run stripe-bootstrap -- --migrate
+```
+
+Umsatzsteuer berechnet Stripe erst, wenn im Stripe-Dashboard unter *Tax* der Firmensitz und eine Steuerregistrierung eingetragen sind.
+
 ### 5. Webhook einrichten
 
 Stripe muss Lumio informieren wenn ein Payment durchläuft oder eine Subscription gekündigt wird.

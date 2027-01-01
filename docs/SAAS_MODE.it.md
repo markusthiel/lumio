@@ -107,6 +107,15 @@ Nella Stripe Dashboard → Products dovresti ora vedere tre prodotti Lumio.
 Lo script è **idempotente** – eseguirlo più volte è sicuro e aggiorna solo
 ciò che è cambiato.
 
+**IVA:** per impostazione predefinita Stripe aggiunge l'IVA ai prezzi. Con `STRIPE_TAX_BEHAVIOR=inclusive` nel file `.env` l'IVA è inclusa nel prezzo. Stripe non permette di cambiarlo per i prezzi esistenti, quindi lo script ne crea di nuovi. Se hai già dei clienti, sposta i loro abbonamenti nella stessa esecuzione. Importo, giorno di fatturazione e periodi di prova restano uguali e non viene addebitato nulla. Il primo comando mostra solo cosa succederebbe:
+
+```bash
+docker compose exec api npm run stripe-bootstrap -- --migrate --dry-run
+docker compose exec api npm run stripe-bootstrap -- --migrate
+```
+
+Stripe calcola l'IVA solo quando nella dashboard di Stripe, alla voce *Tax*, sono inserite la sede e una registrazione fiscale.
+
 ### 5. Configura il webhook
 
 Stripe deve informare Lumio quando un pagamento va a buon fine o un

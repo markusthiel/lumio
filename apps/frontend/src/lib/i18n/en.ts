@@ -1652,6 +1652,8 @@ export const en = {
   },
 
   billing: {
+    taxIncluded: "All prices include VAT.",
+    taxExcluded: "All prices exclude VAT.",
     autoRenewNote:
       "Subscriptions renew automatically for another month or year until you cancel. Before a yearly subscription renews you get an email.",
     renewsOn:

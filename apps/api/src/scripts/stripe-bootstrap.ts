@@ -23,13 +23,19 @@
  *
  * Was NICHT passiert:
  *   - Trial wird nicht in Stripe als Product angelegt (kein Charge nötig)
- *   - Existing Subscriptions werden NICHT migriert (nur neue Sign-ups
- *     nutzen die neuen Prices)
+ *
+ * Options:
+ *   --dry-run  only say what would happen
+ *   --migrate  move running subscriptions to the current prices, without
+ *              charging anything. Needed after a price was replaced (other
+ *              amount or STRIPE_TAX_BEHAVIOR): Lumio does not recognise the
+ *              old prices any more.
  */
 import { exit } from "node:process";
 import Stripe from "stripe";
 import { prisma } from "../db.js";
 import { config } from "../config.js";
+import { ensurePrice, moveSubscriptions, type CurrentPrice } from "../services/stripe-prices.js";
 import {
   PLANS,
   STORAGE_ADDON,
@@ -37,6 +43,9 @@ import {
   storagePackLookupKey,
   type PlanSlug,
 } from "../services/plans.js";
+
+const dryRun = process.argv.includes("--dry-run");
+const migrate = process.argv.includes("--migrate");
 
 interface PlanDef {
   slug: Exclude<PlanSlug, "trial">;
@@ -91,11 +100,16 @@ async function ensureProduct(
   const existing = await findProductByLumioKind(stripe, kind);
   if (existing) {
     // Optional: name/description abgleichen + updaten wenn anders
+    if (dryRun) return existing.id;
     if (existing.name !== name || existing.description !== description) {
       await stripe.products.update(existing.id, { name, description });
       console.log(`  · updated product ${existing.id} (${kind})`);
     }
     return existing.id;
+  }
+  if (dryRun) {
+    console.log(`  · would create product ${kind}`);
+    return `(new ${kind})`;
   }
   const created = await stripe.products.create({
     name,
@@ -106,54 +120,23 @@ async function ensureProduct(
   return created.id;
 }
 
-/** Stellt sicher dass es einen Price mit dem gegebenen lookup_key gibt.
- *  Wenn ja → wiederverwenden. Wenn nein → neu anlegen.
- *  ACHTUNG: Stripe-Prices sind IMMUTABLE — Preis-Änderung erfordert
- *  einen neuen Price und neuen lookup_key (oder existing deaktivieren
- *  und neuen Price + selben lookup_key reusen). Wir handeln das hier
- *  per "wenn Preis abweicht: alten deaktivieren, neuen anlegen". */
-async function ensurePrice(
+/** The prices of this run, for moveSubscriptions. */
+const currentPrices: CurrentPrice[] = [];
+
+async function price(
   stripe: Stripe,
   productId: string,
   lookupKey: string,
   unitAmount: number,
   interval: "month" | "year"
 ): Promise<string> {
-  const existingByLookup = await stripe.prices.list({
-    lookup_keys: [lookupKey],
-    active: true,
-    limit: 1,
-  });
-  const existing = existingByLookup.data[0];
-
-  if (existing) {
-    // Wenn Preis identisch: nichts tun
-    if (existing.unit_amount === unitAmount) {
-      return existing.id;
-    }
-    // Preis hat sich geändert — alten deaktivieren, neuen anlegen
-    // mit demselben lookup_key (geht weil Stripe lookup_keys nur
-    // auf aktive Prices unique-checked).
-    console.log(
-      `  · price ${existing.id} (${lookupKey}) hat alten Preis ` +
-        `${existing.unit_amount}, deactivate + recreate`
-    );
-    await stripe.prices.update(existing.id, { active: false });
-  }
-
-  const created = await stripe.prices.create({
-    product: productId,
-    unit_amount: unitAmount,
-    currency: "eur",
-    recurring: { interval },
-    lookup_key: lookupKey,
-    // tax_behavior: Stripe Tax rechnet die MwSt obendrauf. "exclusive"
-    // = unsere Preise sind NETTO, Stripe addiert MwSt im Checkout.
-    // "inclusive" wäre Brutto. EU/DE B2B-üblich ist exclusive.
-    tax_behavior: "exclusive",
-  });
-  console.log(`  · created price ${created.id} (${lookupKey})`);
-  return created.id;
+  const current = await ensurePrice(
+    stripe,
+    { productId, lookupKey, unitAmount, interval, taxBehavior: config.STRIPE_TAX_BEHAVIOR },
+    { dryRun }
+  );
+  currentPrices.push(current);
+  return current.id;
 }
 
 async function bootstrapPlan(stripe: Stripe, def: PlanDef): Promise<void> {
@@ -164,20 +147,22 @@ async function bootstrapPlan(stripe: Stripe, def: PlanDef): Promise<void> {
     def.name,
     def.description
   );
-  const priceMonthlyId = await ensurePrice(
+  const priceMonthlyId = await price(
     stripe,
     productId,
     planLookupKey(def.slug, "monthly"),
     def.priceMonthlyCents,
     "month"
   );
-  const priceYearlyId = await ensurePrice(
+  const priceYearlyId = await price(
     stripe,
     productId,
     planLookupKey(def.slug, "yearly"),
     def.priceYearlyCents,
     "year"
   );
+
+  if (dryRun) return;
 
   // Plan in der DB upserten — slug als unique-Key
   await prisma.billingPlan.upsert({
@@ -219,14 +204,14 @@ async function bootstrapStoragePack(stripe: Stripe): Promise<void> {
     STORAGE_PACK_DEF.name,
     STORAGE_PACK_DEF.description
   );
-  await ensurePrice(
+  await price(
     stripe,
     productId,
     storagePackLookupKey("monthly"),
     STORAGE_PACK_DEF.priceMonthlyCents,
     "month"
   );
-  await ensurePrice(
+  await price(
     stripe,
     productId,
     storagePackLookupKey("yearly"),
@@ -246,15 +231,25 @@ async function main(): Promise<void> {
   const stripe = new Stripe(config.STRIPE_SECRET_KEY, {
     apiVersion: "2025-08-27.basil",
   });
-  const mode = config.STRIPE_SECRET_KEY.startsWith("sk_live_")
+  const mode = config.STRIPE_SECRET_KEY.includes("_live_")
     ? "LIVE"
     : "TEST";
-  console.log(`\nLumio Stripe Bootstrap (mode: ${mode})`);
+  console.log(`\nLumio Stripe Bootstrap (mode: ${mode}${dryRun ? ", dry run" : ""})`);
+  console.log(`Prices: tax ${config.STRIPE_TAX_BEHAVIOR}`);
 
   for (const def of PLAN_DEFS) {
     await bootstrapPlan(stripe, def);
   }
   await bootstrapStoragePack(stripe);
+
+  if (migrate) {
+    console.log("\n[subscriptions]");
+    const r = await moveSubscriptions(stripe, currentPrices, { dryRun });
+    console.log(
+      `  ${dryRun ? "to move" : "moved"}: ${r.moved}, left alone: ${r.skipped}, failed: ${r.failed}`
+    );
+    if (r.failed > 0) throw new Error("some subscriptions were not moved; run this again");
+  }
 
   console.log("\n✓ Bootstrap complete\n");
 }

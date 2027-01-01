@@ -116,6 +116,7 @@ export async function registerBillingRoutes(app: FastifyInstance) {
             : PLANS[slug].customDomains,
       })),
       storageAddon: STORAGE_ADDON,
+      taxInclusive: config.STRIPE_TAX_BEHAVIOR === "inclusive",
     };
   });
 

@@ -1661,6 +1661,8 @@ export const it: LocaleDict = {
   },
 
   billing: {
+    taxIncluded: "Tutti i prezzi includono l'IVA.",
+    taxExcluded: "Tutti i prezzi sono al netto dell'IVA.",
     autoRenewNote:
       "Gli abbonamenti si rinnovano automaticamente per un altro mese o anno finché non disdici. Prima del rinnovo di un abbonamento annuale ricevi un'e-mail.",
     renewsOn:

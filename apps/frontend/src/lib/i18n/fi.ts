@@ -1653,6 +1653,8 @@ export const fi = {
   },
 
   billing: {
+    taxIncluded: "Kaikki hinnat sisältävät arvonlisäveron.",
+    taxExcluded: "Hintoihin lisätään arvonlisävero.",
     autoRenewNote:
       "Tilaukset uusiutuvat automaattisesti kuukaudeksi tai vuodeksi, kunnes irtisanot ne. Ennen vuositilauksen uusiutumista saat sähköpostin.",
     renewsOn:

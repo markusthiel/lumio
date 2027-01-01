@@ -92,6 +92,15 @@ In the Stripe Dashboard → Products you should now see three Lumio products.
 
 The script is **idempotent** – running it multiple times is safe and only updates what has changed.
 
+**VAT:** by default Stripe adds VAT to the prices. Set `STRIPE_TAX_BEHAVIOR=inclusive` in `.env` if the prices should include it. Stripe cannot change this for existing prices, so the script creates new ones. If you already have customers, move their subscriptions in the same run. The amount, the billing date and trials stay the same, and nothing is charged:
+
+```bash
+docker compose exec api npm run stripe-bootstrap -- --migrate --dry-run   # only shows what would happen
+docker compose exec api npm run stripe-bootstrap -- --migrate
+```
+
+Stripe only calculates VAT once the head office and a tax registration are entered under *Tax* in the Stripe dashboard.
+
 ### 5. Set up the webhook
 
 Stripe must inform Lumio when a payment goes through or a subscription is cancelled.

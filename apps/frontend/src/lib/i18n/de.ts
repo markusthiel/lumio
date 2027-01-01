@@ -1666,6 +1666,8 @@ export const de: LocaleDict = {
   },
 
   billing: {
+    taxIncluded: "Alle Preise inklusive Umsatzsteuer.",
+    taxExcluded: "Alle Preise zuzüglich Umsatzsteuer.",
     autoRenewNote:
       "Abos verlängern sich automatisch um einen Monat bzw. ein Jahr, bis du kündigst. Vor der Verlängerung eines Jahresabos bekommst du eine E-Mail.",
     renewsOn:

@@ -38,6 +38,7 @@ export default function BillingPage() {
   const [selfHosted, setSelfHosted] = useState(false);
   const [storage, setStorage] = useState<AccountStorage | null>(null);
   const [plans, setPlans] = useState<BillingPlan[]>([]);
+  const [taxInclusive, setTaxInclusive] = useState(false);
   const [sub, setSub] = useState<BillingSubscriptionInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -74,6 +75,7 @@ export default function BillingPage() {
       ]);
       setUsage(u);
       setPlans(p.plans);
+      setTaxInclusive(p.taxInclusive);
       setSub(s);
       if (s?.billingInterval === "yearly" || s?.billingInterval === "monthly") {
         setInterval(s.billingInterval);
@@ -567,7 +569,10 @@ export default function BillingPage() {
         )}
       </Card>
 
-      <p className="text-ui-xs text-ink-tertiary">{t("billing.autoRenewNote")}</p>
+      <p className="text-ui-xs text-ink-tertiary">
+        {t(taxInclusive ? "billing.taxIncluded" : "billing.taxExcluded")}{" "}
+        {t("billing.autoRenewNote")}
+      </p>
 
       {/* Stripe Customer Portal — Karte, Rechnungen, Cancel */}
       {sub?.hasStripeId && (

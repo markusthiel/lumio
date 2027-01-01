@@ -29,6 +29,9 @@ Changes werden trotzdem klar als solche markiert. Details: `docs/VERSIONING.md`.
 
 ## [Unreleased]
 
+### Added
+- Billing: the new optional setting `STRIPE_TAX_BEHAVIOR=inclusive` makes the plan prices include VAT. The default stays `exclusive` (VAT is added). `npm run stripe-bootstrap -- --migrate` creates the new prices and moves running subscriptions to them without charging anything; `--dry-run` only shows what would happen. See `docs/SAAS_MODE.md`, step 4. The billing page says whether the prices include VAT.
+
 ### Changed
 - Hosted service: the processor in the data processing agreement is now **STRUEX, owner Julia Thiel** (a sole proprietorship). Because the contracting party changes, the agreement has a new version (1.4) and studios are asked to confirm it again. No effect on self-hosted installations.
 

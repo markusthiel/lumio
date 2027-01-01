@@ -215,6 +215,13 @@ const envSchema = z.object({
    * Frontend braucht den, weil Stripe-Elements im Browser laufen.
    * Beginnt mit pk_test_ oder pk_live_. */
   STRIPE_PUBLISHABLE_KEY: z.string().optional(),
+  // Whether the prices of the plans include VAT (inclusive) or Stripe adds it
+  // (exclusive). After a change run the stripe-bootstrap script with
+  // --migrate: the tax behaviour of an existing Stripe price is fixed.
+  STRIPE_TAX_BEHAVIOR: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.enum(["inclusive", "exclusive"]).default("exclusive")
+  ),
   /** URL-Basis für Checkout/Portal-Returns. Default = SaaS-Domain.
    * Wird in der success_url / cancel_url verwendet. */
   STRIPE_RETURN_URL_BASE: z

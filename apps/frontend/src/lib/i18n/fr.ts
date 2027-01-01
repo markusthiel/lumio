@@ -1652,6 +1652,8 @@ export const fr = {
   },
 
   billing: {
+    taxIncluded: "Tous les prix incluent la TVA.",
+    taxExcluded: "Tous les prix s'entendent hors TVA.",
     autoRenewNote:
       "Les abonnements se renouvellent automatiquement pour un mois ou un an jusqu'à leur résiliation. Avant le renouvellement d'un abonnement annuel, vous recevez un e-mail.",
     renewsOn:

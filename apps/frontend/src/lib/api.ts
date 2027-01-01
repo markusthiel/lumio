@@ -5427,6 +5427,7 @@ export interface BillingPlan {
 export interface BillingPlansResponse {
   plans: BillingPlan[];
   storageAddon: { gibPerUnit: number; priceMonthlyCents: number };
+  taxInclusive: boolean;
 }
 
 export interface BillingUsage {
